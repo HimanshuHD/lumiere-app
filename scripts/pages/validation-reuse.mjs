@@ -13,6 +13,14 @@ export async function findPromotionValidation({ api, trustedBlob, config, repo, 
   const sameBlob = async (path, revision) =>
     (await api(`contents/${path}?ref=${revision}`)).sha === trustedBlob(path);
 
+  async function hasTrustedStatus(sha, context, description) {
+    // Individual statuses include the creator and are returned newest first.
+    const statuses = await api('commits/' + sha + '/statuses?per_page=100');
+    const latest = statuses.find(status => status.context === context);
+    return latest?.state === 'success' && latest.creator?.login === 'github-actions[bot]' &&
+      latest.description === description;
+  }
+
   async function testedRevisions(run, pullNumber, called) {
     if (run.status !== 'completed' || run.conclusion !== 'success' ||
         run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) return [];
@@ -39,9 +47,7 @@ export async function findPromotionValidation({ api, trustedBlob, config, repo, 
         !/^[1-9]\d*$/.test(String(preview.run))) return '';
     const candidate = await api('git/commits/' + preview.sha);
     if (!sameTree(candidate)) return '';
-    const { statuses } = await api('commits/' + pr.head.sha + '/status');
-    if (!statuses.some(status => status.context === 'Preview verified' && status.state === 'success' &&
-        status.creator?.login === 'github-actions[bot]' && status.description === `Verified preview run ${preview.run}`)) return '';
+    if (!await hasTrustedStatus(pr.head.sha, 'Preview verified', `Verified preview run ${preview.run}`)) return '';
 
     const run = await api('actions/runs/' + preview.run);
     if (run.path === publisher && run.event === 'workflow_dispatch' && run.head_branch === 'main' &&
@@ -71,9 +77,7 @@ export async function findPromotionValidation({ api, trustedBlob, config, repo, 
       if (!sameTree(candidate) || !(await Promise.all([validator, evidence]
         .map(path => sameBlob(path, revision)))).every(Boolean)) continue;
       if (sync) {
-        const { statuses } = await api('commits/' + revision + '/status');
-        if (!statuses.some(status => status.context === 'Staging sign-off' && status.state === 'success' &&
-            status.creator?.login === 'github-actions[bot]' && status.description === 'Main sync verified')) continue;
+        if (!await hasTrustedStatus(revision, 'Staging sign-off', 'Main sync verified')) continue;
       }
       return run.id;
     }
