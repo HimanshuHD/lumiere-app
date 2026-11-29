@@ -186,6 +186,15 @@ jobs:
           REVISION: ${{ inputs.candidate || github.sha }}
         run: |
           printf '### Disposable Supabase validation\n\n- Result: **%s**\n- Revision: `%s`\n- Coverage: migrations from an empty database, SQL regressions and browser tests against local Edge Functions.\n' '${{ job.status }}' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+  evidence:
+    name: Validation evidence
+    needs: [validate, database]
+    if: >-
+      needs.validate.result == 'success' && needs.database.result == 'success' &&
+      (inputs.candidate != '' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/validation-evidence.yml
+    with:
+      revision: ${{ inputs.candidate || github.sha }}
   preview:
     name: Prepare preview
     needs: [source, validate, database]
