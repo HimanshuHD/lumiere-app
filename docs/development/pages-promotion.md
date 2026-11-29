@@ -58,7 +58,11 @@ Require **Staging sign-off** from GitHub Actions in the staging ruleset. That st
 
 Markdown changes under `docs/`, plus the root `README.md` and `CHANGELOG.md`, qualify when the entire change stays in those paths. Mixed changes and moves across that boundary follow normal validation. A lightweight check classifies the proposed merge and records sign-off where required. Documentation-only PRs skip app tests, database tests, Pages builds, and manual preview. After merge, deployment is skipped when the deployed app files already match. A release can include documentation commits added after the staging deployment.
 
-Checklist and title edits leave validation jobs idle. Retargeting an open PR still evaluates the checks for its new base branch.
+Title, description and checklist edits leave the existing CI results in place. GitHub may show a skipped **Handle pull request retargeting** entry. The observer publishes no required CI check.
+
+When a ready PR is retargeted to `main` or `staging`, the observer returns it to draft. Review the new base and mark the PR ready so GitHub runs validation for that destination. Follow its sign-off procedure before merging. You can also move the PR to draft before changing its base, which avoids the time between the edit and the observer running. If the observer fails, use that manual draft and ready sequence.
+
+To verify the workflow, edit the description of a ready PR with passing checks and one with a failing build. The required check outcomes should stay the same. Then retarget a test PR, confirm it goes to draft, and mark it ready to confirm the new base receives fresh validation and the applicable sign-off.
 
 ## Open, preview, and verify a PR
 
@@ -71,12 +75,12 @@ Checklist and title edits leave validation jobs idle. Retargeting an open PR sti
    | Branch | A branch name | The ready PR for the branch tip. |
    | SHA | A full 40-character SHA | The ready PR matching the current head or proposed merge SHA. |
 
-3. The publisher requires a successful ready-PR run that tested the current head and base, using the current public Supabase config and trusted validation workflows. Preview publishes the resulting artifact. If the artifact is missing, stale or expired, rerun the ready PR's validation in Actions and then retry the deployment. The publisher rechecks the selected source before replacing the preview.
+3. The publisher can reuse an unexpired artifact for the exact proposed merge when the validation workflow files and public configuration match. Otherwise it runs its own validation and Pages build for that pinned merge. The publisher rechecks the selected source before replacing the preview.
 4. Open the **Preview published** link in the summary and review the app. Run the workflow again with **Verify preview** using the active preview’s PR number, PR source branch, or full head or build SHA. Verification checks that this is the active preview and, for PR previews, that the PR head and tested PR base are current. The verification run records **Preview verified** on the PR head and ties the sign-off to the active preview deployment. For an eligible staging PR, verification also posts **Staging sign-off** on the reviewed test merge commit. Deploy and recheck whenever the head or base changes.
 
 ### Sync main into staging
 
-Use a same-repository `sync/*` branch with a ready PR to `staging`. The trusted sync workflow reads PR metadata and compares GitHub’s proposed merge tree with current `main`. It posts **Staging sign-off** as **Main sync verified** when the files match. If they differ, use the normal preview review. The regular staging CI checks and up-to-date requirement apply to both paths.
+Use a same-repository `sync/*` branch with a ready PR to `staging`. The trusted sync workflow checks that the PR head includes current `main` and compares GitHub’s proposed merge tree with a clean merge of current `main` into current `staging`. It posts **Staging sign-off** as **Main sync verified** when the trees match, including changes unique to staging. Additional edits or a merge that requires conflict resolution use the normal preview review. The regular staging CI checks and up-to-date requirement apply to both paths.
 
 A `sync/*` merge preserves the active preview during staging publication.
 
@@ -88,10 +92,10 @@ A `sync/*` merge preserves the active preview during staging publication.
 
 ## Read the Actions results
 
-PR jobs report the checked source, application checks, database checks, and Pages smoke test. Promotion runs report the published environment and link, built revision, source commit for sign-off, retained environments, and any preview expiry. **Summarize promotion** lists which jobs succeeded, failed, skipped, or reused an earlier run. Successful hotfix verification links to the live app. Review the candidate at the preview URL before sign-off. A failed job's logs and any browser failure artifact have the step-level diagnostics.
+PR jobs report the checked source, application checks, database checks, and Pages smoke test. Promotion runs report the published environment and link, built revision, source commit for sign-off, retained environments, and any preview expiry. **Summarize promotion** lists which jobs succeeded, failed, skipped, or reused an earlier run. Successful hotfix verification links to both the reviewed preview and the current production app. Review the candidate at the preview URL before sign-off. A failed job's logs and any browser failure artifact have the step-level diagnostics.
 
 ## Recover or roll back
 
-Promotions share a queue. GitHub Pages publishes one combined site, so the publisher loads the last successful `pages-state` snapshot, checks the retained build digests, and assembles all the paths. It pushes the proposed snapshot to `pages-prepared`, publishes Pages, then updates `pages-state`. The live `lumiere-deployment.json` marker lets the next run recover if publishing succeeded before the state update. For a superseded merge, use the newer promotion. For a failed preview whose source changed, start a fresh manual run.
+Promotions share a queue. GitHub Pages publishes one combined site, so the publisher loads the last successful `pages-state` snapshot, checks the retained build digests, and assembles all the paths. It pushes the proposed snapshot to `pages-prepared`, publishes Pages, then updates `pages-state`. The live `lumiere-deployment.json` marker lets the next run recover if publishing succeeded before the state update. If Pages accepts a deployment and then reports `deployment_failed`, the publisher checks the live snapshot and current candidate before making one retry. If the prepared snapshot is already live, it records that publication directly. An ambiguous creation response, a timeout, or a permissions or content error requires inspecting the logged deployment and request IDs before another run. For a superseded merge, use the newer promotion. For a failed preview whose source changed, start a fresh manual run.
 
 To roll back one frontend environment, choose **Rollback preview**, **Rollback staging**, or **Rollback production**, select **SHA**, and enter the full commit from `pages-state` history containing the intended build. The publisher restores only that path. A preview restored from history needs fresh sign-off. Review compatibility with the currently deployed database and functions before a production rollback. SQL, Storage and Edge Function recovery are tracked in [#81](https://github.com/HimanshuHD/lumiere-app/issues/81).
