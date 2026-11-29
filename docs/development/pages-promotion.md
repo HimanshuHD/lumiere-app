@@ -90,6 +90,12 @@ A `sync/*` merge preserves the active preview during staging publication.
 - **Production.** After accepting staging, branch `release/*` from the deployed staging revision and open a ready PR to `main`. The release contents must match deployed staging. For an urgent change, branch `hotfix/*` from `main`, validate and preview it, then bring the merged fix back into staging. An eligible merge to `main` builds for `/lumiere-app/`. If migration SQL, Edge Function inputs, or `supabase/config.toml` changed since the deployed backend baseline, the hosted job applies migrations and deploys functions before Pages publishes.
 - **Shared backend.** Preview and staging run frontend deployments, with SQL and functions tested against disposable Supabase in CI. The hosted site builds share the live project and its data. Features that need a pending migration can be exercised in CI or against a separately configured test project. Use backward-compatible backend changes so the current live frontend continues to work during a production promotion.
 
+## Reuse pre-deployment tests
+
+Promotion can reuse successful application and disposable Supabase tests when Actions evidence identifies the tested revision, run attempt, and deployment configuration. The tested proposed merge must match the final merge tree and the PR head and base, and validation workflow versions must match the trusted publisher.
+
+Staging and hotfix promotions look for evidence tied to the verified preview. Release promotions look for evidence from the release PR. If the evidence is missing, expired or mismatched, promotion reruns both suites. The staging or production Pages build and smoke test still run for the destination, and hosted migrations and functions keep their existing deployment gates. The promotion summary links the reused run.
+
 ## Read the Actions results
 
 PR jobs report the checked source, application checks, database checks, and Pages smoke test. Promotion runs report the published environment and link, built revision, source commit for sign-off, retained environments, and any preview expiry. **Summarize promotion** lists which jobs succeeded, failed, skipped, or reused an earlier run. Successful hotfix verification links to both the reviewed preview and the current production app. Review the candidate at the preview URL before sign-off. A failed job's logs and any browser failure artifact have the step-level diagnostics.
