@@ -93,3 +93,7 @@ test('uses clean sync PR tests without looking for a deployed preview', async ()
   assert.equal(await findPromotionValidation(fixture({ sync: true, unverified: true })), '');
   assert.equal(await findPromotionValidation(fixture({ sync: true, changedTree: true })), '');
 });
+
+test('rejects clean sync evidence from an earlier staging base', async () => {
+  assert.equal(await findPromotionValidation(fixture({ sync: true, changedBase: true })), '');
+});
