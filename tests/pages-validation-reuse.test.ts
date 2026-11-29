@@ -84,12 +84,12 @@ test('falls back when evidence is from a different attempt or configuration, exp
   }
 });
 
+test('rejects a superseded preview verification', async () => {
+  assert.equal(await findPromotionValidation(fixture({ superseded: true })), '');
+});
+
 test('uses clean sync PR tests without looking for a deployed preview', async () => {
   assert.equal(await findPromotionValidation(fixture({ sync: true })), 100);
   assert.equal(await findPromotionValidation(fixture({ sync: true, unverified: true })), '');
   assert.equal(await findPromotionValidation(fixture({ sync: true, changedTree: true })), '');
-});
-
-test('rejects a superseded preview verification', async () => {
-  assert.equal(await findPromotionValidation(fixture({ superseded: true })), '');
 });
