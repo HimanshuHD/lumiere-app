@@ -64,6 +64,8 @@ When a ready PR is retargeted to `main` or `staging`, the observer returns it to
 
 To verify the workflow, edit the description of a ready PR with passing checks and one with a failing build. The required check outcomes should stay the same. Then retarget a test PR, confirm it goes to draft, and mark it ready to confirm the new base receives fresh validation and the applicable sign-off.
 
+Test automatic draft conversion after the updated observer reaches the default branch. Use a ready test PR and change only its base. The retarget job should succeed and the PR should show Draft. A feature or CI branch aimed at main can also show a failed release eligibility check. Return the draft to staging and mark it ready there. A new ready event runs PR checks. A previous staging sign-off applies to its exact proposed merge commit. If GitHub generates a different merge SHA, deploy and verify that candidate before merging. A clean main-to-staging sync uses automatic sign-off even when staging contains additional work.
+
 ## Open, preview, and verify a PR
 
 1. Branch from `staging` and open a draft PR targeting `staging`. Drafts skip expensive jobs. A ready same-repository staging PR runs the application and disposable Supabase checks on GitHub's proposed merge commit. After both pass, the same run builds for `/lumiere-app/preview/`, smoke-tests the emitted site in Chromium, and uploads the result. A ready PR to `main` runs the release checks and a build for `/lumiere-app/`.
