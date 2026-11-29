@@ -140,9 +140,11 @@ jobs:
       - name: Summarize application validation
         if: always()
         env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REVISION: ${{ inputs.candidate || github.sha }}
         run: |
           printf '### Application validation\n\n- Result: **%s**\n- Revision: `%s`\n- Coverage: dependency audit, database types, architecture, lint, TypeScript, unit tests, build and Chromium browser tests.\n' '${{ job.status }}' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n[Validation run used for promotion evidence](%s)\n' "$RUN_URL" >> "$GITHUB_STEP_SUMMARY"
   database:
     name: Supabase migration and function tests
     needs: source
