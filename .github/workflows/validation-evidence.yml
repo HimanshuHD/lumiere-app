@@ -1,0 +1,32 @@
+name: Record validation evidence
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  evidence:
+    name: Record successful validation
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Identify tested revision and configuration
+        id: identity
+        env:
+          REVISION: ${{ inputs.revision }}
+          PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          config=$(printf '%s\0%s' "$SUPABASE_URL" "$SUPABASE_KEY" | sha256sum | cut -d ' ' -f 1)
+          name="lumiere-validation-$GITHUB_RUN_ATTEMPT-$PR_NUMBER-$config-$REVISION"
+          printf '%s\n' "$name" > validation.txt
+          printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.identity.outputs.name }}
+          path: validation.txt
+          if-no-files-found: error
+          retention-days: 7

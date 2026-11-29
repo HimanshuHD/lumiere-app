@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { changedPaths, isDocumentation } from './docs-only.mjs';
+import { findPromotionValidation } from './validation-reuse.mjs';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 const env = process.env;
@@ -16,6 +17,7 @@ const requireValue = (ok, message) => { if (!ok) throw Error(message); };
 const operation = event.inputs?.operation || 'Deploy';
 let target = 'preview', sha, backend = false;
 let snapshot = '';
+let mergedPR, mergedBase;
 let head = '', base = '', prNumber = '', artifactRun = '', artifact = '';
 const branch = name => api('branches/' + encodeURIComponent(name));
 const eligiblePR = pr => pr.head.repo?.full_name === repo &&
@@ -50,7 +52,9 @@ if (event.workflow_run) {
   prNumber = pr.number;
   target = pr.base.ref === 'main' ? 'production' : 'staging';
   requireValue((await branch(pr.base.ref)).commit.sha === sha, 'Branch has advanced. Use its newest promotion.');
+  mergedPR = pr;
   const parent = execFileSync('git', ['rev-parse', sha + '^1'], { encoding: 'utf8' }).trim();
+  mergedBase = parent;
   const changes = changedPaths(parent, sha);
   if (changes.length && changes.every(isDocumentation)) {
     // Compare with the deployed revision too, so a docs merge cannot hide an unpublished app change.
@@ -147,64 +151,45 @@ if (event.workflow_run) {
   }
 }
 let validationRun = '';
-let testedSha = sha;
-if (target === 'staging' && event.workflow_run) {
+const trustedBlob = path => execFileSync('git', ['rev-parse', 'HEAD:' + path], { encoding: 'utf8' }).trim();
+const configHash = () => createHash('sha256').update(env.SUPABASE_URL + '\0' + env.SUPABASE_KEY).digest('hex');
+if (mergedPR && env.SUPABASE_URL && env.SUPABASE_KEY) {
   try {
-    const file = await api('contents/manifest.json?ref=pages-state');
-    const { preview } = JSON.parse(Buffer.from(file.content, 'base64').toString());
-    if (String(preview.pr) === String(prNumber) && preview.head === head && preview.status !== 'expired') {
-      const [tested, merged] = await Promise.all([preview.sha, sha].map(id => api('git/commits/' + id)));
-      if (tested.tree.sha === merged.tree.sha && tested.parents[1]?.sha === head) testedSha = tested.sha;
-      else testedSha = '';
-    } else testedSha = '';
-  } catch {
-    testedSha = '';
+    validationRun = await findPromotionValidation({
+      api, trustedBlob, config: configHash(), repo, pr: mergedPR, mergedSha: sha, mergedBase
+    });
+    if (!validationRun) console.log('No matching promotion validation evidence. Running fresh tests.');
+  } catch (error) {
+    console.log('Could not verify promotion validation evidence. Running fresh tests:', error.message);
   }
 }
-const previewLookup = base && !env.RECHECK_PREVIEW;
-const stagingLookup = target === 'staging' && event.workflow_run && testedSha;
-if (previewLookup || stagingLookup) {
-  try {
-    requireValue(env.SUPABASE_URL && env.SUPABASE_KEY, 'Missing hosted Pages configuration');
-    const workflows = ['validate.yml', 'pages-app-preview.yml'];
-    const versionsMatch = await Promise.all(workflows.map(async name => {
-      const path = '.github/workflows/' + name;
-      const trusted = execFileSync('git', ['rev-parse', 'HEAD:' + path], { encoding: 'utf8' }).trim();
-      const tested = await api(`contents/${path}?ref=${testedSha}`);
-      return tested.sha === trusted;
-    }));
-    if (versionsMatch.every(Boolean)) {
-      const config = createHash('sha256').update(env.SUPABASE_URL + '\0' + env.SUPABASE_KEY).digest('hex');
-      const name = `lumiere-preview-${testedSha}-${config}`;
-      const results = await api(`actions/workflows/validate.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=10`);
-      for (const run of results.workflow_runs) {
-        const files = await api(`actions/runs/${run.id}/artifacts?name=${name}`);
-        const match = files.artifacts.find(file => file.name === name && !file.expired);
-        if (!match) continue;
-        if (stagingLookup) {
-          if (!run.pull_requests?.some(pr => pr.number === prNumber && pr.base.ref === 'staging')) continue;
-          const jobs = await api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
-          if (!['Application tests', 'Supabase migration and function tests'].every(name =>
-            jobs.jobs.some(job => job.name === name && job.conclusion === 'success'))) continue;
-          validationRun = run.id;
-        } else {
-          artifactRun = run.id;
-          artifact = match.id;
-        }
-        break;
-      }
+if (base && !env.RECHECK_PREVIEW) {
+  requireValue(env.SUPABASE_URL && env.SUPABASE_KEY, 'Missing hosted Pages configuration');
+  const workflows = ['validate.yml', 'pages-app-preview.yml'];
+  const versionsMatch = await Promise.all(workflows.map(async name => {
+    const path = '.github/workflows/' + name;
+    const tested = await api(`contents/${path}?ref=${sha}`);
+    return tested.sha === trustedBlob(path);
+  }));
+  if (versionsMatch.every(Boolean)) {
+    const name = `lumiere-preview-${sha}-${configHash()}`;
+    const results = await api(`actions/workflows/validate.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=10`);
+    for (const run of results.workflow_runs) {
+      const files = await api(`actions/runs/${run.id}/artifacts?name=${name}`);
+      const match = files.artifacts.find(file => file.name === name && !file.expired);
+      if (!match) continue;
+      artifactRun = run.id;
+      artifact = match.id;
+      break;
     }
-    if (previewLookup && !artifact) console.log('No trusted preview artifact. Building the selected revision with the publisher workflows.');
-  } catch (error) {
-    if (previewLookup) throw error;
-    console.log('Validation reuse unavailable. Running staging tests:', error.message);
   }
+  if (!artifact) console.log('No trusted preview artifact. Building the selected revision with the publisher workflows.');
 }
 requireValue(/^[0-9a-f]{40}$/.test(sha), 'Invalid resolved commit');
 for (const [key, value] of Object.entries({ target, sha, backend, snapshot, head, base, prNumber, artifactRun, artifact, validationRun })) {
   appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 }
 const revisionLabel = snapshot ? 'Snapshot' : 'Revision';
-const checks = validationRun ? `- Reusing application and database tests from [run ${validationRun}](${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${validationRun}). Building for staging.\n` : artifact ? `- Reusing validation and build from [run ${artifactRun}](${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${artifactRun}).\n`
+const checks = validationRun ? `- Reusing application and database tests from [run ${validationRun}](${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${validationRun}). Building for the deployment destination.\n` : artifact ? `- Reusing validation and build from [run ${artifactRun}](${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${artifactRun}).\n`
   : operation === 'Deploy' ? '- The selected revision will run fresh validation and a Pages build.\n' : '';
 appendFileSync(env.GITHUB_STEP_SUMMARY, `### Selected ${target} operation\n\n- Operation: **${operation}**\n- ${revisionLabel}: \`${sha}\`\n${head ? `- PR head: \`${head}\`\n` : ''}${checks}`);

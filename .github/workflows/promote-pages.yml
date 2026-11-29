@@ -445,6 +445,7 @@ jobs:
       OPERATION: ${{ inputs.operation || 'Merge promotion' }}
       TARGET: ${{ needs.resolve.outputs.target }}
       ARTIFACT_RUN: ${{ needs.resolve.outputs.artifact_run }}
+      VALIDATION_RUN: ${{ needs.resolve.outputs.validation_run }}
       RESOLVE: ${{ needs.resolve.result }}
       VALIDATE: ${{ needs.validate.result }}
       BUILD: ${{ needs.build.result }}
@@ -458,6 +459,8 @@ jobs:
           if [[ -n "$ARTIFACT_RUN" ]]; then
             VALIDATE="Reused from [run $ARTIFACT_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN)"
             BUILD="$VALIDATE"
+          elif [[ -n "$VALIDATION_RUN" ]]; then
+            VALIDATE="Reused from [run $VALIDATION_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN)"
           fi
           {
             printf '### %s\n\n' "$OPERATION"
