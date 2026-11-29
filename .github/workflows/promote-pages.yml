@@ -184,7 +184,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.pages.outcome == 'success' && format('https://himanshuhd.github.io/lumiere-app/{0}', needs.resolve.outputs.target != 'production' && format('{0}/', needs.resolve.outputs.target) || '') || '' }}
+      url: ${{ steps.pages.outcome == 'success' && (needs.resolve.outputs.target == 'production' && 'https://himanshuhd.github.io/lumiere-app/' || format('https://himanshuhd.github.io/lumiere-app/{0}/', needs.resolve.outputs.target)) || '' }}
     permissions:
       contents: write
       actions: read
