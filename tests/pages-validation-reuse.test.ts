@@ -37,14 +37,14 @@ function fixture(options: Record<string, boolean> = {}) {
       parents: [{ sha: options.changedBase ? head : base }, { sha: head }],
     },
     ...(!sync && { 'contents/manifest.json?ref=pages-state': { content: Buffer.from(JSON.stringify({ preview })).toString('base64') } }),
-    [`commits/${candidate}/status`]: { statuses: options.unverified ? [] : [{
+    [`commits/${candidate}/statuses?per_page=100`]: options.unverified ? [] : [{
       context: 'Staging sign-off', state: 'success', description: 'Main sync verified',
       creator: { login: 'github-actions[bot]' },
-    }] },
-    [`commits/${head}/status`]: { statuses: options.unverified ? [] : [{
+    }],
+    [`commits/${head}/statuses?per_page=100`]: options.unverified ? [] : [...(options.superseded ? [{ context: 'Preview verified', state: 'pending' }] : []), {
       context: 'Preview verified', state: 'success', description: 'Verified preview run 100',
       creator: { login: 'github-actions[bot]' },
-    }] },
+    }],
     'actions/runs/100': run,
     'actions/runs/100/artifacts?per_page=100': { artifacts: [{
       name: `lumiere-validation-${options.oldAttempt ? 1 : 2}-${prRun ? 9 : 0}-${options.changedConfig ? 'old-config' : config}-${candidate}`,
@@ -82,6 +82,10 @@ test('falls back when evidence is from a different attempt or configuration, exp
   for (const options of [{ oldAttempt: true }, { changedConfig: true }, { expired: true }, { failedTests: true }, { unverified: true }]) {
     assert.equal(await findPromotionValidation(fixture(options)), '');
   }
+});
+
+test('rejects a superseded preview verification', async () => {
+  assert.equal(await findPromotionValidation(fixture({ superseded: true })), '');
 });
 
 test('uses clean sync PR tests without looking for a deployed preview', async () => {
