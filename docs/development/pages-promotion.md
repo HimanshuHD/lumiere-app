@@ -94,7 +94,7 @@ A `sync/*` merge preserves the active preview during staging publication.
 
 Promotion can reuse successful application and disposable Supabase tests when Actions evidence identifies the tested revision, run attempt, and deployment configuration. The tested proposed merge must match the final merge tree and the PR head and base, and validation workflow versions must match the trusted publisher.
 
-Staging and hotfix promotions look for evidence tied to the verified preview. Release promotions look for evidence from the release PR. If the evidence is missing, expired or mismatched, promotion reruns both suites. The staging or production Pages build and smoke test still run for the destination, and hosted migrations and functions keep their existing deployment gates. The promotion summary links the reused run.
+Feature PRs into staging and hotfixes into main look for evidence tied to the verified preview. Clean staging syncs use their PR evidence and automatic **Main sync verified** sign-off. Release promotions use the release PR evidence. If the evidence is missing, expired or mismatched, promotion reruns both suites. The staging or production Pages build and smoke test still run for the destination, and hosted migrations and functions keep their existing deployment gates. The promotion summary links the reused run.
 
 ## Read the Actions results
 

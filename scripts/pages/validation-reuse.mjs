@@ -28,8 +28,10 @@ export async function findPromotionValidation({ api, trustedBlob, config, repo, 
       ? revisions : [];
   }
 
+  const sync = pr.base.ref === 'staging' && pr.head.ref.startsWith('sync/');
+  const release = pr.base.ref === 'main' && pr.head.ref.startsWith('release/');
   let preview;
-  if (!pr.head.ref.startsWith('release/') || pr.base.ref !== 'main') {
+  if (!sync && !release) {
     const file = await api('contents/manifest.json?ref=pages-state');
     ({ preview } = JSON.parse(Buffer.from(file.content, 'base64').toString()));
     if (!preview || preview.status === 'expired' || preview.pr !== pr.number ||
@@ -66,8 +68,14 @@ export async function findPromotionValidation({ api, trustedBlob, config, repo, 
           workflow.ref === `refs/pull/${pr.number}/merge` &&
           workflow.path === `${repo}/${evidence}@${revision}`)) continue;
       const candidate = await api('git/commits/' + revision);
-      if (sameTree(candidate) && (await Promise.all([validator, evidence]
-        .map(path => sameBlob(path, revision)))).every(Boolean)) return run.id;
+      if (!sameTree(candidate) || !(await Promise.all([validator, evidence]
+        .map(path => sameBlob(path, revision)))).every(Boolean)) continue;
+      if (sync) {
+        const { statuses } = await api('commits/' + revision + '/status');
+        if (!statuses.some(status => status.context === 'Staging sign-off' && status.state === 'success' &&
+            status.creator?.login === 'github-actions[bot]' && status.description === 'Main sync verified')) continue;
+      }
+      return run.id;
     }
   }
   return '';

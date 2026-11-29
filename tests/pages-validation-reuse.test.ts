@@ -12,20 +12,22 @@ const config = 'current-config';
 
 function fixture(options: Record<string, boolean> = {}) {
   const release = options.release === true;
-  const pr = { number: 9, head: { sha: head, ref: release ? 'release/one' : 'feature/one' }, base: { ref: release ? 'main' : 'staging' } };
+  const sync = options.sync === true;
+  const prRun = release || sync;
+  const pr = { number: 9, head: { sha: head, ref: release ? 'release/one' : sync ? 'sync/one' : 'feature/one' }, base: { ref: release ? 'main' : 'staging' } };
   const workflowPath = '.github/workflows/validation-evidence.yml';
   const run = {
     id: 100, run_attempt: 2, status: 'completed', conclusion: 'success',
-    path: '.github/workflows/' + (release ? 'validate.yml' : 'promote-pages.yml'),
-    event: release ? 'pull_request' : 'workflow_dispatch',
-    head_branch: release ? pr.head.ref : 'main', head_sha: release ? head : publisher,
+    path: '.github/workflows/' + (prRun ? 'validate.yml' : 'promote-pages.yml'),
+    event: prRun ? 'pull_request' : 'workflow_dispatch',
+    head_branch: prRun ? pr.head.ref : 'main', head_sha: prRun ? head : publisher,
     repository: { full_name: repo }, head_repository: { full_name: repo },
     referenced_workflows: options.wrongRef ? [] : [{
       sha: candidate, ref: 'refs/pull/9/merge', path: `${repo}/${workflowPath}@${candidate}`,
     }],
   };
   const preview = { pr: 9, head, base, sha: candidate, run: '100' };
-  const jobPrefix = release ? '' : 'Validate deployment revision / ';
+  const jobPrefix = prRun ? '' : 'Validate deployment revision / ';
   const jobs = ['Application tests', 'Supabase migration and function tests', 'Validation evidence / Record successful validation']
     .map((name, index) => ({ name: jobPrefix + name, conclusion: options.failedTests && index === 1 ? 'failure' : 'success' }));
   const responses = {
@@ -34,18 +36,22 @@ function fixture(options: Record<string, boolean> = {}) {
       tree: { sha: options.changedTree ? 'changed-tree' : 'tree' },
       parents: [{ sha: options.changedBase ? head : base }, { sha: head }],
     },
-    'contents/manifest.json?ref=pages-state': { content: Buffer.from(JSON.stringify({ preview })).toString('base64') },
+    ...(!sync && { 'contents/manifest.json?ref=pages-state': { content: Buffer.from(JSON.stringify({ preview })).toString('base64') } }),
+    [`commits/${candidate}/status`]: { statuses: options.unverified ? [] : [{
+      context: 'Staging sign-off', state: 'success', description: 'Main sync verified',
+      creator: { login: 'github-actions[bot]' },
+    }] },
     [`commits/${head}/status`]: { statuses: options.unverified ? [] : [{
       context: 'Preview verified', state: 'success', description: 'Verified preview run 100',
       creator: { login: 'github-actions[bot]' },
     }] },
     'actions/runs/100': run,
     'actions/runs/100/artifacts?per_page=100': { artifacts: [{
-      name: `lumiere-validation-${options.oldAttempt ? 1 : 2}-${release ? 9 : 0}-${options.changedConfig ? 'old-config' : config}-${candidate}`,
+      name: `lumiere-validation-${options.oldAttempt ? 1 : 2}-${prRun ? 9 : 0}-${options.changedConfig ? 'old-config' : config}-${candidate}`,
       expired: options.expired,
     }] },
     'actions/runs/100/attempts/2/jobs?per_page=100': { jobs },
-    [`actions/workflows/validate.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=20`]: { workflow_runs: release ? [run] : [] },
+    [`actions/workflows/validate.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=20`]: { workflow_runs: prRun ? [run] : [] },
   };
   const api = async (path: string) => {
     if (path.startsWith('contents/.github/') || path.startsWith('contents/scripts/')) {
@@ -76,4 +82,10 @@ test('falls back when evidence is from a different attempt or configuration, exp
   for (const options of [{ oldAttempt: true }, { changedConfig: true }, { expired: true }, { failedTests: true }, { unverified: true }]) {
     assert.equal(await findPromotionValidation(fixture(options)), '');
   }
+});
+
+test('uses clean sync PR tests without looking for a deployed preview', async () => {
+  assert.equal(await findPromotionValidation(fixture({ sync: true })), 100);
+  assert.equal(await findPromotionValidation(fixture({ sync: true, unverified: true })), '');
+  assert.equal(await findPromotionValidation(fixture({ sync: true, changedTree: true })), '');
 });
