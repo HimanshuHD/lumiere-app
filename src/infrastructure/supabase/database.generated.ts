@@ -39,7 +39,7 @@ Update: {
 "enabled"?: boolean;
 "revision"?: number;
 };
-Relationships: [{foreignKeyName:"catalog_moderator_access_user_id_fkey";columns:["user_id"];isOneToOne:false;referencedRelation:"users";referencedColumns:["id"]}];
+Relationships: [];
 };
 "catalog_moderator_audit": {
 Row: {
