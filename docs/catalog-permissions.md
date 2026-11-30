@@ -46,3 +46,5 @@ RETURNING id;
 ```
 
 Rehearse first with synthetic accounts on disposable Supabase. Verify that the replacement retains its sign-in provider, can open maintenance, and the retired account loses maintenance access after the tab refresh. Keep shared pilot changes for an approved operator rollout.
+
+GitHub Actions runs the browser rehearsal against disposable Supabase in the **Supabase migration and function tests** job. It uses synthetic email/password accounts. The test verifies real sign-in, replacement access in an existing session, retirement of the original administrator, and ordinary signup with a role in user-editable metadata. It dispatches the browser visibility event to exercise the tab-return handler. The hosted SQL rehearsal exercises the operator statements themselves.
