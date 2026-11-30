@@ -48,3 +48,10 @@ RETURNING id;
 Rehearse first with synthetic accounts on disposable Supabase. Verify that the replacement retains its sign-in provider, can open maintenance, and the retired account loses maintenance access after the tab refresh. Keep shared pilot changes for an approved operator rollout.
 
 GitHub Actions runs the browser rehearsal against disposable Supabase in the **Supabase migration and function tests** job. It uses synthetic email/password accounts. The test verifies real sign-in, replacement access in an existing session, retirement of the original administrator, and ordinary signup with a role in user-editable metadata. It dispatches the browser visibility event to exercise the tab-return handler. The hosted SQL rehearsal exercises the operator statements themselves.
+
+## Shared backend rollout acceptance
+
+1. Before release, record that an existing pilot administrator can open catalog maintenance and that an ordinary pilot account receives the access-required page. Use the same accounts after deployment.
+2. Promote the accepted staging revision through the release workflow. **Deploy hosted Supabase** applies the pending migrations before deploying Edge Functions. The role migrations add the grant and audit storage and the current-role RPC. They leave existing administrator metadata intact.
+3. After backend deployment succeeds, return to the open administrator tab and confirm catalog maintenance still opens. Sign in again and repeat. Confirm the ordinary pilot account still receives the access-required page and can open its library.
+4. Record the release revision, deployment run, and account-level pass/fail outcomes in #39. Use the disposable CI run for the moderator grant, inspection, maintenance denial, and revocation evidence.
