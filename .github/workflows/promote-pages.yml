@@ -77,10 +77,22 @@ jobs:
                   "Upstream SHA": upstream["head_sha"],
               })
 
-          report = json.dumps(details, indent=2)
-          print(report)
+          manual = env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+          title = "Manual promotion" if manual else "Automatic promotion"
+          details["Trigger"] = "Manual dispatch" if manual else "Upstream workflow completed"
+          print(title)
           with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print("### Promotion trigger and inputs\n\n<pre>" + html.escape(report) + "</pre>", file=summary)
+              print(f"### {title}\n\n<table><tr><th>Field</th><th>Value</th></tr>", file=summary)
+              for label, value in details.items():
+                  value = " ".join(str(value if value is not None else "—").splitlines())
+                  print(f"  {label:<20} {value}")
+                  cell = html.escape(value)
+                  if label == "Upstream run":
+                      cell = f'<a href="{cell}">Open triggering run</a>'
+                  elif label in {"Workflow ref", "Source value", "Upstream SHA"}:
+                      cell = f"<code>{cell}</code>"
+                  print(f"<tr><td>{label}</td><td>{cell}</td></tr>", file=summary)
+              print("</table>", file=summary)
           PY
       - name: Require the trusted publisher branch
         if: github.ref != 'refs/heads/main'
