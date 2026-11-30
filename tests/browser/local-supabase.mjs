@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { rehearseAdminRecovery } from './admin-recovery.mjs';
+import { verifyCatalogApiPermissions } from './catalog-api-permissions.mjs';
 
 assert.match(readFileSync('.test-stack/supabase/config.toml', 'utf8'), /project_id = "lumiere-quality-test"/);
 const status = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['supabase', 'status', '--workdir', '.test-stack', '-o', 'json'], { encoding: 'utf8', shell: process.platform === 'win32' });
@@ -44,6 +45,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check });
   await rehearseAdminRecovery({ browser, origin, admin, client, users, suffix, password, check });
   await page.goto(origin);
   await page.locator('#root[inert]').waitFor({ state: 'detached' });
