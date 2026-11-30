@@ -21,3 +21,28 @@ An administrator calls `set_catalog_moderator_access` with the target UUID, desi
 ## First backend acceptance case
 
 In a disposable Supabase instance, use an ordinary account and an administrator. Confirm the ordinary account cannot inspect deletion impact. Grant that account the moderator capability and confirm the same operation succeeds for an eligible catalog edition. Revoke access, repeat the operation with the still-valid session and assert the backend denies it. Also assert that the moderator cannot delete the edition or retry storage cleanup while the grant is active. Check the resulting document and audit records after each operation.
+
+## Bootstrap the first administrator
+
+1. Use a trusted Supabase project operator account. Confirm the project reference and the target's Auth user UUID in Authentication → Users. Verify the identity with the intended administrator and confirm they can sign in. When pilot admission is enabled, confirm their separate pilot approval.
+2. Record the operator, project, target UUID, previous role, reason and time in the restricted operator change record. The moderator audit table covers delegated grants. Operator changes use this separate record.
+3. In the project SQL Editor, open the [operator statement](../scripts/operator/bootstrap-catalog-admin.sql), substitute the verified UUID, and execute it. Check that the returned row contains that UUID and the role `admin`. Zero rows means the UUID was absent or the metadata needs review. Investigate before retrying. The statement updates only the role key, preserving provider metadata.
+4. Have the recipient return to the app tab or sign in again and visit `/admin/catalog`. Confirm the maintenance page opens and an ordinary pilot account still sees the access-required page. Record the outcome and time. Opening the page suffices for this check.
+
+Use project operator access only in the trusted console. Keep database credentials and service-role keys out of browser code, VITE variables, screenshots and issue comments.
+
+## Recover when no administrator can sign in
+
+Recover access to the Supabase project through its organization owner if necessary. Identify an accessible, verified replacement account and follow the bootstrap steps above. Verify the replacement can sign in and open maintenance before retiring the old administrator. If the old account may be compromised, have the identity operator secure it and revoke its sessions as part of incident handling.
+
+To retire the old administrator, verify their UUID separately, then run the following statement in the trusted SQL Editor. Check the returned UUID. Removing the administrator role restores the access permitted by any independent moderator grant. Review that grant with the recovered administrator and revoke it if required. Record both decisions.
+
+```sql
+UPDATE auth.users
+SET raw_app_meta_data = raw_app_meta_data - 'role'
+WHERE id = 'VERIFIED_OLD_ADMIN_UUID'::uuid
+  AND raw_app_meta_data->>'role' = 'admin'
+RETURNING id;
+```
+
+Rehearse first with synthetic accounts on disposable Supabase. Verify that the replacement retains its sign-in provider, can open maintenance, and the retired account loses maintenance access after the tab refresh. Keep shared pilot changes for an approved operator rollout.
