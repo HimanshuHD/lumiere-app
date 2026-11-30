@@ -328,21 +328,23 @@ describe('bounded response reading', () => {
     );
   });
 
-  it('applies the body timeout to the whole response, not each individual chunk', async () => {
-    const response = new Response(new ReadableStream({
-      async start(controller) {
-        controller.enqueue(new Uint8Array([1]));
-        await new Promise((resolve) => setTimeout(resolve, 8));
-        controller.enqueue(new Uint8Array([2]));
-        await new Promise((resolve) => setTimeout(resolve, 8));
-        controller.enqueue(new Uint8Array([3]));
-        controller.close();
-      },
-    }));
-    await assert.rejects(
-      readResponseBytes(response, 16, 12),
+  it('applies the body timeout to the whole response, not each individual chunk', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { readable, writable } = new TransformStream<Uint8Array>();
+    const writer = writable.getWriter();
+
+    const timedOut = assert.rejects(
+      readResponseBytes(new Response(readable), 16, 12),
       (error: unknown) => error instanceof OutboundResponseError && error.reason === 'timeout',
     );
+
+    await writer.write(new Uint8Array([1]));
+    t.mock.timers.tick(8);
+    await writer.write(new Uint8Array([2]));
+    t.mock.timers.tick(4);
+
+    // Close at the deadline so a timer that resets per chunk would let the read succeed.
+    await Promise.all([timedOut, writer.close().catch(() => undefined)]);
   });
 });
 

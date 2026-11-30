@@ -26,7 +26,7 @@ function fixture(options: Record<string, boolean> = {}) {
       sha: candidate, ref: 'refs/pull/9/merge', path: `${repo}/${workflowPath}@${candidate}`,
     }],
   };
-  const preview = { pr: 9, head, base, sha: candidate, run: '100' };
+  const preview = { pr: options.otherPr ? 10 : 9, head, base, sha: candidate, run: '100' };
   const jobPrefix = prRun ? '' : 'Validate deployment revision / ';
   const jobs = ['Application tests', 'Supabase migration and function tests', 'Validation evidence / Record successful validation']
     .map((name, index) => ({ name: jobPrefix + name, conclusion: options.failedTests && index === 1 ? 'failure' : 'success' }));
@@ -39,11 +39,11 @@ function fixture(options: Record<string, boolean> = {}) {
     ...(!sync && { 'contents/manifest.json?ref=pages-state': { content: Buffer.from(JSON.stringify({ preview })).toString('base64') } }),
     [`commits/${candidate}/statuses?per_page=100`]: options.unverified ? [] : [{
       context: 'Staging sign-off', state: 'success', description: 'Main sync verified',
-      creator: { login: 'github-actions[bot]' },
+      creator: { login: options.otherAuthor ? 'another-bot' : 'github-actions[bot]' },
     }],
     [`commits/${head}/statuses?per_page=100`]: options.unverified ? [] : [...(options.superseded ? [{ context: 'Preview verified', state: 'pending' }] : []), {
       context: 'Preview verified', state: 'success', description: 'Verified preview run 100',
-      creator: { login: 'github-actions[bot]' },
+      creator: { login: options.otherAuthor ? 'another-bot' : 'github-actions[bot]' },
     }],
     'actions/runs/100': run,
     'actions/runs/100/artifacts?per_page=100': { artifacts: [{
@@ -84,12 +84,25 @@ test('falls back when evidence is from a different attempt or configuration, exp
   }
 });
 
+test('rejects a superseded preview verification', async () => {
+  assert.equal(await findPromotionValidation(fixture({ superseded: true })), '');
+});
+
 test('uses clean sync PR tests without looking for a deployed preview', async () => {
   assert.equal(await findPromotionValidation(fixture({ sync: true })), 100);
   assert.equal(await findPromotionValidation(fixture({ sync: true, unverified: true })), '');
   assert.equal(await findPromotionValidation(fixture({ sync: true, changedTree: true })), '');
 });
 
-test('rejects a superseded preview verification', async () => {
-  assert.equal(await findPromotionValidation(fixture({ superseded: true })), '');
+test('rejects clean sync evidence from an earlier staging base', async () => {
+  assert.equal(await findPromotionValidation(fixture({ sync: true, changedBase: true })), '');
+});
+
+test('rejects preview and sync sign-off from another author', async () => {
+  assert.equal(await findPromotionValidation(fixture({ otherAuthor: true })), '');
+  assert.equal(await findPromotionValidation(fixture({ otherAuthor: true, sync: true })), '');
+});
+
+test('rejects preview evidence belonging to another PR on the same revision', async () => {
+  assert.equal(await findPromotionValidation(fixture({ otherPr: true })), '');
 });
