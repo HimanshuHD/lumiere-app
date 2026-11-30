@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef, ReactNode } from 'react';
-import type { AuthSession as Session, AuthUser as User } from '@/domain/auth';
+import { useCallback, useEffect, useState, useRef, ReactNode } from 'react';
+import type { CatalogRole, AuthSession as Session, AuthUser as User } from '@/domain/auth';
 import { useIntegrations } from '@/shared/integrations';
 
 import { useProfileData } from '@/features/profile';
@@ -32,13 +32,38 @@ export function AuthProvider({ children, onAccountChange }: { children: ReactNod
     return () => { active = false; unsubscribe(); };
   }, [authIntegration, onAccountChange, setProfile]);
 
+  const request = useRef<symbol | null>(null);
+  const [authority, setAuthority] = useState<{ session: Session; role: CatalogRole } | null>(null);
+  const refreshCatalogRole = useCallback(async () => {
+    const current = Symbol();
+    request.current = current;
+    if (!session) return;
+    const role = await authIntegration.getCatalogRole().catch(() => 'user' as const);
+    if (current === request.current && accountRef.current === session.user.id) {
+      setAuthority({ session, role });
+    }
+  }, [authIntegration, session]);
+
+  useEffect(() => {
+    void refreshCatalogRole();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshCatalogRole();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      request.current = null;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshCatalogRole]);
+
+  const catalogRole = authority && authority.session === session ? authority.role : 'user';
   const signUp = authIntegration.signUp;
   const signIn = authIntegration.signIn;
   const signInWithGoogle = authIntegration.signInWithGoogle;
   const signOut = authIntegration.signOut;
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, profile, refreshProfile, signUp, signIn, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, catalogRole, refreshCatalogRole, profile, refreshProfile, signUp, signIn, signInWithGoogle, signOut }}>
       {children}
     </AuthContext.Provider>
   );

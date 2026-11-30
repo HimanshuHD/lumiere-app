@@ -1,8 +1,9 @@
 import type { ServiceResult } from './errors.ts';
-import type { AuthSession } from './auth.ts';
+import type { CatalogRole, AuthSession } from './auth.ts';
 import type { OpdsFeedResult } from './catalog.ts';
 import type { ReaderSettings } from './reader-preferences.ts';
 export interface AuthPort {
+  getCatalogRole(): Promise<CatalogRole>;
   getSession(): Promise<AuthSession | null>;
   subscribe(listener: (session: AuthSession | null) => void): () => void;
   signUp(email: string, password: string): Promise<ServiceResult<void>>;

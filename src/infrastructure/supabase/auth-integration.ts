@@ -7,7 +7,18 @@ const mapSession = (session: {user: AuthSession['user']} | null): AuthSession | 
   user: { id: session.user.id, email: session.user.email,
     user_metadata: session.user.user_metadata, app_metadata: session.user.app_metadata },
 } : null;
+import { parseCatalogRole } from '@/lib/catalogAdminAccess';
+
 export const authIntegration = {
+  async getCatalogRole() {
+    const { data, error } = await supabase.rpc('current_catalog_role');
+    // The shared pilot can still be on the preceding schema during preview.
+    if (error?.code === 'PGRST202') {
+      const legacy = await supabase.rpc('is_catalog_admin');
+      return parseCatalogRole(!legacy.error && legacy.data === true ? 'admin' : 'user');
+    }
+    return parseCatalogRole(error ? null : data);
+  },
   async getSession() {
     const {data,error}=await supabase.auth.getSession(); if(error)throw toServiceError(error);return mapSession(data.session);
   },
