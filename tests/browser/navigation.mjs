@@ -24,13 +24,14 @@ async function pageFor(server,base,account=a) {
       sessionStorage.setItem('qa-initialized','yes');
     }
   },{initial:account?session(account):null});
-  const state={account,fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const state={account,catalogRole:"user",fail:false,hold:false,requests:[],pending:[],saved:[]};
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
     if(path.endsWith('/logout')){state.account=null;return route.fulfill({status:204});}
     if(path.endsWith('/token')){state.account=body.email==='b@example.test'?b:a;return route.fulfill({json:session(state.account)});}
     if(path.endsWith('/user'))data=user(requestAccount);
+    else if(path.endsWith('/rpc/current_catalog_role'))data=state.catalogRole;
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
@@ -63,6 +64,14 @@ try{
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
   }
+  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+  const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  state.catalogRole = 'admin';
+  await resumeTab();
+  await page.getByRole('heading', {name: 'Catalog maintenance'}).waitFor();
+  state.catalogRole = 'catalog_moderator';
+  await resumeTab();
+  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');

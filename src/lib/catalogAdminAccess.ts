@@ -1,5 +1,5 @@
-import type { AuthUser } from '../domain/auth.ts';
+import type { CatalogRole } from '../domain/auth.ts';
 
-export function isCatalogAdmin(user: Pick<AuthUser, 'app_metadata'> | null): boolean {
-  return user?.app_metadata?.role === 'admin';
+export function parseCatalogRole(value: unknown): CatalogRole {
+  return value === 'admin' || value === 'catalog_moderator' ? value : 'user';
 }

@@ -6,11 +6,11 @@
 | --- | --- | --- |
 | Browse or import an eligible feed edition | An admitted reader, including moderators and administrators, subject to the ordinary catalog rules | `opds-fetch` |
 | Add or remove a personal catalog membership | The reader acting on their own collection | Catalog collection membership policies |
-| Inspect the effects of global deletion | Administrator | `get_catalog_document_deletion_impact` checks `is_catalog_admin()` |
+| Inspect the effects of global deletion | Administrator or a moderator with an active grant | `get_catalog_document_deletion_impact` checks the current administrator or moderator grant |
 | Delete a canonical document | Administrator | The maintenance function checks the authenticated user. The deletion RPC also checks current administrator authority. |
 | Count or retry pending catalog storage cleanup | Administrator | `pending_cleanup` and `retry_cleanup` in `admin-catalog-maintenance` check the user before service-role processing. Successful deletion can also initiate cleanup. |
 
-The SQL helper reads the current account's trusted role from `auth.users.raw_app_meta_data`. The UI helper in `src/lib/catalogAdminAccess.ts` controls presentation. A signed-in session can display stale controls after revocation. The backend must make a fresh authorization decision for each privileged request.
+The SQL helper reads the current account's trusted role from `auth.users.raw_app_meta_data`. The app reads `current_catalog_role()` after session changes and when a tab becomes visible. A continuously visible tab can retain its previous presentation until the next refresh. An access-management caller can invoke `refreshCatalogRole()` after a successful change to refresh its own session. Until the new RPC reaches the shared pilot, a missing-function response falls back to the existing `is_catalog_admin()` RPC. Failed reads use ordinary-user presentation. The backend must make a fresh authorization decision for each privileged request.
 
 ## Delegation for #39
 

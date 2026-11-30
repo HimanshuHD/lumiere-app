@@ -1,7 +1,6 @@
 import { useDisclosure } from '@/shared/ui';
 import { User, FileEdit, LogOut, ChevronDown, Shield } from 'lucide-react';
 import { useAuth } from '@/features/auth';
-import { isCatalogAdmin } from '@/lib/catalogAdminAccess';
 
 interface UserMenuProps {
   onProfile: () => void;
@@ -11,8 +10,8 @@ interface UserMenuProps {
 }
 
 export function UserMenu({ onProfile, onMyUploads, onAdminCatalog, onSignOut }: UserMenuProps) {
-  const { user, profile } = useAuth();
-  const catalogAdmin = isCatalogAdmin(user);
+  const { catalogRole, user, profile } = useAuth();
+  const catalogAdmin = catalogRole === 'admin';
   const {open, setOpen, rootRef, triggerRef, id, onKeyDown, onBlur} = useDisclosure();
 
   const displayName = profile.fullName || user?.email?.split('@')[0] || 'User';
