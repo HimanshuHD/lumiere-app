@@ -43,6 +43,45 @@ jobs:
       artifact_run: ${{ steps.source.outputs.artifactRun }}
       artifact_id: ${{ steps.source.outputs.artifact }}
     steps:
+      - name: Show promotion trigger and inputs
+        run: |
+          python3 - <<'PY'
+          import html
+          import json
+          import os
+          from pathlib import Path
+
+          env = os.environ
+          event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+          details = {
+              "Trigger": env["GITHUB_EVENT_NAME"],
+              "Workflow ref": env["GITHUB_REF"],
+              "Actor": env["GITHUB_ACTOR"],
+              "Run attempt": env["GITHUB_RUN_ATTEMPT"],
+          }
+          if env["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              inputs = event["inputs"]
+              details.update({
+                  "Operation": inputs.get("operation"),
+                  "Source type": inputs.get("source_type"),
+                  "Source value": inputs.get("source_value"),
+              })
+          else:
+              upstream = event["workflow_run"]
+              details.update({
+                  "Upstream workflow": upstream["name"],
+                  "Upstream run": upstream["html_url"],
+                  "Upstream event": upstream["event"],
+                  "Upstream conclusion": upstream["conclusion"],
+                  "Upstream branch": upstream["head_branch"],
+                  "Upstream SHA": upstream["head_sha"],
+              })
+
+          report = json.dumps(details, indent=2)
+          print(report)
+          with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("### Promotion trigger and inputs\n\n<pre>" + html.escape(report) + "</pre>", file=summary)
+          PY
       - name: Require the trusted publisher branch
         if: github.ref != 'refs/heads/main'
         run: |
