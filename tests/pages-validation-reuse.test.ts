@@ -26,7 +26,7 @@ function fixture(options: Record<string, boolean> = {}) {
       sha: candidate, ref: 'refs/pull/9/merge', path: `${repo}/${workflowPath}@${candidate}`,
     }],
   };
-  const preview = { pr: 9, head, base, sha: candidate, run: '100' };
+  const preview = { pr: options.otherPr ? 10 : 9, head, base, sha: candidate, run: '100' };
   const jobPrefix = prRun ? '' : 'Validate deployment revision / ';
   const jobs = ['Application tests', 'Supabase migration and function tests', 'Validation evidence / Record successful validation']
     .map((name, index) => ({ name: jobPrefix + name, conclusion: options.failedTests && index === 1 ? 'failure' : 'success' }));
@@ -101,4 +101,8 @@ test('rejects clean sync evidence from an earlier staging base', async () => {
 test('rejects preview and sync sign-off from another author', async () => {
   assert.equal(await findPromotionValidation(fixture({ otherAuthor: true })), '');
   assert.equal(await findPromotionValidation(fixture({ otherAuthor: true, sync: true })), '');
+});
+
+test('rejects preview evidence belonging to another PR on the same revision', async () => {
+  assert.equal(await findPromotionValidation(fixture({ otherPr: true })), '');
 });
