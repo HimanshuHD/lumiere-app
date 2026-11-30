@@ -73,6 +73,13 @@ try {
 } finally { await db.close(); }
 const target = new URL('../src/infrastructure/supabase/database.generated.ts', import.meta.url);
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== out) throw new Error('Database types are stale. Run npm run db:types.');
+  const actual = readFileSync(target, 'utf8');
+  if (actual !== out) {
+    const lines = actual.split('\n');
+    const expected = out.split('\n');
+    const first = expected.findIndex((line, i) => lines[i] !== line);
+    const index = first < 0 ? expected.length : first;
+    throw new Error(`Database types are stale at line ${index + 1}. Expected ${JSON.stringify(expected[index])}, found ${JSON.stringify(lines[index])}. Run npm run db:types.`);
+  }
   console.log('Generated database contract matches migrated schema.');
 } else { writeFileSync(target, out); console.log('Generated public database contract.'); }

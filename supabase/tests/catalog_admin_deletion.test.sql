@@ -1,7 +1,7 @@
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(20);
+SELECT plan(30);
 
 INSERT INTO auth.users (
   instance_id,
@@ -223,6 +223,33 @@ SELECT set_config(
   '{"sub":"61000000-0000-0000-0000-000000000001","role":"authenticated","app_metadata":{}}',
   true
 );
+
+SELECT is(public.set_catalog_moderator_access('61000000-0000-0000-0000-000000000002', true, 0, 'fixture'), 1::bigint, 'grant creates the first revision');
+SELECT is(public.set_catalog_moderator_access('61000000-0000-0000-0000-000000000002', true, 0, 'fixture'), 1::bigint, 'repeated grant is idempotent');
+SELECT throws_ok($$SELECT public.set_catalog_moderator_access('61000000-0000-0000-0000-000000000002', false, 0, 'fixture')$$, '40001', NULL, 'stale revision cannot revoke');
+
+SELECT set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000002', true);
+SELECT set_config('request.jwt.claims', '{"sub":"61000000-0000-0000-0000-000000000002","role":"authenticated"}', true);
+SELECT is((SELECT bookmark_users FROM public.get_catalog_document_deletion_impact('62000000-0000-0000-0000-000000000001')),
+  2::bigint, 'moderator may read aggregate impact');
+SELECT throws_ok($$SELECT public.delete_canonical_catalog_document('62000000-0000-0000-0000-000000000001')$$,
+  '42501', NULL, 'moderator cannot delete');
+SELECT throws_ok($$SELECT public.set_catalog_moderator_access('61000000-0000-0000-0000-000000000002', true, 0, 'fixture')$$, '42501', NULL, 'moderator cannot manage access');
+SELECT throws_ok($$SELECT * FROM public.catalog_moderator_audit$$, '42501', NULL, 'audit records are private');
+
+SELECT set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"61000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+SELECT is(public.set_catalog_moderator_access('61000000-0000-0000-0000-000000000002', false, 1, 'fixture'), 2::bigint, 'revocation advances the revision');
+SELECT set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000002', true);
+SELECT set_config('request.jwt.claims', '{"sub":"61000000-0000-0000-0000-000000000002","role":"authenticated"}', true);
+SELECT throws_ok($$SELECT * FROM public.get_catalog_document_deletion_impact('62000000-0000-0000-0000-000000000001')$$,
+  '42501', NULL, 'the same claims lose impact access immediately after revocation');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM public.catalog_moderator_audit WHERE target_id = '61000000-0000-0000-0000-000000000002'),
+  2::bigint, 'only effective changes produce audit entries');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"61000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 
 SELECT ok(
   public.is_catalog_admin(),
