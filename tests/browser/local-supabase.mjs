@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { rehearseAdminRecovery } from './admin-recovery.mjs';
+import { verifyCatalogApiPermissions } from './catalog-api-permissions.mjs';
 
 import { readTestStackStatus } from '../../scripts/test-stack-status.mjs';
 
@@ -49,6 +50,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check });
   await rehearseAdminRecovery({ browser, origin, admin, client, users, suffix, password, check });
   await page.goto(origin);
   await page.locator('#root[inert]').waitFor({ state: 'detached' });
