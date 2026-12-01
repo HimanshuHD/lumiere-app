@@ -118,7 +118,7 @@ async function authorizeCatalogBrowse(
   const turnstileToken = req.headers.get("X-Turnstile-Token") || "";
   if (!turnstileSecret || !expectedHostname || !expectedAction) {
     logInternalError("Turnstile configuration", "Missing Turnstile environment variables.");
-    return jsonError("Public catalog browsing is temporarily unavailable.", 503, corsHeaders);
+    return jsonError("Guest catalog browsing is unavailable. Sign in to browse.", 503, corsHeaders);
   }
   try {
     const verified = await verifyTurnstileToken(

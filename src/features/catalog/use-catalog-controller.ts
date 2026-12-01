@@ -81,8 +81,10 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     try {
       const statuses = await fetchCatalogSources(() => challenge(controller.signal), controller.signal);
       if (!controller.signal.aborted) setStatuses(statuses);
-    } catch {
-      if (!controller.signal.aborted) setSourceError('Catalog availability could not be checked. You can still choose a source.');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setSourceError(error instanceof Error ? error.message : 'Catalog availability could not be checked.');
+      }
     } finally {
       if (!controller.signal.aborted) setCheckingSources(false);
     }
