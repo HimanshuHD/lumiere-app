@@ -344,7 +344,7 @@ export async function readResponseBytes(
   response: Response,
   maxBytes: number,
   timeoutMs = REQUEST_TIMEOUT_MS,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const contentLength = response.headers.get("Content-Length");
   if (contentLength !== null) {
     if (!/^\d+$/.test(contentLength)) throw new Error("Outbound response had an invalid content length.");
@@ -356,7 +356,7 @@ export async function readResponseBytes(
 
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
-  let timeout: ReturnType<typeof setTimeout>;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => reject(new OutboundResponseError("timeout")), timeoutMs);
   });

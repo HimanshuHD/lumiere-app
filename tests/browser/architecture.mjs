@@ -15,6 +15,7 @@ let references = [];
 const progress = new Map();
 let failBookmark = false;
 let imports = 0;
+let membershipWrites = 0;
 const memberships = new Set();
 const catalogDoc = {...docs[0],id:'82000000-0000-4000-8000-000000000099',title:'Deterministic import',origin:'catalog_import',source_identity:'project-gutenberg:999:pdf',file_format:'pdf',file_storage_path:'catalog/qa.pdf',chapters:[]};
 const errors = [];
@@ -85,15 +86,24 @@ try {
     } else if(path.includes('/storage/v1/object/sign/documents/catalog/qa.pdf')) {
       return route.fulfill({contentType:'application/pdf',body:pdf});
     } else if(path.endsWith('/document_library_memberships')) {
-      if(req.method()==='POST') memberships.add(body.document_id);
+      if(req.method()==='POST') { membershipWrites++; memberships.add(body.document_id); }
       data=[...memberships].map(document_id=>({document_id}));
     } else if(path.endsWith('/functions/v1/opds-fetch')) {
       if(req.method()==='POST') {
         imports++;
         if(!docs.some(d=>d.id===catalogDoc.id))docs.push(catalogDoc);
+        if (imports === 2) {
+          memberships.add(catalogDoc.id);
+          return route.fulfill({json:{...catalogDoc, libraryMembershipAdded:true}});
+        }
         return route.fulfill({json:catalogDoc});
       }
-      const slow=url.searchParams.get('url')?.includes('gutenberg');
+      if (url.searchParams.has('sources')) {
+        return route.fulfill({json:{'https://catalog.feedbooks.com/catalog/index.atom':'Catalog returned HTTP 403.'}});
+      }
+      const feedUrl = url.searchParams.get('url');
+      if (feedUrl?.includes('page=2')) return route.fulfill({json:{title:'Page two',books:[]}});
+      const slow=feedUrl?.includes('gutenberg');
       if(slow) await new Promise(resolve=>setTimeout(resolve,350));
       const standardBook = {
         id:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice',
@@ -101,7 +111,7 @@ try {
         downloadUrl:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub?source=feed',
         downloadType:'application/epub+zip', importable:true,
       };
-      data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],count:1,subtitle:''};
+      data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],count:1,subtitle:'',nextUrl:slow?'':'https://standardebooks.org/test?page=2'};
     }
     await route.fulfill({json:data});
   });
@@ -150,6 +160,8 @@ try {
   assert.notEqual(settings.fontSize,'huge');
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
+  await page.getByText('Catalog returned HTTP 403.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Browse Books',exact:true}).nth(2).isDisabled(),true);
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(1).click();
@@ -160,6 +172,10 @@ try {
   assert.match(await download.getAttribute('href'), /^https:\/\/standardebooks\.org\/.*\.epub/);
   await page.getByRole('button',{name:'Add to Library',exact:true}).waitFor();
   assert.equal(imports,0);
+  await page.getByRole('button',{name:'Next page',exact:true}).click();
+  await page.getByRole('heading',{name:'Page two',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
+  await page.getByRole('heading',{name:'Current feed',exact:true}).waitFor();
   // Full UI import uses deterministic transport; repeated import reuses the canonical ID.
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
@@ -173,7 +189,7 @@ try {
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  assert.equal(imports,2);assert.equal(memberships.size,1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
+  assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();

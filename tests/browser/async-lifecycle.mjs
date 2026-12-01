@@ -18,7 +18,7 @@ const html = `<html><body><div id="root"></div><script type="module">
   window.navigation=0;window.avatarRequests=[];window.revoked=[];window.urlRequests=[];
   const revoke=URL.revokeObjectURL.bind(URL);
   URL.revokeObjectURL=url=>{window.revoked.push(url);revoke(url);};
-  const ports={documentUrl:async path=>new Promise((resolve,reject)=>window.urlRequests.push({path,resolve,reject})),catalogFeed:async()=>({title:'Feed',books:[book]}),auth:{},profile:{saveAvatar:async(id,file)=>new Promise((resolve,reject)=>window.avatarRequests.push({file,resolve,reject}))}};
+  const ports={documentUrl:async path=>new Promise((resolve,reject)=>window.urlRequests.push({path,resolve,reject})),catalogSources:async()=>({}),catalogFeed:async()=>({title:'Feed',books:[book]}),auth:{},profile:{saveAvatar:async(id,file)=>new Promise((resolve,reject)=>window.avatarRequests.push({file,resolve,reject}))}};
   const auth={user,profile:{fullName:'QA',avatarUrl:null},refreshProfile:async()=>{}};
   function Catalog(){const[open,setOpen]=useState(true);window.setCatalogOpen=setOpen;
     window.controller=useCatalogController(open,()=>setOpen(false),()=>window.navigation++);

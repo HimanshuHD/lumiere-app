@@ -12,7 +12,7 @@ interface OnlineLibraryModalProps {
 const OPDS_CATALOGS: OpdsCatalog[] = [
   {
     name: 'Project Gutenberg',
-    url: 'https://m.gutenberg.org/ebooks.opds/',
+    url: 'https://www.gutenberg.org/ebooks/search.opds/',
     website: 'https://www.gutenberg.org/',
     description: 'Over 70,000 free public domain ebooks. The original and largest source of free ebooks, with classics from Austen, Dickens, Shakespeare, and more.',
     count: '70,000+ titles',
@@ -36,7 +36,7 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
   },
   {
     name: 'ManyBooks',
-    url: 'https://manybooks.net/opds/index.php',
+    url: 'https://manybooks.net/opds',
     website: 'https://manybooks.net/',
     description: 'Over 50,000 free titles spanning fiction, non-fiction, and self-published works. Offers multiple download formats.',
     count: '50,000+ titles',
@@ -50,10 +50,18 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
     count: 'Millions of titles',
     accent: 'from-red-500 to-red-600',
   },
+  {
+    name: 'Unglue.it',
+    url: 'https://unglue.it/api/opds/',
+    website: 'https://unglue.it/',
+    description: 'Browse openly available ebooks by subject and format.',
+    count: 'OPDS catalog',
+    accent: 'from-violet-500 to-violet-600',
+  },
 ];
 
 export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibraryModalProps) {
-  const { loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded);
+  const { nextUrl, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded);
 
   if (!open) return null;
 
@@ -250,6 +258,17 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                 ))}
               </div>
             )}
+            {nextUrl && !loading && !error && (
+              <div className="flex justify-end px-6 pb-4">
+                <button
+                  type="button"
+                  onClick={() => handleBrowseCatalog({ ...selectedCatalog, url: nextUrl })}
+                  className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  Next page
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           /* Catalog List View */
@@ -297,44 +316,62 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
 
             {/* Catalog list */}
             <div className="overflow-y-auto px-6 pb-6 pt-2 space-y-3">
-              {filtered.map((catalog) => (
-                <div
-                  key={catalog.name}
-                  className="flex items-start gap-4 p-4 rounded-xl border border-stone-200 hover:border-stone-300 hover:shadow-md transition-all group"
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="text-sm text-stone-600">
+                  {checkingSources ? 'Checking catalog availability…' : sourceError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void checkSources()}
+                  disabled={checkingSources}
+                  className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 disabled:opacity-60"
                 >
-                  <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${catalog.accent} flex items-center justify-center flex-shrink-0 shadow-sm`}>
-                    <BookOpen aria-hidden="true" className="w-5 h-5 text-white" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <h3 className="font-serif font-semibold text-stone-800 text-base">{catalog.name}</h3>
-                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 rounded-full font-medium whitespace-nowrap">
-                        {catalog.count}
-                      </span>
+                  Check sources
+                </button>
+              </div>
+              {filtered.map((catalog) => {
+                const unavailable = statuses[catalog.url];
+                return (
+                  <div
+                    key={catalog.name}
+                    className="flex items-start gap-4 p-4 rounded-xl border border-stone-200 hover:border-stone-300 hover:shadow-md transition-all group"
+                  >
+                    <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${catalog.accent} flex items-center justify-center flex-shrink-0 shadow-sm`}>
+                      <BookOpen aria-hidden="true" className="w-5 h-5 text-white" />
                     </div>
-                    <p className="text-sm text-stone-600 leading-relaxed mb-3">{catalog.description}</p>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        onClick={() => handleShowCatalog(catalog)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-700 hover:bg-amber-800 px-3 py-1.5 rounded-lg transition-all"
-                      >
-                        <BookMarked aria-hidden="true" className="w-3.5 h-3.5" />
-                        Browse Books
-                      </button>
-                      <span className="text-stone-300">|</span>
-                      <a
-                        href={catalog.website}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors"
-                      >
-                        <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
-                        Visit website
-                      </a>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <h3 className="font-serif font-semibold text-stone-800 text-base">{catalog.name}</h3>
+                        <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 rounded-full font-medium whitespace-nowrap">
+                          {catalog.count}
+                        </span>
+                      </div>
+                      <p className="text-sm text-stone-600 leading-relaxed mb-3">{catalog.description}</p>
+                      {unavailable && <p className="mb-2 text-sm text-stone-600">{unavailable}</p>}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => handleShowCatalog(catalog)}
+                          disabled={Boolean(unavailable)}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-700 hover:bg-amber-800 px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
+                        >
+                          <BookMarked aria-hidden="true" className="w-3.5 h-3.5" />
+                          Browse Books
+                        </button>
+                        <span className="text-stone-300">|</span>
+                        <a
+                          href={catalog.website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors"
+                        >
+                          <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
+                          Visit website
+                        </a>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {filtered.length === 0 && (
                 <div className="text-center py-12">

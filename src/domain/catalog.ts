@@ -3,7 +3,7 @@ export interface OpdsBook {
   title:string;author:string;summary:string;id:string;updated:string;coverUrl:string;
   downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;importable?:boolean;
 }
-export interface OpdsFeedResult {title:string;subtitle:string;count:number;books:OpdsBook[]}
+export interface OpdsFeedResult {title:string;subtitle:string;count:number;books:OpdsBook[];nextUrl:string}
 export function parseCatalogFeed(input:unknown):OpdsFeedResult {
   if(!input||typeof input!=='object'||!('books' in input)||!Array.isArray(input.books))throw new ServiceError('validation','The catalog returned an invalid book list.');
   const value=input as Record<string,unknown>;
@@ -13,5 +13,17 @@ export function parseCatalogFeed(input:unknown):OpdsFeedResult {
     const book=item as Record<string,unknown>;
     return {title:item.title,author:text(book,'author'),summary:text(book,'summary'),id:text(book,'id'),updated:text(book,'updated'),coverUrl:text(book,'coverUrl'),downloadUrl:text(book,'downloadUrl'),downloadType:text(book,'downloadType'),catalogUrl:text(book,'catalogUrl'),rights:text(book,'rights'),importable:typeof book.importable==='boolean'?book.importable:undefined,categories:Array.isArray(book.categories)?book.categories.filter((v:unknown):v is string=>typeof v==='string'):[]};
   });
-  return {title:text(value,'title'),subtitle:text(value,'subtitle'),count:typeof value.count==='number'&&Number.isFinite(value.count)?value.count:books.length,books};
+  return {title:text(value,'title'),subtitle:text(value,'subtitle'),count:typeof value.count==='number'&&Number.isFinite(value.count)?value.count:books.length,books,nextUrl:text(value,'nextUrl')};
+}
+
+
+export type CatalogSourceStatuses = Record<string, string | null>;
+
+export function parseCatalogSourceStatuses(input: unknown): CatalogSourceStatuses {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ServiceError('validation', 'Catalog availability could not be checked.');
+  }
+  return Object.fromEntries(Object.entries(input).filter(([, status]) =>
+    status === null || typeof status === 'string',
+  ));
 }

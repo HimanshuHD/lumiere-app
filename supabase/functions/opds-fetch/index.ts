@@ -178,6 +178,63 @@ const text = (node: unknown): string => {
 const childText = (node: unknown, name: string): string =>
   text(childValues(node, name)[0]);
 
+const builtInCatalogs = [
+  "https://www.gutenberg.org/ebooks/search.opds/",
+  "https://standardebooks.org/feeds/atom/new-releases",
+  "https://catalog.feedbooks.com/catalog/index.atom",
+  "https://manybooks.net/opds",
+  "https://bookserver.archive.org/catalog/",
+  "https://unglue.it/api/opds/",
+];
+
+const catalogHeaders = {
+  "Accept": "application/atom+xml, application/xml, text/xml, */*",
+  "User-Agent": "Lumiere/1.0 (+https://github.com/HimanshuHD/lumiere-app)",
+};
+const catalogStatusLifetimeMs = 60_000;
+let availableCatalogs: Promise<Record<string, string | null>> | undefined;
+let catalogStatusExpiresAt = 0;
+
+async function checkCatalog(url: string): Promise<string | null> {
+  try {
+    const { response } = await fetchWithValidatedRedirects(url, { headers: catalogHeaders }, {
+      maxRedirects: 2,
+      timeoutMs: 2500,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return `Catalog returned HTTP ${response.status}.`;
+    }
+    try {
+      const xml = await readResponseText(response, MAX_FEED_RESPONSE_BYTES, 2500);
+      if (XMLValidator.validate(xml) === true) {
+        const roots = Object.keys(asRecord(parser.parse(xml)));
+        if (roots.some((root) => /^(feed|rss|rdf)$/i.test(root))) return null;
+      }
+      return "The source did not return a supported catalog feed.";
+    } catch (error) {
+      if (error instanceof OutboundResponseError && error.reason === "too_large") {
+        await response.body?.cancel().catch(() => undefined);
+        return "The catalog feed exceeds the size limit.";
+      }
+      throw error;
+    }
+  } catch (error) {
+    return error instanceof OutboundResponseError && error.reason === "timeout"
+      ? "The catalog request timed out."
+      : "The catalog could not be reached.";
+  }
+}
+
+function getCatalogStatuses(): Promise<Record<string, string | null>> {
+  if (!availableCatalogs || Date.now() >= catalogStatusExpiresAt) {
+    catalogStatusExpiresAt = Date.now() + catalogStatusLifetimeMs;
+    availableCatalogs = Promise.all(builtInCatalogs.map(async (url) => [url, await checkCatalog(url)] as const))
+      .then((entries) => Object.fromEntries(entries));
+  }
+  return availableCatalogs;
+}
+
 async function importCatalogBook(req: Request): Promise<Response> {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -259,7 +316,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     feedResult = await fetchWithValidatedRedirects(catalogUrl, {
       headers: {
         "Accept": "application/atom+xml, application/xml, text/xml",
-        "User-Agent": "Lumiere/1.0 OPDS Reader",
+        "User-Agent": catalogHeaders["User-Agent"],
       },
     }, { isAllowedUrl: policy.allowsFeed });
   } catch (error) {
@@ -372,7 +429,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     fileResult = await fetchWithValidatedRedirects(downloadUrl, {
       headers: {
         "Accept": "application/epub+zip, application/pdf, application/octet-stream",
-        "User-Agent": "Lumiere/1.0 OPDS Reader",
+        "User-Agent": catalogHeaders["User-Agent"],
       },
     }, { isAllowedUrl: isAllowedBookUrl });
   } catch (error) {
@@ -609,6 +666,11 @@ Deno.serve(async (req: Request) => {
     if (browseAuthorization) return browseAuthorization;
 
     const requestUrl = new URL(req.url);
+    if (requestUrl.searchParams.get("sources") === "1") {
+      return new Response(JSON.stringify(await getCatalogStatuses()), {
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
     const downloadUrl = requestUrl.searchParams.get("download");
     if (downloadUrl) {
       const allowedHosts = [
@@ -642,7 +704,7 @@ Deno.serve(async (req: Request) => {
         fileResult = await fetchWithValidatedRedirects(currentUrl, {
           headers: {
             "Accept": "application/epub+zip, application/pdf, application/octet-stream, */*",
-            "User-Agent": "Lumiere/1.0 OPDS Reader",
+            "User-Agent": catalogHeaders["User-Agent"],
           },
         }, { isAllowedUrl: isAllowedHost });
       } catch (error) {
@@ -658,7 +720,7 @@ Deno.serve(async (req: Request) => {
         return errorResponse(`Book source returned status ${fileResponse.status}`, 502);
       }
 
-      let bytes: Uint8Array;
+      let bytes: Awaited<ReturnType<typeof readResponseBytes>>;
       try {
         bytes = await readResponseBytes(fileResponse, MAX_BOOK_DOWNLOAD_BYTES);
       } catch (error) {
@@ -711,10 +773,7 @@ Deno.serve(async (req: Request) => {
     let feedResult;
     try {
       feedResult = await fetchWithValidatedRedirects(parsedFeedUrl, {
-        headers: {
-          "Accept": "application/atom+xml, application/xml, text/xml, */*",
-          "User-Agent": "Lumiere/1.0 OPDS Reader",
-        },
+        headers: catalogHeaders,
       });
     } catch (error) {
       if (error instanceof OutboundResponseError && error.reason === "timeout") {
@@ -841,6 +900,12 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const next = childValues(root, "link").find((link) => attribute(link, "rel") === "next");
+    const candidateNextUrl = resolveUrl(attribute(next, "href"));
+    const nextUrl = candidateNextUrl && candidateNextUrl !== baseFeedUrl &&
+        new URL(candidateNextUrl).origin === feedResult.url.origin
+      ? candidateNextUrl
+      : "";
     const feedTitle = childText(root, "title") || "Unknown Catalog";
     const feedSubtitle = childText(root, "subtitle");
     const importPolicy = getCatalogImportPolicy(new URL(baseFeedUrl));
@@ -900,6 +965,7 @@ Deno.serve(async (req: Request) => {
         title: feedTitle,
         subtitle: feedSubtitle,
         count: books.length,
+        nextUrl,
         books,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
