@@ -6,7 +6,7 @@ export interface AuthContextValue {
   user: User | null;
   session: Session | null;
   loading: boolean;
-  catalogRole: CatalogRole;
+  catalogRole: CatalogRole | 'checking' | 'unavailable';
   refreshCatalogRole: () => Promise<void>;
   profile: ProfileData;
   refreshProfile: () => Promise<void>;
