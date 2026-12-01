@@ -266,6 +266,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                   <li>{impact.bookmarkUsers} user(s) with bookmarks</li>
                   <li>{impact.readingUsers} user(s) with reading progress</li>
                   <li>{impact.readingListUsers} user(s) with Read Later entries</li>
+                  {impact.memberships !== undefined && <li>{impact.memberships} personal library membership(s)</li>}
+                  {impact.storageObjects !== undefined && <li>{impact.storageObjects} unshared storage object(s) queued for cleanup</li>}
                 </ul>
                 <p className="text-sm font-semibold text-red-700">This action is irreversible.</p>
               </>

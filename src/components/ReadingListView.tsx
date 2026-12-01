@@ -70,7 +70,7 @@ export function ReadingListView({ onOpenDoc }: ReadingListViewProps) {
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                  {locked && <DocumentAccessNotice overlay />}
+                  {locked && <DocumentAccessNotice overlay catalogBlocked={doc.catalogBlocked} />}
                   <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 flex items-center justify-center shadow-md">
                     <Clock aria-hidden="true" className="w-3.5 h-3.5 text-amber-700" />
                   </div>

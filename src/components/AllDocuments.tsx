@@ -151,7 +151,7 @@ export function AllDocuments({
                         <div className="min-w-0 overflow-hidden">
                           <p className="text-sm font-medium text-stone-800 truncate group-hover:text-amber-700 transition-colors"><button type="button" className="text-left rounded" disabled={isDocumentLockedForUser(doc, user?.id)} aria-label={`Open ${doc.title}`} onClick={(event) => { event.stopPropagation(); onOpenDoc(doc); }}>{doc.title}</button></p>
                           <DemoBadge document={doc} />
-                          {locked && <div className="mt-1 max-w-xs"><DocumentAccessNotice /></div>}
+                          {locked && <div className="mt-1 max-w-xs"><DocumentAccessNotice catalogBlocked={doc.catalogBlocked} /></div>}
                           <p className="text-xs text-stone-600 sm:hidden truncate">{doc.author}</p>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600 rounded font-medium">{doc.category}</span>
