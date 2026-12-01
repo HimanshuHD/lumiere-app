@@ -71,3 +71,12 @@ describe('Unglue.it CC0 EPUB imports', () => {
     assert.equal(policy.allowsBookRedirect(new URL('https://example.com/download/book/book.epub')), false);
   });
 });
+
+it('accepts the Google Books front-cover URL published by Unglue.it', () => {
+  const policy = getCatalogImportPolicy(new URL('https://unglue.it/api/opds/epub/cc0/'));
+  assert.ok(policy?.allowsCover);
+  const cover = new URL('https://encrypted.google.com/books?id=kFIuzFqHvuAC&printsec=frontcover&img=1&zoom=5');
+  assert.equal(policy.allowsCover(cover), true);
+  assert.equal(policy.allowsCover(new URL(cover.href + '&next=https://example.com')), false);
+  assert.equal(policy.allowsCover(new URL(cover.href.replace('encrypted.google.com', 'example.com'))), false);
+});

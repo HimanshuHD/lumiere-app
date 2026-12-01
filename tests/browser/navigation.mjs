@@ -121,7 +121,14 @@ try{
   await build({base:'/shelf/',build:{outDir:previewDirectory,emptyOutDir:true}});
   const production=await preview({base:'/shelf/',build:{outDir:previewDirectory},preview:{host:'127.0.0.1',port:0}});
   server={httpServer:production.httpServer,close:()=>new Promise(resolve=>production.httpServer.close(resolve))};
-  const nested=await pageFor(server,'/shelf/');await nested.go('/read/'+id);
+  const nested=await pageFor(server,'/shelf/');
+  await nested.go('/');
+  const defaultCover = nested.page.locator('img[src^="/shelf/lumiere-book-cover.svg"]').first();
+  await defaultCover.waitFor();
+  await nested.page.waitForFunction(() =>
+    Array.from(document.images).some(image =>
+      image.src.includes('/shelf/lumiere-book-cover.svg') && image.naturalWidth > 0));
+  await nested.go('/read/'+id);
   await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await nested.page.evaluate(id=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'/shelf/read/'+id,createdAt:Date.now()})),id);

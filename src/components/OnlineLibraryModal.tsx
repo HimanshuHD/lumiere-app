@@ -1,4 +1,5 @@
 import { Modal } from '@/shared/ui';
+import { BookCoverImage } from './DocumentCover';
 import { useCatalogController, canImportBook, getReadableFormat, type OpdsCatalog } from '@/features/catalog';
 import { X, Globe, ExternalLink, BookOpen, Search, ArrowLeft, Loader2, Download, AlertCircle, BookMarked, BookPlus } from 'lucide-react';
 import type { Document } from '@/domain/documents';
@@ -176,20 +177,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                   >
                     {/* Cover or placeholder */}
                     <div className="w-14 h-20 rounded-lg flex-shrink-0 overflow-hidden bg-stone-100 border border-stone-200">
-                      {book.coverUrl ? (
-                        <img
-                          src={book.coverUrl}
-                          alt=""
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <BookOpen aria-hidden="true" className="w-5 h-5 text-stone-300" />
-                        </div>
-                      )}
+                      <BookCoverImage url={book.coverUrl} title={book.title} alt="" className="w-full h-full object-cover" />
                     </div>
 
                     {/* Book details */}

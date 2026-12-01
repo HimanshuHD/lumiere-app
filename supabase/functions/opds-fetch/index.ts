@@ -407,6 +407,25 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail(`The book file URL is outside the approved ${policy.name} locations.`, 403);
   }
 
+  const coverLink = links.find((link) =>
+    attribute(link, "rel") === "http://opds-spec.org/image/thumbnail" ||
+    attribute(link, "rel") === "thumbnail"
+  );
+  const coverHref = attribute(coverLink, "href") ||
+    attribute(childValues(entry, "thumbnail")[0], "url");
+  let coverUrl: string | null = null;
+  if (coverHref) {
+    try {
+      const cover = new URL(coverHref, catalogUrl);
+      if (validateOutboundUrl(cover).ok &&
+        (cover.origin === catalogUrl.origin || policy.allowsFeed(cover) || policy.allowsCover?.(cover))) {
+        coverUrl = cover.toString();
+      }
+    } catch {
+      // An invalid optional cover does not prevent importing the book.
+    }
+  }
+
   const format = requestedFormat;
 
   const canonicalSourceUrl = downloadUrl.toString();
@@ -424,7 +443,21 @@ async function importCatalogBook(req: Request): Promise<Response> {
     logInternalError("shared catalog lookup", lookupError);
     return fail("Could not check the shared catalog.", 500);
   }
-  if (existing) return await completeImport(existing);
+  if (existing) {
+    if (coverUrl && !existing.cover_url && !existing.cover_storage_path) {
+      const { data: updated, error } = await admin.from("documents")
+        .update({ cover_url: coverUrl })
+        .eq("id", existing.id)
+        .eq("origin", "catalog_import")
+        .is("cover_url", null)
+        .is("cover_storage_path", null)
+        .select("*")
+        .maybeSingle();
+      if (error) logInternalError("catalog cover update", error);
+      if (updated) return await completeImport(updated);
+    }
+    return await completeImport(existing);
+  }
   const { data: legacyDocument, error: legacyLookupError } = await admin
     .from("documents")
     .select("*")
@@ -486,25 +519,6 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const category = knownCategories.find((known) =>
     categories.some((value) => value.toLowerCase() === known.toLowerCase())
   ) || "Fiction";
-  const coverLink = links.find((link) =>
-    attribute(link, "rel") === "http://opds-spec.org/image/thumbnail" ||
-    attribute(link, "rel") === "thumbnail"
-  );
-  const coverHref = attribute(coverLink, "href") ||
-    attribute(childValues(entry, "thumbnail")[0], "url");
-  let coverUrl: string | null = null;
-  if (coverHref) {
-    try {
-      const cover = new URL(coverHref, catalogUrl);
-      if (validateOutboundUrl(cover).ok &&
-        (cover.origin === catalogUrl.origin || policy.allowsFeed(cover))) {
-        coverUrl = cover.toString();
-      }
-    } catch {
-      // An invalid optional cover does not prevent importing the book.
-    }
-  }
-
   const storagePath = `catalog/${crypto.randomUUID()}.${format}`;
   const documentId = crypto.randomUUID();
   const contentType = format === "epub" ? "application/epub+zip" : "application/pdf";

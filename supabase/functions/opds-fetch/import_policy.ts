@@ -12,6 +12,7 @@ interface CatalogImportPolicy {
   allowsBook: (url: URL, bookId: string) => boolean;
   allowsRights: (rights: string, link?: { rel: string; rights: string; type: string }) => boolean;
   allowsBookRedirect?: (url: URL) => boolean;
+  allowsCover?: (url: URL) => boolean;
 }
 
 const isGutenbergUrl = (url: URL) =>
@@ -59,6 +60,14 @@ const unglue: CatalogImportPolicy = {
   allowsRights: (_rights, link) =>
     link?.rel === "http://opds-spec.org/acquisition/open-access" &&
     link.type === "application/epub+zip" && link.rights === "CC0",
+  allowsCover: (url) =>
+    url.origin === "https://encrypted.google.com" &&
+    ["/books", "/books/content"].includes(url.pathname) && !url.hash &&
+    /^[a-zA-Z0-9_-]+$/.test(url.searchParams.get("id") ?? "") &&
+    url.searchParams.get("printsec") === "frontcover" &&
+    url.searchParams.get("img") === "1" &&
+    ["1", "5"].includes(url.searchParams.get("zoom") ?? "") &&
+    [...url.searchParams].length === 4,
   allowsBookRedirect: (url) => {
     if (!validateOutboundUrl(url).ok || url.search || url.hash) return false;
     const file = "[a-z0-9_.-]+/[a-z0-9_.%-]+\\.epub";

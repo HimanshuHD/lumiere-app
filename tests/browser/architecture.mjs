@@ -56,6 +56,7 @@ try {
     localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'test-token',refresh_token:'test-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'}}));
     localStorage.setItem('reader-settings',JSON.stringify({theme:'invalid',fontSize:'huge',lineSpacing:null}));
   },{userId});
+  await context.route('https://covers.example.test/missing.jpg', route => route.abort());
   await context.route(`${api}/**`, async route => {
     const req=route.request(), url=new URL(req.url()), path=url.pathname;
     const body=req.postDataJSON?.();
@@ -109,7 +110,7 @@ try {
         id:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice',
         title:'Pride and Prejudice',
         downloadUrl:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub?source=feed',
-        downloadType:'application/epub+zip', importable:true,
+        downloadType:'application/epub+zip', importable:true, coverUrl:'https://covers.example.test/missing.jpg',
       };
       data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],count:1,subtitle:'',nextUrl:slow?'':'https://standardebooks.org/test?page=2'};
     }
@@ -169,6 +170,8 @@ try {
   await page.waitForTimeout(500);
   assert.equal(await page.getByRole('heading',{name:'Obsolete feed',exact:true}).count(),0);
   const download = page.getByRole('link',{name:'Download EPUB',exact:true});
+  const modalCover = page.getByRole('dialog').locator('img[src^="/lumiere-book-cover.svg"]');
+  await modalCover.waitFor();
   assert.match(await download.getAttribute('href'), /^https:\/\/standardebooks\.org\/.*\.epub/);
   await page.getByRole('button',{name:'Add to Library',exact:true}).waitFor();
   assert.equal(imports,0);
