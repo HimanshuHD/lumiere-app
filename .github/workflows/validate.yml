@@ -180,6 +180,8 @@ jobs:
         run: npx supabase db reset --local --workdir .test-stack
       - name: Run SQL authorization and lifecycle regressions
         run: npx supabase test db --workdir .test-stack
+      - name: Verify concurrent catalog publication
+        run: node scripts/test-catalog-publication-race.mjs
       - run: npx playwright install --with-deps chromium
       - name: Run real local-service browser acceptance
         run: |
