@@ -74,3 +74,15 @@ test('does not create membership when import fails or returns a non-shared docum
   );
   assert.equal(membershipCreated, false);
 });
+
+test('uses membership confirmed by the Edge Function without a second database write', async () => {
+  const confirmed = { ...catalogDocument, libraryMembershipAdded: true };
+  const document = await importCatalogDocumentToCollection({
+    async importOrReuseDocument() { return confirmed; },
+  }, {
+    async addMembership() { assert.fail('The Edge Function already added the membership'); },
+    async removeMembership() {},
+  }, 'user-123', request);
+
+  assert.equal(document, confirmed);
+});

@@ -1,6 +1,6 @@
 import type { ServiceResult } from './errors.ts';
 import type { CatalogRole, AuthSession } from './auth.ts';
-import type { OpdsFeedResult } from './catalog.ts';
+import type { CatalogSourceStatuses, OpdsFeedResult } from './catalog.ts';
 import type { ReaderSettings } from './reader-preferences.ts';
 export interface AuthPort {
   getCatalogRole(): Promise<CatalogRole>;
@@ -24,5 +24,6 @@ export interface IntegrationPorts {
   profile: ProfilePort;
   preferences: PreferencesPort;
   documentUrl(path: string): Promise<SignedDocumentUrl>;
+  catalogSources(challenge: () => Promise<string>, signal?: AbortSignal): Promise<CatalogSourceStatuses>;
   catalogFeed(url: string, challenge: () => Promise<string>, signal?: AbortSignal): Promise<OpdsFeedResult>;
 }
