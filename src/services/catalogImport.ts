@@ -39,5 +39,8 @@ export async function importCatalogDocumentToCollection(
   if (!isSharedCatalogDocument(importedDocument)) {
     throw new Error('The catalog import response was invalid.');
   }
+  if ('libraryMembershipAdded' in importedDocument && importedDocument.libraryMembershipAdded === true) {
+    return importedDocument;
+  }
   return addCatalogDocumentToCollection(collectionStore, userId, importedDocument);
 }

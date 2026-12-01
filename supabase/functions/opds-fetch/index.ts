@@ -220,6 +220,19 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const admission = await pilotAdmissionStatus(userClient);
   if (admission) return fail(pilotAdmissionMessage(admission), admission);
 
+  const userId = authData.user.id;
+  async function completeImport(document: { id: string }): Promise<Response> {
+    const { error } = await userClient.from("document_library_memberships").upsert(
+      { user_id: userId, document_id: document.id },
+      { onConflict: "user_id,document_id", ignoreDuplicates: true },
+    );
+    if (error) {
+      logInternalError("catalog library membership", error);
+      return fail("The shared edition was saved. Retry to add it to My Library.", 503);
+    }
+    return respond({ ...document, libraryMembershipAdded: true });
+  }
+
   let catalogUrl: URL;
   let requestedDownloadUrl: URL;
   let requestedBookId: string;
@@ -342,7 +355,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     logInternalError("shared catalog lookup", lookupError);
     return fail("Could not check the shared catalog.", 500);
   }
-  if (existing) return respond(existing);
+  if (existing) return await completeImport(existing);
   const { data: legacyDocument, error: legacyLookupError } = await admin
     .from("documents")
     .select("*")
@@ -516,7 +529,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     if (auditError) {
       const recovery = await reconcileFailedWrite();
       logInternalError("legacy catalog audit", auditError);
-      if (recovery.kind === "reused") return respond(recovery.document);
+      if (recovery.kind === "reused") return await completeImport(recovery.document);
       if (recovery.kind === "pending") {
         logInternalError("catalog file cleanup after audit failure", recovery.error);
         return fail(`Could not restore the verified legacy catalog record. ${recovery.error}`, 500);
@@ -533,7 +546,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
       .maybeSingle();
     if (restoreError) {
       const recovery = await reconcileFailedWrite();
-      if (recovery.kind === "reused") return respond(recovery.document);
+      if (recovery.kind === "reused") return await completeImport(recovery.document);
       if (recovery.kind === "pending") {
         logInternalError("concurrent catalog restoration recovery", recovery.error);
         return fail(`Could not resolve the catalog restoration. ${recovery.error}`, 500);
@@ -541,10 +554,10 @@ async function importCatalogBook(req: Request): Promise<Response> {
       logInternalError("legacy catalog restoration", restoreError);
       return fail("Could not restore the verified legacy catalog record.", 500);
     }
-    if (restoredBook) return respond(restoredBook);
+    if (restoredBook) return await completeImport(restoredBook);
 
     const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return respond(recovery.document);
+    if (recovery.kind === "reused") return await completeImport(recovery.document);
     if (recovery.kind === "pending") {
       logInternalError("catalog file cleanup after restore race", recovery.error);
       return fail(`The legacy catalog record changed during import. ${recovery.error}`, 500);
@@ -560,7 +573,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
 
   if (insertError) {
     const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return respond(recovery.document);
+    if (recovery.kind === "reused") return await completeImport(recovery.document);
     if (recovery.kind === "pending") {
       logInternalError("concurrent catalog import recovery", recovery.error);
       return fail(`Could not resolve the catalog import. ${recovery.error}`, 500);
@@ -569,7 +582,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Could not save the shared catalog record.", 500);
   }
 
-  return respond(savedBook);
+  return await completeImport(savedBook);
 }
 
 Deno.serve(async (req: Request) => {

@@ -22,6 +22,11 @@ export const supabaseCatalogImportStore: CatalogImportStore = {
       }
       throw new Error(`Could not import catalog book: ${detail}`);
     }
-    return mapDocument(data);
+    const document = mapDocument(data);
+    if (typeof data === 'object' && data !== null &&
+      'libraryMembershipAdded' in data && data.libraryMembershipAdded === true) {
+      return { ...document, libraryMembershipAdded: true };
+    }
+    return document;
   },
 };
