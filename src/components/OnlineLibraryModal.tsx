@@ -21,9 +21,9 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
   {
     name: 'Standard Ebooks',
     url: 'https://standardebooks.org/feeds/atom/new-releases',
-    website: 'https://standardebooks.org/',
+    website: 'https://standardebooks.org/ebooks',
     description: 'The latest beautifully formatted, carefully proofread public domain ebooks, with direct EPUB downloads.',
-    count: 'Latest releases',
+    count: 'New Releases · Atom',
     accent: 'from-stone-600 to-stone-700',
   },
   {
@@ -151,7 +151,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
               <div className="p-4 space-y-2">
                 <p className="text-xs text-stone-600 px-2 pb-2">{books.length} feed entries found</p>
                 <p className="text-xs text-stone-600 px-2 pb-2">
-                  Only Project Gutenberg entries explicitly marked public domain in the USA can be added. Imported books are shared with all signed-in Lumiere users.
+                  Add an eligible edition to My Library to read it in Lumiere. Imported editions also appear in the shared catalog.
                 </p>
                 {books.map((book, idx) => (
                   <div
@@ -227,9 +227,9 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                         {book.downloadType.includes('html')
                           ? <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                           : <Download aria-hidden="true" className="w-3.5 h-3.5" />}
-                        {book.downloadType.includes('epub') ? 'EPUB'
-                          : book.downloadType.includes('pdf') ? 'PDF'
-                          : book.downloadType.includes('text') ? 'TXT'
+                        {book.downloadType.includes('epub') ? 'Download EPUB'
+                          : book.downloadType.includes('pdf') ? 'Download PDF'
+                          : book.downloadType.includes('text') ? 'Download TXT'
                           : book.downloadType.includes('html') ? 'Read'
                           : 'Open'}
                       </a>
@@ -243,7 +243,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                         {addingBookId === book.id
                           ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
                           : <BookPlus aria-hidden="true" className="w-3.5 h-3.5" />}
-                        {addingBookId === book.id ? 'Adding...' : 'Add to Shared Library'}
+                        {addingBookId === book.id ? 'Adding...' : 'Add to Library'}
                       </button>
                     )}
                   </div>

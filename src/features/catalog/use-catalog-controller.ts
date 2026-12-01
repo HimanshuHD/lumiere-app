@@ -28,7 +28,9 @@ export function getReadableFormat(book: OpdsBook): 'epub' | 'pdf' | null {
 }
 
 export function canImportBook(catalogUrl: string | undefined, book: OpdsBook): boolean {
-  if (!catalogUrl || !book.id || !/public domain in the usa/i.test(book.rights)) return false;
+  if (!catalogUrl || !book.id) return false;
+  if (book.importable !== undefined) return book.importable;
+  if (!/^public domain in the usa\.?$/i.test(book.rights.trim())) return false;
   try {
     const url = new URL(catalogUrl);
     return url.protocol === 'https:' &&
@@ -117,7 +119,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
       return;
     }
     if (!selectedCatalog || !canImportBook(selectedCatalog.url, book)) {
-      showToast('Only catalog entries explicitly marked public domain in the USA can be imported.', 'error');
+      showToast('This edition is unavailable for import.', 'error');
       return;
     }
     const format = getReadableFormat(book);
@@ -143,7 +145,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
         },
       )));
       if (!active.current || pendingImport.current !== token) return;
-      showToast('Book added to your collection. Opening it now.');
+      showToast('Book added to My Library. Opening it now.');
       onBookAdded(collectionDocument);
     } catch (err) {
       if (active.current && pendingImport.current === token) showToast(err instanceof Error ? err.message : 'Could not add this book to your library.', 'error');

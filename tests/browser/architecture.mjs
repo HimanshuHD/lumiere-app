@@ -95,7 +95,13 @@ try {
       }
       const slow=url.searchParams.get('url')?.includes('gutenberg');
       if(slow) await new Promise(resolve=>setTimeout(resolve,350));
-      data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[],count:slow?1:0,subtitle:''};
+      const standardBook = {
+        id:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice',
+        title:'Pride and Prejudice',
+        downloadUrl:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub?source=feed',
+        downloadType:'application/epub+zip', importable:true,
+      };
+      data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],count:1,subtitle:''};
     }
     await route.fulfill({json:data});
   });
@@ -150,10 +156,14 @@ try {
   await page.getByRole('heading',{name:'Current feed',exact:true}).waitFor();
   await page.waitForTimeout(500);
   assert.equal(await page.getByRole('heading',{name:'Obsolete feed',exact:true}).count(),0);
+  const download = page.getByRole('link',{name:'Download EPUB',exact:true});
+  assert.match(await download.getAttribute('href'), /^https:\/\/standardebooks\.org\/.*\.epub/);
+  await page.getByRole('button',{name:'Add to Library',exact:true}).waitFor();
+  assert.equal(imports,0);
   // Full UI import uses deterministic transport; repeated import reuses the canonical ID.
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
-  await page.getByRole('button',{name:'Add to Shared Library',exact:true}).click();
+  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/read/'+catalogDoc.id);
   await page.getByRole('button',{name:'Library',exact:true}).click();
@@ -161,7 +171,7 @@ try {
   await page.getByRole('button',{name:/Online Library/}).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
-  await page.getByRole('button',{name:'Add to Shared Library',exact:true}).click();
+  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   assert.equal(imports,2);assert.equal(memberships.size,1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Library',exact:true}).click();

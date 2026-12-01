@@ -1,7 +1,7 @@
 import { ServiceError } from './errors.ts';
 export interface OpdsBook {
   title:string;author:string;summary:string;id:string;updated:string;coverUrl:string;
-  downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;
+  downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;importable?:boolean;
 }
 export interface OpdsFeedResult {title:string;subtitle:string;count:number;books:OpdsBook[]}
 export function parseCatalogFeed(input:unknown):OpdsFeedResult {
@@ -11,7 +11,7 @@ export function parseCatalogFeed(input:unknown):OpdsFeedResult {
   const books=input.books.map((item:unknown):OpdsBook=>{
     if(!item||typeof item!=='object'||!('title' in item)||typeof item.title!=='string')throw new ServiceError('validation','The catalog returned an invalid book.');
     const book=item as Record<string,unknown>;
-    return {title:item.title,author:text(book,'author'),summary:text(book,'summary'),id:text(book,'id'),updated:text(book,'updated'),coverUrl:text(book,'coverUrl'),downloadUrl:text(book,'downloadUrl'),downloadType:text(book,'downloadType'),catalogUrl:text(book,'catalogUrl'),rights:text(book,'rights'),categories:Array.isArray(book.categories)?book.categories.filter((v:unknown):v is string=>typeof v==='string'):[]};
+    return {title:item.title,author:text(book,'author'),summary:text(book,'summary'),id:text(book,'id'),updated:text(book,'updated'),coverUrl:text(book,'coverUrl'),downloadUrl:text(book,'downloadUrl'),downloadType:text(book,'downloadType'),catalogUrl:text(book,'catalogUrl'),rights:text(book,'rights'),importable:typeof book.importable==='boolean'?book.importable:undefined,categories:Array.isArray(book.categories)?book.categories.filter((v:unknown):v is string=>typeof v==='string'):[]};
   });
   return {title:text(value,'title'),subtitle:text(value,'subtitle'),count:typeof value.count==='number'&&Number.isFinite(value.count)?value.count:books.length,books};
 }
