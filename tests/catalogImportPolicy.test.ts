@@ -64,6 +64,9 @@ describe('Unglue.it CC0 EPUB imports', () => {
     assert.equal(policy.allowsBook(file, work), false);
     assert.equal(policy.allowsBookRedirect(file), true);
     assert.equal(policy.allowsBookRedirect(new URL('https://dn790009.ca.archive.org/0/items/Persuasion_HarryT/Persuasion.epub')), true);
+    assert.equal(policy.allowsBookRedirect(new URL('https://dn760109.eu.archive.org/0/items/Persuasion_HarryT/Persuasion.epub')), true);
+    assert.equal(policy.allowsBookRedirect(new URL('https://dn760109.eu.archive.org.example.com/0/items/Persuasion_HarryT/Persuasion.epub')), false);
+    assert.equal(policy.allowsBookRedirect(new URL('http://dn760109.eu.archive.org/0/items/Persuasion_HarryT/Persuasion.epub')), false);
     assert.equal(policy.allowsBookRedirect(new URL('https://archive.org/details/Persuasion_HarryT')), false);
     assert.equal(policy.allowsBookRedirect(new URL('https://example.com/download/book/book.epub')), false);
   });

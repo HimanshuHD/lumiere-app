@@ -63,7 +63,7 @@ const unglue: CatalogImportPolicy = {
     if (!validateOutboundUrl(url).ok || url.search || url.hash) return false;
     const file = "[a-z0-9_.-]+/[a-z0-9_.%-]+\\.epub";
     return (url.hostname === "archive.org" && new RegExp(`^/download/${file}$`, "i").test(url.pathname)) ||
-      (/^(?:dn|ia)\d+(?:\.ca)?\.archive\.org$/.test(url.hostname) &&
+      (/^(?:dn|ia)\d+(?:\.(?:ca|eu))?\.archive\.org$/.test(url.hostname) &&
         new RegExp(`^/\\d+/items/${file}$`, "i").test(url.pathname));
   },
 };
