@@ -83,7 +83,11 @@ export function CatalogModeration({ documents }: { documents: DocumentSummary[] 
       )}
       {decision && (
         <Modal onClose={() => { if (!saving) setDecision(null); }} label="Change catalog availability" className="theme-scope fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
-          <form className="w-full max-w-lg rounded-xl bg-white p-6" onSubmit={event => { event.preventDefault(); void save(); }}>
+          <form
+            className="w-full max-w-lg rounded-xl bg-white p-6"
+            onClick={event => event.stopPropagation()}
+            onSubmit={event => { event.preventDefault(); void save(); }}
+          >
             <h2 className="text-lg font-semibold">{labels[decision]} this edition?</h2>
             <p className="mt-2 break-all text-sm">{title}</p>
             <label className="mt-4 block text-sm" htmlFor="moderation-reason">Reason</label>

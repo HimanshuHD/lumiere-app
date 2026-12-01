@@ -198,6 +198,7 @@ try {
   await page.getByRole('button',{name:/Online Library/}).click();
   // Click backdrop, then upload a TXT using the actual workflow controller.
   await page.mouse.click(5,5);
+  await page.getByRole('dialog', { name: 'Online library' }).waitFor({ state: 'hidden' });
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Upload a book/}).click();
   await page.locator('input[type=file]').first().setInputFiles({name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a PDF')});
