@@ -17,7 +17,6 @@ import { UserMenu } from '@/components/UserMenu';
 import { AllDocuments } from '@/components/AllDocuments';
 import { ReadingListView } from '@/components/ReadingListView';
 import { ImportMenu } from '@/components/ImportMenu';
-import { isCatalogAdmin } from '@/lib/catalogAdminAccess';
 import { useDocuments } from '@/hooks/useData';
 import type { Document } from '@/domain/documents';
 
@@ -37,7 +36,7 @@ const OnlineLibraryModal = lazy(() => import('@/components/OnlineLibraryModal').
 const CatalogAdmin = lazy(() => import('@/components/CatalogAdmin').then(module => ({ default: module.CatalogAdmin })));
 
 function AppContent() {
-  const { user, loading, signOut } = useAuth();
+  const { catalogRole, refreshCatalogRole, user, loading, signOut } = useAuth();
   const { showToast } = useToast();
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments();
@@ -49,7 +48,7 @@ function AppContent() {
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
   useEffect(() => { setShowOnlineLibrary(false); }, [routeIdentity]);
   const openDocument = useCallback((doc: DocumentSummary | Document) => navigate({kind: 'reader', documentId: doc.id}), []);
-  const catalogAdmin = isCatalogAdmin(user);
+  const catalogAdmin = catalogRole === 'admin';
 
   const navigateToView = useCallback((view: View) => {
     setShowOnlineLibrary(false);
@@ -173,6 +172,10 @@ function AppContent() {
           ) : view === 'admin-catalog' ? (
             catalogAdmin ? (
               <CatalogAdmin onBack={() => navigateToView('library')} />
+            ) : catalogRole === 'checking' ? (
+              <p role="status" className="px-4 py-24 text-center">Checking administrator access…</p>
+            ) : catalogRole === 'unavailable' ? (
+              <QueryNotice error="The permission check failed." retry={refreshCatalogRole} label="catalog access" />
             ) : (
               <div className="max-w-3xl mx-auto px-4 py-24 text-center">
                 <h1 className="text-2xl font-serif font-bold text-stone-800">Administrator access required</h1>

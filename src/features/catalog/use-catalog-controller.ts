@@ -2,7 +2,7 @@ import { attempt, requireValue } from '@/domain/errors';
 import { useState, useCallback, useRef, useEffect, type FormEvent } from 'react';
 import { useIntegrations } from '@/shared/integrations';
 import { publicConfig } from '@/shared/config';
-import type { OpdsBook } from '@/domain/catalog';
+import type { CatalogSourceStatuses, OpdsBook } from '@/domain/catalog';
 import type { Document } from '@/domain/documents';
 import { useAuth } from '@/features/auth';
 import { useToast } from '@/shared/ui';
@@ -28,7 +28,9 @@ export function getReadableFormat(book: OpdsBook): 'epub' | 'pdf' | null {
 }
 
 export function canImportBook(catalogUrl: string | undefined, book: OpdsBook): boolean {
-  if (!catalogUrl || !book.id || !/public domain in the usa/i.test(book.rights)) return false;
+  if (!catalogUrl || !book.id) return false;
+  if (book.importable !== undefined) return book.importable;
+  if (!/^public domain in the usa\.?$/i.test(book.rights.trim())) return false;
   try {
     const url = new URL(catalogUrl);
     return url.protocol === 'https:' &&
@@ -40,7 +42,7 @@ export function canImportBook(catalogUrl: string | undefined, book: OpdsBook): b
 
 
 export function useCatalogController(open: boolean, onClose: () => void, onBookAdded: (document: Document) => void) {
-  const { catalogFeed: fetchCatalogFeed } = useIntegrations();
+  const { catalogFeed: fetchCatalogFeed, catalogSources: fetchCatalogSources } = useIntegrations();
   const pendingImport = useRef<symbol | null>(null);
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -51,12 +53,51 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
   const [selectedCatalog, setSelectedCatalog] = useState<OpdsCatalog | null>(null);
   const [catalogHistory, setCatalogHistory] = useState<OpdsCatalog[]>([]);
   const [books, setBooks] = useState<OpdsBook[]>([]);
+  const [nextUrl, setNextUrl] = useState('');
+  const [statuses, setStatuses] = useState<CatalogSourceStatuses>({});
+  const [checkingSources, setCheckingSources] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [feedTitle, setFeedTitle] = useState('');
   const [loading, setLoading] = useState(false);
   const [checkingSecurity, setCheckingSecurity] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addingBookId, setAddingBookId] = useState<string | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
+
+  const sourceRequest = useRef<AbortController | null>(null);
+  const challenge = useCallback(async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const container = turnstileContainerRef.current;
+    if (!container) throw new Error('The security check is unavailable. Please try again.');
+    return requestTurnstileToken(container, publicConfig.turnstileSiteKey, signal);
+  }, []);
+
+  const checkSources = useCallback(async () => {
+    sourceRequest.current?.abort();
+    const controller = new AbortController();
+    sourceRequest.current = controller;
+    setCheckingSources(true);
+    setSourceError(null);
+    try {
+      const statuses = await fetchCatalogSources(() => challenge(controller.signal), controller.signal);
+      if (!controller.signal.aborted) setStatuses(statuses);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setSourceError(error instanceof Error ? error.message : 'Catalog availability could not be checked.');
+      }
+    } finally {
+      if (!controller.signal.aborted) setCheckingSources(false);
+    }
+  }, [challenge, fetchCatalogSources]);
+
+  const signedInUserId = user?.id;
+  useEffect(() => {
+    setStatuses({});
+    setSourceError(null);
+    setCheckingSources(false);
+    if (open && signedInUserId) void checkSources();
+    return () => sourceRequest.current?.abort();
+  }, [checkSources, open, signedInUserId]);
 
   const request = useRef<AbortController | null>(null);
   const invalidateImport = useCallback(() => {
@@ -69,34 +110,35 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
   }, [open, invalidateImport]);
   const loadCatalog = useCallback(async (catalog: OpdsCatalog) => {
     invalidateImport();
+    sourceRequest.current?.abort();
+    setCheckingSources(false);
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setSelectedCatalog(catalog);
     setBooks([]);
+    setNextUrl('');
     setFeedTitle(catalog.name);
     setError(null);
     setLoading(true);
     setCheckingSecurity(false);
     try {
       const data = requireValue(await attempt(() => fetchCatalogFeed(catalog.url, async () => {
-        if (controller.signal.aborted) throw new DOMException("Cancelled", "AbortError");
-        const container = turnstileContainerRef.current;
-        if (!container) throw new Error('The security check is unavailable. Please try again.');
         setCheckingSecurity(true);
-        try { return await requestTurnstileToken(container, publicConfig.turnstileSiteKey, controller.signal); }
+        try { return await challenge(controller.signal); }
         finally { if (!controller.signal.aborted) setCheckingSecurity(false); }
       }, controller.signal)));
       if (controller.signal.aborted) return;
       setFeedTitle(data.title || catalog.name);
       setBooks(data.books);
+      setNextUrl(data.nextUrl || '');
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to load catalog books');
     } finally {
       if (!controller.signal.aborted) { setCheckingSecurity(false); setLoading(false); }
     }
-  }, [fetchCatalogFeed, invalidateImport]);
+  }, [challenge, fetchCatalogFeed, invalidateImport]);
 
   const handleShowCatalog = useCallback((catalog: OpdsCatalog) => {
     setCatalogHistory([]);
@@ -117,7 +159,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
       return;
     }
     if (!selectedCatalog || !canImportBook(selectedCatalog.url, book)) {
-      showToast('Only catalog entries explicitly marked public domain in the USA can be imported.', 'error');
+      showToast('This edition is unavailable for import.', 'error');
       return;
     }
     const format = getReadableFormat(book);
@@ -143,7 +185,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
         },
       )));
       if (!active.current || pendingImport.current !== token) return;
-      showToast('Book added to your collection. Opening it now.');
+      showToast('Book added to My Library. Opening it now.');
       onBookAdded(collectionDocument);
     } catch (err) {
       if (active.current && pendingImport.current === token) showToast(err instanceof Error ? err.message : 'Could not add this book to your library.', 'error');
@@ -181,6 +223,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     setLoading(false);
     setSelectedCatalog(null);
     setBooks([]);
+    setNextUrl('');
     setFeedTitle('');
     setError(null);
   }, [catalogHistory, loadCatalog, invalidateImport]);
@@ -188,16 +231,18 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
   const handleClose = useCallback(() => {
     invalidateImport();
     request.current?.abort();
+    sourceRequest.current?.abort();
     onClose();
     setLoading(false);
     setSelectedCatalog(null);
     setCatalogHistory([]);
     setBooks([]);
+    setNextUrl('');
     setFeedTitle('');
     setError(null);
     setQuery('');
     setRssFeedUrl('');
   }, [onClose, invalidateImport]);
 
-  return { loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, catalogHistory, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose };
+  return { nextUrl, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, catalogHistory, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose };
 }

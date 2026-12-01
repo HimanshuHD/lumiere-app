@@ -6,3 +6,5 @@ export interface AuthUser {
   app_metadata: Record<string, unknown>;
 }
 export interface AuthSession { user: AuthUser }
+
+export type CatalogRole = 'user' | 'catalog_moderator' | 'admin';

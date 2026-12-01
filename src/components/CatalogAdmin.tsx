@@ -3,6 +3,7 @@ import { useCatalogDocuments } from '@/hooks/useData';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Loader2, Search, Shield, Trash2 } from 'lucide-react';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
+import { CatalogModeration } from '@/components/CatalogModeration';
 import { DocumentCover } from '@/components/DocumentCover';
 import { useToast } from '@/shared/ui';
 import {
@@ -143,6 +144,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
         </div>
       </div>
 
+      <CatalogModeration documents={documents} />
+
       <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
         Global deletion removes a shared catalog record and all users&apos; bookmarks, reading progress,
         Read Later entries, and collection memberships. This cannot be undone.
@@ -263,6 +266,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                   <li>{impact.bookmarkUsers} user(s) with bookmarks</li>
                   <li>{impact.readingUsers} user(s) with reading progress</li>
                   <li>{impact.readingListUsers} user(s) with Read Later entries</li>
+                  {impact.memberships !== undefined && <li>{impact.memberships} personal library membership(s)</li>}
+                  {impact.storageObjects !== undefined && <li>{impact.storageObjects} unshared storage object(s) queued for cleanup</li>}
                 </ul>
                 <p className="text-sm font-semibold text-red-700">This action is irreversible.</p>
               </>

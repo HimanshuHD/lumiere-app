@@ -161,13 +161,27 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/prepare-test-stack.mjs
       - name: Start disposable Supabase
-        run: npx supabase start --workdir .test-stack
+        shell: bash
+        run: |
+          start_log="$(mktemp)"
+          for attempt in 1 2 3; do
+            node scripts/prepare-test-stack.mjs
+            if npx supabase start --workdir .test-stack 2>&1 | tee "$start_log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eqi 'rate exceeded|toomanyrequests|too many requests|address already in use|port is already allocated' "$start_log"; then
+              exit 1
+            fi
+            npx supabase stop --no-backup --workdir .test-stack
+            sleep "$((attempt * 20))"
+          done
       - name: Apply migrations from an empty test database
         run: npx supabase db reset --local --workdir .test-stack
       - name: Run SQL authorization and lifecycle regressions
         run: npx supabase test db --workdir .test-stack
+      - name: Verify concurrent catalog publication
+        run: node scripts/test-catalog-publication-race.mjs
       - run: npx playwright install --with-deps chromium
       - name: Run real local-service browser acceptance
         run: |

@@ -19,6 +19,7 @@ export interface Document {
   summary: string;
   chapters: Chapter[];
   chapter_count?: number;
+  catalogBlocked?: boolean;
   is_featured: boolean;
   created_at: string;
   origin: DocumentOrigin;

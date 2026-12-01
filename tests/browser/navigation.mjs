@@ -24,13 +24,17 @@ async function pageFor(server,base,account=a) {
       sessionStorage.setItem('qa-initialized','yes');
     }
   },{initial:account?session(account):null});
-  const state={account,fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
     if(path.endsWith('/logout')){state.account=null;return route.fulfill({status:204});}
     if(path.endsWith('/token')){state.account=body.email==='b@example.test'?b:a;return route.fulfill({json:session(state.account)});}
     if(path.endsWith('/user'))data=user(requestAccount);
+    else if(path.endsWith('/rpc/current_catalog_role')){
+      if(state.catalogRoleResponse) await state.catalogRoleResponse;
+      data=state.catalogRole;
+    }
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
@@ -63,6 +67,33 @@ try{
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
   }
+  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+  const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  state.catalogRole = 'admin';
+  await resumeTab();
+  await page.getByRole('heading', {name: 'Catalog maintenance'}).waitFor();
+  let releaseRole;
+  const holdRole = () => { state.catalogRoleResponse = new Promise(resolve => { releaseRole = resolve; }); };
+  holdRole();
+  await go('/admin/catalog');
+  const deniedHeading = page.getByRole('heading', {name: 'Administrator access required'});
+  const maintenanceHeading = page.getByRole('heading', {name: 'Catalog maintenance'});
+  await page.getByText('Checking administrator access…', {exact: true}).waitFor();
+  assert.equal(await deniedHeading.count(), 0);
+  const pendingRole = () => page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/rpc/current_catalog_role'));
+  releaseRole();
+  await maintenanceHeading.waitFor();
+  holdRole();
+  await Promise.all([pendingRole(), page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});
+  })]);
+  assert.equal(await maintenanceHeading.isVisible(), true);
+  assert.equal(await deniedHeading.count(), 0);
+  releaseRole();
+  state.catalogRole = 'catalog_moderator';
+  await resumeTab();
+  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');
@@ -112,7 +143,14 @@ try{
   await build({base:'/shelf/',build:{outDir:previewDirectory,emptyOutDir:true}});
   const production=await preview({base:'/shelf/',build:{outDir:previewDirectory},preview:{host:'127.0.0.1',port:0}});
   server={httpServer:production.httpServer,close:()=>new Promise(resolve=>production.httpServer.close(resolve))};
-  const nested=await pageFor(server,'/shelf/');await nested.go('/read/'+id);
+  const nested=await pageFor(server,'/shelf/');
+  await nested.go('/');
+  const defaultCover = nested.page.locator('img[src^="/shelf/lumiere-book-cover.svg"]').first();
+  await defaultCover.waitFor();
+  await nested.page.waitForFunction(() =>
+    Array.from(document.images).some(image =>
+      image.src.includes('/shelf/lumiere-book-cover.svg') && image.naturalWidth > 0));
+  await nested.go('/read/'+id);
   await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await nested.page.evaluate(id=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'/shelf/read/'+id,createdAt:Date.now()})),id);

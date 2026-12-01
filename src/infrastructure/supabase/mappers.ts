@@ -32,6 +32,7 @@ export function mapSummary(input: unknown): DocumentSummary {
     summary: text(row,'summary'), reading_time: number(row,'reading_time'), cover_url: nullableText(row,'cover_url'),
     origin: origin as DocumentOrigin, visibility: visibility as DocumentVisibility, is_featured: row.is_featured,
     created_at: nullableText(row,'created_at') ?? '', chapter_count: chapterCount,
+    ...(row.catalog_blocked === true ? { catalogBlocked: true } : {}),
     uploaded_by: nullableText(row,'uploaded_by'), page_count: row.page_count == null ? null : number(row,'page_count'),
     file_url: nullableText(row,'file_url'), file_storage_path: nullableText(row,'file_storage_path'),
     cover_storage_path: nullableText(row,'cover_storage_path'), file_format: nullableText(row,'file_format'),

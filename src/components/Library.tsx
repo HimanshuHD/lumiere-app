@@ -142,7 +142,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                     <h3 className="font-serif font-semibold text-stone-800 text-sm truncate group-hover:text-amber-700 transition-colors"><button type="button" className="text-left rounded" disabled={isDocumentLockedForUser(doc, user?.id)} aria-label={`Open ${doc.title}`} onClick={(event) => { event.stopPropagation(); onOpenDoc(doc); }}>{doc.title}</button></h3>
                     <DemoBadge document={doc} />
                     <p className="text-xs text-stone-600 mb-2">{doc.author}</p>
-                    {locked && <div className="mb-2"><DocumentAccessNotice /></div>}
+                    {locked && <div className="mb-2"><DocumentAccessNotice catalogBlocked={doc.catalogBlocked} /></div>}
                     <div className="w-full h-1.5 bg-stone-200 rounded-full overflow-hidden">
                       <div className="h-full bg-amber-700 rounded-full transition-all" style={{ width: `${totalPercent}%` }} />
                     </div>
@@ -205,7 +205,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-stone-800 truncate group-hover:text-amber-700 transition-colors"><button type="button" className="text-left rounded" disabled={isDocumentLockedForUser(doc, user?.id)} aria-label={`Open ${doc.title}`} onClick={(event) => { event.stopPropagation(); setSelectedDoc(doc); }}>{doc.title}</button></p>
                             <DemoBadge document={doc} />
-                            {isDocumentLockedForUser(doc, user?.id) && <div className="mt-1 max-w-xs"><DocumentAccessNotice /></div>}
+                            {isDocumentLockedForUser(doc, user?.id) && <div className="mt-1 max-w-xs"><DocumentAccessNotice catalogBlocked={doc.catalogBlocked} /></div>}
                             <p className="text-xs text-stone-600 sm:hidden">{doc.author}</p>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600 rounded font-medium">{doc.category}</span>
@@ -277,7 +277,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                 <DemoBadge document={selectedDoc} />
                 <p className="text-sm text-stone-600 mb-3">by {selectedDoc.author}</p>
                 {isDocumentLockedForUser(selectedDoc, user?.id) && (
-                  <div className="mb-4"><DocumentAccessNotice /></div>
+                  <div className="mb-4"><DocumentAccessNotice catalogBlocked={selectedDoc.catalogBlocked} /></div>
                 )}
                 <p className="text-sm text-stone-600 leading-relaxed mb-4">{selectedDoc.summary}</p>
                 <div className="grid grid-cols-2 gap-3 mb-4">
@@ -397,7 +397,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                {locked && <DocumentAccessNotice overlay />}
+                {locked && <DocumentAccessNotice overlay catalogBlocked={doc.catalogBlocked} />}
                 {bookmarked && (
                   <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 flex items-center justify-center shadow-md">
                     <BookMarked aria-hidden="true" className="w-3.5 h-3.5 text-amber-700" />

@@ -1,20 +1,27 @@
 // Real local Auth/PostgREST/Storage/Edge Function acceptance. No hosted credentials or tracing.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { rehearseAdminRecovery } from './admin-recovery.mjs';
+import { verifyCatalogApiPermissions } from './catalog-api-permissions.mjs';
 
-assert.match(readFileSync('.test-stack/supabase/config.toml', 'utf8'), /project_id = "lumiere-quality-test"/);
-const status = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['supabase', 'status', '--workdir', '.test-stack', '-o', 'json'], { encoding: 'utf8', shell: process.platform === 'win32' });
-assert.equal(status.status, 0, 'Start the disposable test stack first');
-const config = JSON.parse(status.stdout);
+import { readTestStackStatus } from '../../scripts/test-stack-status.mjs';
+
+const config = readTestStackStatus();
 const api = config.API_URL;
-assert.equal(new URL(api).hostname, '127.0.0.1', 'Only the disposable loopback backend is allowed');
-assert.equal(new URL(api).port, '55321', 'Never use the normal developer stack');
 const key = config.ANON_KEY;
+const catalogEndpoint = new URL('/functions/v1/opds-fetch', api);
+const guestImport = await fetch(catalogEndpoint, {
+  method: 'POST',
+  headers: { apikey: key, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ action: 'import' }),
+  signal: AbortSignal.timeout(30_000),
+});
+assert.equal(guestImport.status, 401, 'Catalog imports require a signed-in reader');
+assert.equal((await guestImport.json()).error, 'Sign in to import catalog books.');
+
 const admin = createClient(api, config.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const client = () => createClient(api, key, { auth: { persistSession: false, autoRefreshToken: false } });
 const owner = client(), other = client();
@@ -43,6 +50,8 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await verifyCatalogApiPermissions({ admin, client, users, documents, paths, suffix, password, check, browser, origin });
+  await rehearseAdminRecovery({ browser, origin, admin, client, users, suffix, password, check });
   await page.goto(origin);
   await page.locator('#root[inert]').waitFor({ state: 'detached' });
   await page.locator('#auth-email').fill(emails[0]);

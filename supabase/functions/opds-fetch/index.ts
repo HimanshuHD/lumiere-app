@@ -19,7 +19,9 @@ import {
   validateOutboundUrl,
   verifyTurnstileToken,
 } from "./security.ts";
+import { visibleCatalogEditions } from "./catalog_moderation.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
+import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
 
 type XmlRecord = Record<string, unknown>;
 
@@ -117,7 +119,7 @@ async function authorizeCatalogBrowse(
   const turnstileToken = req.headers.get("X-Turnstile-Token") || "";
   if (!turnstileSecret || !expectedHostname || !expectedAction) {
     logInternalError("Turnstile configuration", "Missing Turnstile environment variables.");
-    return jsonError("Public catalog browsing is temporarily unavailable.", 503, corsHeaders);
+    return jsonError("Guest catalog browsing is unavailable. Sign in to browse.", 503, corsHeaders);
   }
   try {
     const verified = await verifyTurnstileToken(
@@ -177,6 +179,77 @@ const text = (node: unknown): string => {
 const childText = (node: unknown, name: string): string =>
   text(childValues(node, name)[0]);
 
+function isAcquisitionLink(link: unknown): boolean {
+  const rel = attribute(link, "rel");
+  return /^https?:\/\/opds-spec\.org\/acquisition(?:\/open-access)?$/.test(rel) || rel === "enclosure";
+}
+
+function acquisitionRights(link: unknown) {
+  return {
+    rel: attribute(link, "rel"),
+    type: attribute(link, "type").toLowerCase(),
+    rights: attribute(link, "rights"),
+  };
+}
+
+const builtInCatalogs = [
+  "https://www.gutenberg.org/ebooks/search.opds/",
+  "https://standardebooks.org/feeds/atom/new-releases",
+  "https://catalog.feedbooks.com/catalog/index.atom",
+  "https://manybooks.net/opds",
+  "https://bookserver.archive.org/catalog/",
+  "https://unglue.it/api/opds/",
+  unglueCc0Feed,
+];
+
+const catalogHeaders = {
+  "Accept": "application/atom+xml, application/xml, text/xml, */*",
+  "User-Agent": "Lumiere/1.0 (+https://github.com/HimanshuHD/lumiere-app)",
+};
+const catalogStatusLifetimeMs = 60_000;
+let availableCatalogs: Promise<Record<string, string | null>> | undefined;
+let catalogStatusExpiresAt = 0;
+
+async function checkCatalog(url: string): Promise<string | null> {
+  try {
+    const { response } = await fetchWithValidatedRedirects(url, { headers: catalogHeaders }, {
+      maxRedirects: 2,
+      timeoutMs: 2500,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return `Catalog returned HTTP ${response.status}.`;
+    }
+    try {
+      const xml = await readResponseText(response, MAX_FEED_RESPONSE_BYTES, 2500);
+      if (XMLValidator.validate(xml) === true) {
+        const roots = Object.keys(asRecord(parser.parse(xml)));
+        if (roots.some((root) => /^(feed|rss|rdf)$/i.test(root))) return null;
+      }
+      return "The source did not return a supported catalog feed.";
+    } catch (error) {
+      if (error instanceof OutboundResponseError && error.reason === "too_large") {
+        await response.body?.cancel().catch(() => undefined);
+        return "The catalog feed exceeds the size limit.";
+      }
+      throw error;
+    }
+  } catch (error) {
+    return error instanceof OutboundResponseError && error.reason === "timeout"
+      ? "The catalog request timed out."
+      : "The catalog could not be reached.";
+  }
+}
+
+function getCatalogStatuses(): Promise<Record<string, string | null>> {
+  if (!availableCatalogs || Date.now() >= catalogStatusExpiresAt) {
+    catalogStatusExpiresAt = Date.now() + catalogStatusLifetimeMs;
+    availableCatalogs = Promise.all(builtInCatalogs.map(async (url) => [url, await checkCatalog(url)] as const))
+      .then((entries) => Object.fromEntries(entries));
+  }
+  return availableCatalogs;
+}
+
 async function importCatalogBook(req: Request): Promise<Response> {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -219,6 +292,20 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const admission = await pilotAdmissionStatus(userClient);
   if (admission) return fail(pilotAdmissionMessage(admission), admission);
 
+  const userId = authData.user.id;
+  async function completeImport(document: { id: string }): Promise<Response> {
+    const { error } = await userClient.from("document_library_memberships").upsert(
+      { user_id: userId, document_id: document.id },
+      { onConflict: "user_id,document_id", ignoreDuplicates: true },
+    );
+    if (error) {
+      if (error.code === "42501") return fail("This edition is unavailable.", 409);
+      logInternalError("catalog library membership", error);
+      return fail("The shared edition was saved. Retry to add it to My Library.", 503);
+    }
+    return respond({ ...document, libraryMembershipAdded: true });
+  }
+
   let catalogUrl: URL;
   let requestedDownloadUrl: URL;
   let requestedBookId: string;
@@ -234,35 +321,29 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Choose a supported EPUB or PDF edition.", 400);
   }
 
-  const allowedHosts = new Set([
-    "gutenberg.org",
-    "www.gutenberg.org",
-    "m.gutenberg.org",
-    "aleph.gutenberg.org",
-  ]);
-  const isAllowedUrl = (url: URL) =>
-    validateOutboundUrl(url).ok && allowedHosts.has(url.hostname.toLowerCase());
-  if (!isAllowedUrl(catalogUrl) || !isAllowedUrl(requestedDownloadUrl) || !requestedBookId) {
-    return fail("Only verified Project Gutenberg catalog entries can be imported.", 400);
+  const policy = getCatalogImportPolicy(catalogUrl);
+  if (!policy || !requestedBookId || !policy.allowsBook(requestedDownloadUrl, requestedBookId)) {
+    return fail("Only verified editions from supported catalog sources can be imported.", 400);
   }
+  const isAllowedBookUrl = (url: URL) => policy.allowsBook(url, requestedBookId);
 
   let feedResult;
   try {
     feedResult = await fetchWithValidatedRedirects(catalogUrl, {
       headers: {
         "Accept": "application/atom+xml, application/xml, text/xml",
-        "User-Agent": "Lumiere/1.0 OPDS Reader",
+        "User-Agent": catalogHeaders["User-Agent"],
       },
-    }, { isAllowedUrl });
+    }, { isAllowedUrl: policy.allowsFeed });
   } catch (error) {
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail("The Project Gutenberg catalog request timed out.", 504);
+      return fail(`The ${policy.name} catalog request timed out.`, 504);
     }
-    return fail("Could not safely fetch the Project Gutenberg catalog.", 502);
+    return fail(`Could not safely fetch the ${policy.name} catalog.`, 502);
   }
   catalogUrl = feedResult.url;
   const feedResponse = feedResult.response;
-  if (!feedResponse.ok) return fail("Could not verify the catalog entry with Project Gutenberg.", 502);
+  if (!feedResponse.ok) return fail(`Could not verify the catalog entry with ${policy.name}.`, 502);
 
   let feedText: string;
   try {
@@ -272,30 +353,24 @@ async function importCatalogBook(req: Request): Promise<Response> {
       return fail("Catalog feeds must be smaller than 2 MiB.", 413);
     }
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail("The Project Gutenberg catalog request timed out.", 504);
+      return fail(`The ${policy.name} catalog request timed out.`, 504);
     }
-    return fail("Could not read the Project Gutenberg catalog feed.", 502);
+    return fail(`Could not read the ${policy.name} catalog feed.`, 502);
   }
   const validation = XMLValidator.validate(feedText);
-  if (validation !== true) return fail("Project Gutenberg returned an invalid catalog feed.", 502);
+  if (validation !== true) return fail(`${policy.name} returned an invalid catalog feed.`, 502);
 
   const parsedFeed = asRecord(parser.parse(feedText));
   const root = asRecord(parsedFeed.feed);
   const entry = childValues(root, "entry").find((candidate) =>
     childText(candidate, "id") === requestedBookId
   );
-  if (!entry) return fail("This book is not present in the selected Project Gutenberg catalog.", 404);
+  if (!entry) return fail(`This book is not present in the selected ${policy.name} catalog.`, 404);
 
   const rights = childText(entry, "rights").trim();
-  if (!/^public domain in the usa\.?$/i.test(rights)) {
-    return fail("This catalog entry does not explicitly permit public-domain redistribution.", 403);
-  }
 
   const links = childValues(entry, "link");
-  const acquisitionLinks = links.filter((link) =>
-    attribute(link, "rel").startsWith("http://opds-spec.org/acquisition") ||
-    attribute(link, "rel") === "enclosure"
-  );
+  const acquisitionLinks = links.filter(isAcquisitionLink);
   const acquisition = acquisitionLinks.find((link) => {
     const type = attribute(link, "type").toLowerCase();
     const rawHref = attribute(link, "href");
@@ -312,7 +387,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
         ? "pdf"
         : null;
     return format === requestedFormat &&
-      isAllowedUrl(href) &&
+      isAllowedBookUrl(href) &&
       href.href === requestedDownloadUrl.href;
   });
   const downloadHref = attribute(acquisition, "href");
@@ -320,14 +395,37 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail(`This catalog entry has no downloadable ${requestedFormat.toUpperCase()} edition.`, 415);
   }
 
+  if (!policy.allowsRights(rights, acquisitionRights(acquisition))) {
+    return fail("This edition does not have a verified license for shared import.", 403);
+  }
+
   let downloadUrl: URL;
   try {
     downloadUrl = new URL(downloadHref, catalogUrl);
   } catch {
-    return fail("Project Gutenberg returned an invalid download URL.", 502);
+    return fail(`${policy.name} returned an invalid download URL.`, 502);
   }
-  if (!isAllowedUrl(downloadUrl)) {
-    return fail("The book file is hosted outside the approved Project Gutenberg domains.", 403);
+  if (!isAllowedBookUrl(downloadUrl)) {
+    return fail(`The book file URL is outside the approved ${policy.name} locations.`, 403);
+  }
+
+  const coverLink = links.find((link) =>
+    attribute(link, "rel") === "http://opds-spec.org/image/thumbnail" ||
+    attribute(link, "rel") === "thumbnail"
+  );
+  const coverHref = attribute(coverLink, "href") ||
+    attribute(childValues(entry, "thumbnail")[0], "url");
+  let coverUrl: string | null = null;
+  if (coverHref) {
+    try {
+      const cover = new URL(coverHref, catalogUrl);
+      if (validateOutboundUrl(cover).ok &&
+        (cover.origin === catalogUrl.origin || policy.allowsFeed(cover) || policy.allowsCover?.(cover))) {
+        coverUrl = cover.toString();
+      }
+    } catch {
+      // An invalid optional cover does not prevent importing the book.
+    }
   }
 
   const format = requestedFormat;
@@ -337,6 +435,13 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  const { data: moderation, error: moderationError } = await admin.rpc("catalog_import_edition_state", { p_identity: sourceIdentity });
+  if (moderationError) {
+    logInternalError("catalog moderation lookup", moderationError);
+    return fail("Could not check catalog availability.", 503);
+  }
+  if (moderation !== "active") return fail("This edition is unavailable for import.", 409);
+
   const { data: existing, error: lookupError } = await admin
     .from("documents")
     .select("*")
@@ -347,7 +452,21 @@ async function importCatalogBook(req: Request): Promise<Response> {
     logInternalError("shared catalog lookup", lookupError);
     return fail("Could not check the shared catalog.", 500);
   }
-  if (existing) return respond(existing);
+  if (existing) {
+    if (coverUrl && !existing.cover_url && !existing.cover_storage_path) {
+      const { data: updated, error } = await admin.from("documents")
+        .update({ cover_url: coverUrl })
+        .eq("id", existing.id)
+        .eq("origin", "catalog_import")
+        .is("cover_url", null)
+        .is("cover_storage_path", null)
+        .select("*")
+        .maybeSingle();
+      if (error) logInternalError("catalog cover update", error);
+      if (updated) return await completeImport(updated);
+    }
+    return await completeImport(existing);
+  }
   const { data: legacyDocument, error: legacyLookupError } = await admin
     .from("documents")
     .select("*")
@@ -364,18 +483,20 @@ async function importCatalogBook(req: Request): Promise<Response> {
     fileResult = await fetchWithValidatedRedirects(downloadUrl, {
       headers: {
         "Accept": "application/epub+zip, application/pdf, application/octet-stream",
-        "User-Agent": "Lumiere/1.0 OPDS Reader",
+        "User-Agent": catalogHeaders["User-Agent"],
       },
-    }, { isAllowedUrl });
+    }, {
+      isAllowedUrl: (url) => isAllowedBookUrl(url) || policy.allowsBookRedirect?.(url) === true,
+    });
   } catch (error) {
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail("The Project Gutenberg book download timed out.", 504);
+      return fail(`The ${policy.name} book download timed out.`, 504);
     }
-    return fail("Could not safely fetch the Project Gutenberg book.", 502);
+    return fail(`Could not safely fetch the ${policy.name} book.`, 502);
   }
   downloadUrl = fileResult.url;
   const fileResponse = fileResult.response;
-  if (!fileResponse.ok) return fail(`Project Gutenberg returned status ${fileResponse.status}.`, 502);
+  if (!fileResponse.ok) return fail(`${policy.name} returned status ${fileResponse.status}.`, 502);
 
   let bytes: Uint8Array;
   try {
@@ -385,9 +506,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
       return fail("Book files must be smaller than 30 MB.", 413);
     }
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail("The Project Gutenberg book download timed out.", 504);
+      return fail(`The ${policy.name} book download timed out.`, 504);
     }
-    return fail("Could not read the Project Gutenberg book file.", 502);
+    return fail(`Could not read the ${policy.name} book file.`, 502);
   }
   if (bytes.length === 0) return fail("The catalog returned an empty book file.", 502);
   if (detectSupportedBookFormat(bytes) !== format) {
@@ -395,7 +516,8 @@ async function importCatalogBook(req: Request): Promise<Response> {
   }
 
   const title = childText(entry, "title") || "Untitled";
-  const author = text(childValues(entry, "author")[0]) || "Unknown Author";
+  const authorEntry = childValues(entry, "author")[0];
+  const author = childText(authorEntry, "name") || text(authorEntry) || "Unknown Author";
   const summary = (childText(entry, "summary") || childText(entry, "content"))
     .replace(/<[^>]*>/g, "")
     .trim();
@@ -406,23 +528,6 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const category = knownCategories.find((known) =>
     categories.some((value) => value.toLowerCase() === known.toLowerCase())
   ) || "Fiction";
-  const coverLink = links.find((link) =>
-    attribute(link, "rel") === "http://opds-spec.org/image/thumbnail" ||
-    attribute(link, "rel") === "thumbnail"
-  );
-  const coverHref = attribute(coverLink, "href");
-  let coverUrl: string | null = null;
-  if (coverHref) {
-    try {
-      const cover = new URL(coverHref, catalogUrl);
-      if (cover.protocol === "https:" && allowedHosts.has(cover.hostname.toLowerCase())) {
-        coverUrl = cover.toString();
-      }
-    } catch {
-      return fail("Project Gutenberg returned an invalid cover URL.", 502);
-    }
-  }
-
   const storagePath = `catalog/${crypto.randomUUID()}.${format}`;
   const documentId = crypto.randomUUID();
   const contentType = format === "epub" ? "application/epub+zip" : "application/pdf";
@@ -518,7 +623,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     if (auditError) {
       const recovery = await reconcileFailedWrite();
       logInternalError("legacy catalog audit", auditError);
-      if (recovery.kind === "reused") return respond(recovery.document);
+      if (recovery.kind === "reused") return await completeImport(recovery.document);
       if (recovery.kind === "pending") {
         logInternalError("catalog file cleanup after audit failure", recovery.error);
         return fail(`Could not restore the verified legacy catalog record. ${recovery.error}`, 500);
@@ -535,18 +640,19 @@ async function importCatalogBook(req: Request): Promise<Response> {
       .maybeSingle();
     if (restoreError) {
       const recovery = await reconcileFailedWrite();
-      if (recovery.kind === "reused") return respond(recovery.document);
+      if (recovery.kind === "reused") return await completeImport(recovery.document);
       if (recovery.kind === "pending") {
         logInternalError("concurrent catalog restoration recovery", recovery.error);
         return fail(`Could not resolve the catalog restoration. ${recovery.error}`, 500);
       }
+      if (restoreError.code === "42501") return fail("This edition is unavailable for import.", 409);
       logInternalError("legacy catalog restoration", restoreError);
       return fail("Could not restore the verified legacy catalog record.", 500);
     }
-    if (restoredBook) return respond(restoredBook);
+    if (restoredBook) return await completeImport(restoredBook);
 
     const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return respond(recovery.document);
+    if (recovery.kind === "reused") return await completeImport(recovery.document);
     if (recovery.kind === "pending") {
       logInternalError("catalog file cleanup after restore race", recovery.error);
       return fail(`The legacy catalog record changed during import. ${recovery.error}`, 500);
@@ -562,16 +668,17 @@ async function importCatalogBook(req: Request): Promise<Response> {
 
   if (insertError) {
     const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return respond(recovery.document);
+    if (recovery.kind === "reused") return await completeImport(recovery.document);
     if (recovery.kind === "pending") {
       logInternalError("concurrent catalog import recovery", recovery.error);
       return fail(`Could not resolve the catalog import. ${recovery.error}`, 500);
     }
+    if (insertError.code === "42501") return fail("This edition is unavailable for import.", 409);
     logInternalError("shared catalog insert", insertError);
     return fail("Could not save the shared catalog record.", 500);
   }
 
-  return respond(savedBook);
+  return await completeImport(savedBook);
 }
 
 Deno.serve(async (req: Request) => {
@@ -598,6 +705,21 @@ Deno.serve(async (req: Request) => {
     if (browseAuthorization) return browseAuthorization;
 
     const requestUrl = new URL(req.url);
+    if (requestUrl.searchParams.get("sources") === "1") {
+      return new Response(JSON.stringify(await getCatalogStatuses()), {
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    async function getRestrictedEditions(identities: string[]) {
+      const { data, error } = await admin.rpc("restricted_catalog_feed_editions", { p_identities: identities });
+      if (error) throw error;
+      return data;
+    }
+
     const downloadUrl = requestUrl.searchParams.get("download");
     if (downloadUrl) {
       const allowedHosts = [
@@ -631,7 +753,7 @@ Deno.serve(async (req: Request) => {
         fileResult = await fetchWithValidatedRedirects(currentUrl, {
           headers: {
             "Accept": "application/epub+zip, application/pdf, application/octet-stream, */*",
-            "User-Agent": "Lumiere/1.0 OPDS Reader",
+            "User-Agent": catalogHeaders["User-Agent"],
           },
         }, { isAllowedUrl: isAllowedHost });
       } catch (error) {
@@ -647,7 +769,7 @@ Deno.serve(async (req: Request) => {
         return errorResponse(`Book source returned status ${fileResponse.status}`, 502);
       }
 
-      let bytes: Uint8Array;
+      let bytes: Awaited<ReturnType<typeof readResponseBytes>>;
       try {
         bytes = await readResponseBytes(fileResponse, MAX_BOOK_DOWNLOAD_BYTES);
       } catch (error) {
@@ -665,6 +787,11 @@ Deno.serve(async (req: Request) => {
       if (!format) {
         return errorResponse("The catalog download is not a supported EPUB or PDF file", 415);
       }
+
+      const identity = getCatalogSourceIdentity("", new URL(downloadUrl), format);
+      const { data: state, error: stateError } = await admin.rpc("catalog_import_edition_state", { p_identity: identity });
+      if (stateError) return errorResponse("Could not check catalog availability.", 503);
+      if (state === "blocked") return errorResponse("This edition is unavailable.", 409);
 
       return new Response(bytes, {
         headers: {
@@ -700,10 +827,7 @@ Deno.serve(async (req: Request) => {
     let feedResult;
     try {
       feedResult = await fetchWithValidatedRedirects(parsedFeedUrl, {
-        headers: {
-          "Accept": "application/atom+xml, application/xml, text/xml, */*",
-          "User-Agent": "Lumiere/1.0 OPDS Reader",
-        },
+        headers: catalogHeaders,
       });
     } catch (error) {
       if (error instanceof OutboundResponseError && error.reason === "timeout") {
@@ -812,12 +936,13 @@ Deno.serve(async (req: Request) => {
         })
         .filter((item) => item.title !== "Untitled" || item.id);
 
+      const visibleItems = await visibleCatalogEditions(items, getRestrictedEditions);
       return new Response(
         JSON.stringify({
           title: childText(channel, "title") || "RSS Feed",
           subtitle: childText(channel, "description"),
-          count: items.length,
-          books: items,
+          count: visibleItems.length,
+          books: visibleItems,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
@@ -830,14 +955,29 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const next = childValues(root, "link").find((link) => attribute(link, "rel") === "next");
+    const candidateNextUrl = resolveUrl(attribute(next, "href"));
+    const nextUrl = candidateNextUrl && candidateNextUrl !== baseFeedUrl &&
+        new URL(candidateNextUrl).origin === feedResult.url.origin
+      ? candidateNextUrl
+      : "";
     const feedTitle = childText(root, "title") || "Unknown Catalog";
     const feedSubtitle = childText(root, "subtitle");
+    const importPolicy = getCatalogImportPolicy(new URL(baseFeedUrl));
     const books = childValues(root, "entry")
       .map((entry) => {
         const links = childValues(entry, "link");
-        const acquisition = links.find((link) =>
-          attribute(link, "rel").startsWith("http://opds-spec.org/acquisition")
-        ) || links.find((link) => attribute(link, "rel") === "enclosure");
+        const acquisitionLinks = links.filter(isAcquisitionLink);
+        const id = childText(entry, "id");
+        const rights = childText(entry, "rights");
+        const importableLink = acquisitionLinks.find((link) => {
+          const url = resolveUrl(attribute(link, "href"));
+          const type = attribute(link, "type").toLowerCase();
+          return id && url && /epub|pdf/.test(type) &&
+            importPolicy?.allowsRights(rights, acquisitionRights(link)) && importPolicy.allowsBook(new URL(url), id);
+        });
+        const acquisition = importableLink ??
+          acquisitionLinks.find((link) => attribute(link, "rel") !== "enclosure") ?? acquisitionLinks[0];
         const articleLink = links.find((link) =>
           !attribute(link, "rel") || attribute(link, "rel") === "alternate"
         );
@@ -853,32 +993,39 @@ Deno.serve(async (req: Request) => {
         const acquisitionLink = attribute(acquisition, "href") ||
           attribute(articleLink, "href");
         const summary = childText(entry, "summary") || childText(entry, "content");
+        const downloadUrl = resolveUrl(acquisitionLink);
+        const importable = Boolean(importableLink);
 
         return {
           title: childText(entry, "title") || "Untitled",
           author: childText(author, "name") || text(author) || "Unknown Author",
           summary: summary.replace(/<[^>]*>/g, "").trim(),
-          id: childText(entry, "id"),
+          id,
           updated: childText(entry, "updated"),
-          coverUrl: resolveUrl(attribute(thumbnail, "href")),
-          downloadUrl: resolveUrl(acquisitionLink),
+          coverUrl: resolveUrl(
+            attribute(thumbnail, "href") || attribute(childValues(entry, "thumbnail")[0], "url"),
+          ),
+          downloadUrl,
           downloadType: attribute(acquisition, "type") ||
             (articleLink && acquisitionLink ? "text/html" : ""),
           catalogUrl: resolveUrl(attribute(catalog, "href")),
           categories: childValues(entry, "category")
             .map((category) => attribute(category, "term") || attribute(category, "label"))
             .filter(Boolean),
-          rights: childText(entry, "rights"),
+          rights,
+          importable,
         };
       })
       .filter((book) => book.title !== "Untitled" || book.id);
 
+    const visibleBooks = await visibleCatalogEditions(books, getRestrictedEditions);
     return new Response(
       JSON.stringify({
         title: feedTitle,
         subtitle: feedSubtitle,
-        count: books.length,
-        books,
+        count: visibleBooks.length,
+        nextUrl,
+        books: visibleBooks,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

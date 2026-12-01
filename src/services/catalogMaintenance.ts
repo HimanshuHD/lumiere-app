@@ -3,6 +3,8 @@ export interface CatalogDocumentDeletionImpact {
   bookmarkUsers: number;
   readingUsers: number;
   readingListUsers: number;
+  memberships?: number;
+  storageObjects?: number;
 }
 
 export interface CatalogCleanupResult {
