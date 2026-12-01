@@ -390,7 +390,8 @@ async function importCatalogBook(req: Request): Promise<Response> {
   }
 
   const title = childText(entry, "title") || "Untitled";
-  const author = text(childValues(entry, "author")[0]) || "Unknown Author";
+  const authorEntry = childValues(entry, "author")[0];
+  const author = childText(authorEntry, "name") || text(authorEntry) || "Unknown Author";
   const summary = (childText(entry, "summary") || childText(entry, "content"))
     .replace(/<[^>]*>/g, "")
     .trim();
@@ -405,7 +406,8 @@ async function importCatalogBook(req: Request): Promise<Response> {
     attribute(link, "rel") === "http://opds-spec.org/image/thumbnail" ||
     attribute(link, "rel") === "thumbnail"
   );
-  const coverHref = attribute(coverLink, "href");
+  const coverHref = attribute(coverLink, "href") ||
+    attribute(childValues(entry, "thumbnail")[0], "url");
   let coverUrl: string | null = null;
   if (coverHref) {
     try {
@@ -864,7 +866,9 @@ Deno.serve(async (req: Request) => {
           summary: summary.replace(/<[^>]*>/g, "").trim(),
           id,
           updated: childText(entry, "updated"),
-          coverUrl: resolveUrl(attribute(thumbnail, "href")),
+          coverUrl: resolveUrl(
+            attribute(thumbnail, "href") || attribute(childValues(entry, "thumbnail")[0], "url"),
+          ),
           downloadUrl,
           downloadType: attribute(acquisition, "type") ||
             (articleLink && acquisitionLink ? "text/html" : ""),
