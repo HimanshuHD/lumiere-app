@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { getCatalogSourceIdentity } from '../../supabase/functions/opds-fetch/catalog_identity.ts';
+import { visibleCatalogEditions } from '../../supabase/functions/opds-fetch/catalog_moderation.ts';
 
 export async function verifyCatalogApiPermissions({ admin, client, users, documents, paths, suffix, password, check, browser, origin }) {
   const emails = ['catalog-admin', 'catalog-moderator', 'catalog-reader'].map(name => `${name}-${suffix}@example.test`);
@@ -15,10 +17,13 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   }));
 
   const id = randomUUID();
+  const feedEdition = { id, downloadUrl: `https://example.test/${id}.epub`, downloadType: 'application/epub+zip' };
+  const otherFormat = { ...feedEdition, downloadUrl: `https://example.test/${id}.pdf`, downloadType: 'application/pdf' };
+  const identity = getCatalogSourceIdentity(id, new URL(feedEdition.downloadUrl), 'epub');
   const filePath = `catalog/fixture/${id}.epub`;
   check(await admin.from('documents').insert({
     id, title: 'Catalog permissions fixture', author: 'Synthetic author', category: 'Fiction',
-    origin: 'catalog_import', visibility: 'shared', source_identity: `fixture:${id}:epub`,
+    origin: 'catalog_import', visibility: 'shared', source_identity: identity,
     file_storage_path: filePath,
   }));
   documents.push(id);
@@ -70,7 +75,7 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await page.locator('#auth-password').fill(password);
     await page.locator('button[type="submit"]').click();
     await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
-    await page.getByLabel('Canonical edition').selectOption(`fixture:${id}:epub`);
+    await page.getByLabel('Canonical edition').selectOption(identity);
 
     for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
       await page.getByRole('button', { name: action, exact: true }).click();
@@ -82,6 +87,10 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
       assert.equal(saveResponse.status(), 200, `Moderation save failed: ${await saveResponse.text()}`);
       assert.equal(await saveResponse.json(), expected);
       await page.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
+      const visible = await visibleCatalogEditions([feedEdition, otherFormat], async identities =>
+        check(await admin.rpc('restricted_catalog_feed_editions', { p_identities: identities }))
+      );
+      assert.deepEqual(visible, expected === 'active' ? [feedEdition, otherFormat] : [otherFormat]);
       for (const account of [reader, moderator]) {
         const edition = check(await account.api.from('documents').select('id').eq('id', id));
         const summaries = check(await account.api.rpc('get_locked_document_summaries'));
