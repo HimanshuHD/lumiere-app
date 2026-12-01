@@ -15,9 +15,11 @@ export const authIntegration = {
     // The shared pilot can still be on the preceding schema during preview.
     if (error?.code === 'PGRST202') {
       const legacy = await supabase.rpc('is_catalog_admin');
-      return parseCatalogRole(!legacy.error && legacy.data === true ? 'admin' : 'user');
+      if (legacy.error) throw toServiceError(legacy.error);
+      return parseCatalogRole(legacy.data === true ? 'admin' : 'user');
     }
-    return parseCatalogRole(error ? null : data);
+    if (error) throw toServiceError(error);
+    return parseCatalogRole(data);
   },
   async getSession() {
     const {data,error}=await supabase.auth.getSession(); if(error)throw toServiceError(error);return mapSession(data.session);

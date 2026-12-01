@@ -12,6 +12,8 @@ export function AuthProvider({ children, onAccountChange }: { children: ReactNod
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const request = useRef<symbol | null>(null);
+  const [authority, setAuthority] = useState<{ accountId: string; role: CatalogRole | 'unavailable' } | null>(null);
   const { profile, refreshProfile, setProfile } = useProfileData(user, accountRef, profileRepository);
 
   useEffect(() => {
@@ -20,7 +22,11 @@ export function AuthProvider({ children, onAccountChange }: { children: ReactNod
     const apply = (next: Session | null) => {
       if (!active) return;
       const id = next?.user.id;
-      if (accountRef.current !== id) setProfile({ fullName: '', avatarUrl: null });
+      if (accountRef.current !== id) {
+        request.current = null;
+        setAuthority(null);
+        setProfile({ fullName: '', avatarUrl: null });
+      }
       onAccountChange(id);
       accountRef.current = id;
       setSession(next); setUser(next?.user ?? null); setLoading(false);
@@ -32,15 +38,13 @@ export function AuthProvider({ children, onAccountChange }: { children: ReactNod
     return () => { active = false; unsubscribe(); };
   }, [authIntegration, onAccountChange, setProfile]);
 
-  const request = useRef<symbol | null>(null);
-  const [authority, setAuthority] = useState<{ session: Session; role: CatalogRole } | null>(null);
   const refreshCatalogRole = useCallback(async () => {
     const current = Symbol();
     request.current = current;
     if (!session) return;
-    const role = await authIntegration.getCatalogRole().catch(() => 'user' as const);
+    const role = await authIntegration.getCatalogRole().catch(() => 'unavailable' as const);
     if (current === request.current && accountRef.current === session.user.id) {
-      setAuthority({ session, role });
+      setAuthority({ accountId: session.user.id, role });
     }
   }, [authIntegration, session]);
 
@@ -56,7 +60,7 @@ export function AuthProvider({ children, onAccountChange }: { children: ReactNod
     };
   }, [refreshCatalogRole]);
 
-  const catalogRole = authority && authority.session === session ? authority.role : 'user';
+  const catalogRole = authority && authority.accountId === user?.id ? authority.role : 'checking';
   const signUp = authIntegration.signUp;
   const signIn = authIntegration.signIn;
   const signInWithGoogle = authIntegration.signInWithGoogle;
