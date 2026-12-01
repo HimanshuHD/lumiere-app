@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-export async function verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check }) {
+export async function verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check, browser, origin }) {
   const emails = ['catalog-admin', 'catalog-moderator', 'catalog-reader'].map(name => `${name}-${suffix}@example.test`);
   const [administrator, moderator, reader] = await Promise.all(emails.map(async (email, index) => {
     const { user } = check(await admin.auth.admin.createUser({
@@ -53,5 +53,29 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   assert.equal(check(await moderator.api.rpc('current_catalog_role')), 'user');
   assert.equal((await impact(moderator)).error?.code, '42501');
   assert.equal(check(await admin.from('documents').select('id').eq('id', id).single()).id, id);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    await page.goto(origin + '/admin/catalog');
+    await page.locator('#root[inert]').waitFor({ state: 'detached' });
+    await page.locator('#auth-email').fill(emails[0]);
+    await page.locator('#auth-password').fill(password);
+    await page.locator('button[type="submit"]').click();
+    await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
+    await page.getByLabel('Canonical edition').selectOption(`fixture:${id}:epub`);
+
+    for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
+      await page.getByRole('button', { name: action, exact: true }).click();
+      await page.getByLabel('Reason', { exact: true }).fill('Synthetic moderation acceptance');
+      await page.getByRole('button', { name: 'Confirm change' }).click();
+      await page.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
+      const edition = await reader.api.from('documents').select('id').eq('id', id);
+      assert.equal(check(edition).length, expected === 'blocked' ? 0 : 1);
+    }
+  } finally {
+    await context.close();
+  }
+  console.log('PASS: administrator browser unlist, block and restore with real reader API checks.');
   console.log('PASS: catalog API role boundaries, aggregate-only inspection, and revocation in an existing session.');
 }
