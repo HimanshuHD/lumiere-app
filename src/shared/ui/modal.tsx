@@ -43,5 +43,7 @@ export function Modal({label, onClose, className = '', children}: {
       else if (!event.shiftKey && (active === targets[targets.length - 1] || !targets.includes(active as HTMLElement))) { event.preventDefault(); targets[0].focus(); }
     }}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close.current(); }}
-    onClick={() => close.current()}>{children}</dialog>, document.body);
+    onClick={event => {
+      if (event.target === event.currentTarget) close.current();
+    }}>{children}</dialog>, document.body);
 }

@@ -68,7 +68,12 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
       await page.getByRole('button', { name: action, exact: true }).click();
       await page.getByLabel('Reason', { exact: true }).fill('Synthetic moderation acceptance');
-      await page.getByRole('button', { name: 'Confirm change' }).click();
+      const [saveResponse] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/rpc/set_catalog_edition_state')),
+        page.getByRole('button', { name: 'Confirm change' }).click(),
+      ]);
+      assert.equal(saveResponse.status(), 200, `Moderation save failed: ${await saveResponse.text()}`);
+      assert.equal(await saveResponse.json(), expected);
       await page.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
       const edition = await reader.api.from('documents').select('id').eq('id', id);
       assert.equal(check(edition).length, expected === 'blocked' ? 0 : 1);
