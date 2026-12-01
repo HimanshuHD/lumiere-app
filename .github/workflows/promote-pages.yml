@@ -136,7 +136,9 @@ jobs:
 
   backend:
     needs: [resolve, build]
-    if: needs.resolve.outputs.backend == 'true'
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.build.result == 'success' && needs.resolve.outputs.backend == 'true'
     uses: ./.github/workflows/deploy-functions.yml
     with:
       candidate: ${{ needs.resolve.outputs.sha }}
