@@ -24,14 +24,17 @@ async function pageFor(server,base,account=a) {
       sessionStorage.setItem('qa-initialized','yes');
     }
   },{initial:account?session(account):null});
-  const state={account,catalogRole:"user",fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
     if(path.endsWith('/logout')){state.account=null;return route.fulfill({status:204});}
     if(path.endsWith('/token')){state.account=body.email==='b@example.test'?b:a;return route.fulfill({json:session(state.account)});}
     if(path.endsWith('/user'))data=user(requestAccount);
-    else if(path.endsWith('/rpc/current_catalog_role'))data=state.catalogRole;
+    else if(path.endsWith('/rpc/current_catalog_role')){
+      if(state.catalogRoleResponse) await state.catalogRoleResponse;
+      data=state.catalogRole;
+    }
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
@@ -69,6 +72,25 @@ try{
   state.catalogRole = 'admin';
   await resumeTab();
   await page.getByRole('heading', {name: 'Catalog maintenance'}).waitFor();
+  let releaseRole;
+  const holdRole = () => { state.catalogRoleResponse = new Promise(resolve => { releaseRole = resolve; }); };
+  holdRole();
+  await go('/admin/catalog');
+  const deniedHeading = page.getByRole('heading', {name: 'Administrator access required'});
+  const maintenanceHeading = page.getByRole('heading', {name: 'Catalog maintenance'});
+  await page.getByText('Checking administrator access…', {exact: true}).waitFor();
+  assert.equal(await deniedHeading.count(), 0);
+  const pendingRole = () => page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/rpc/current_catalog_role'));
+  releaseRole();
+  await maintenanceHeading.waitFor();
+  holdRole();
+  await Promise.all([pendingRole(), page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});
+  })]);
+  assert.equal(await maintenanceHeading.isVisible(), true);
+  assert.equal(await deniedHeading.count(), 0);
+  releaseRole();
   state.catalogRole = 'catalog_moderator';
   await resumeTab();
   await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
