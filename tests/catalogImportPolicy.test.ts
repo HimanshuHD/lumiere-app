@@ -34,3 +34,37 @@ describe('catalog import sources', () => {
     assert.equal(policy.allowsBook(edition, '1342'), false);
   });
 });
+
+describe('Unglue.it CC0 EPUB imports', () => {
+  const feed = 'https://unglue.it/api/opds/epub/cc0/';
+  const work = 'https://unglue.it/api/id/work/123/';
+  const edition = new URL('https://unglue.it/download_ebook/1145/?feed=opds');
+  const link = {
+    rel: 'http://opds-spec.org/acquisition/open-access',
+    type: 'application/epub+zip',
+    rights: 'CC0',
+  };
+
+  it('requires an explicit CC0 open access EPUB for the matched enclosure', () => {
+    const policy = getCatalogImportPolicy(new URL(feed + '?order_by=newest&page=2'));
+    assert.ok(policy);
+    assert.equal(policy.allowsBook(edition, work), true);
+    assert.equal(policy.allowsRights('', link), true);
+    assert.equal(policy.allowsRights('CC0'), false);
+    assert.equal(policy.allowsRights('', { ...link, rights: 'CC-BY' }), false);
+    assert.equal(policy.allowsRights('', { ...link, rel: 'http://opds-spec.org/acquisition/borrow' }), false);
+    assert.equal(policy.allowsRights('', { ...link, type: 'application/pdf' }), false);
+    assert.equal(getCatalogImportPolicy(new URL('https://unglue.it/api/opds/')), undefined);
+  });
+
+  it('only follows approved HTTPS Internet Archive EPUB locations after verifying the publisher link', () => {
+    const policy = getCatalogImportPolicy(new URL(feed));
+    assert.ok(policy?.allowsBookRedirect);
+    const file = new URL('https://archive.org/download/Persuasion_HarryT/Persuasion.epub');
+    assert.equal(policy.allowsBook(file, work), false);
+    assert.equal(policy.allowsBookRedirect(file), true);
+    assert.equal(policy.allowsBookRedirect(new URL('https://dn790009.ca.archive.org/0/items/Persuasion_HarryT/Persuasion.epub')), true);
+    assert.equal(policy.allowsBookRedirect(new URL('https://archive.org/details/Persuasion_HarryT')), false);
+    assert.equal(policy.allowsBookRedirect(new URL('https://example.com/download/book/book.epub')), false);
+  });
+});

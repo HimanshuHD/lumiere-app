@@ -58,6 +58,14 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
     count: 'OPDS catalog',
     accent: 'from-violet-500 to-violet-600',
   },
+  {
+    name: 'Unglue.it CC0 EPUBs',
+    url: 'https://unglue.it/api/opds/epub/cc0/',
+    website: 'https://unglue.it/',
+    description: 'Browse EPUB editions dedicated to the public domain. Eligible files can be added to My Library.',
+    count: 'CC0 · OPDS',
+    accent: 'from-violet-500 to-violet-600',
+  },
 ];
 
 export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibraryModalProps) {

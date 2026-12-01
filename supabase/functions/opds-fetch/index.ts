@@ -20,7 +20,7 @@ import {
   verifyTurnstileToken,
 } from "./security.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
-import { getCatalogImportPolicy } from "./import_policy.ts";
+import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
 
 type XmlRecord = Record<string, unknown>;
 
@@ -178,6 +178,19 @@ const text = (node: unknown): string => {
 const childText = (node: unknown, name: string): string =>
   text(childValues(node, name)[0]);
 
+function isAcquisitionLink(link: unknown): boolean {
+  const rel = attribute(link, "rel");
+  return /^https?:\/\/opds-spec\.org\/acquisition(?:\/open-access)?$/.test(rel) || rel === "enclosure";
+}
+
+function acquisitionRights(link: unknown) {
+  return {
+    rel: attribute(link, "rel"),
+    type: attribute(link, "type").toLowerCase(),
+    rights: attribute(link, "rights"),
+  };
+}
+
 const builtInCatalogs = [
   "https://www.gutenberg.org/ebooks/search.opds/",
   "https://standardebooks.org/feeds/atom/new-releases",
@@ -185,6 +198,7 @@ const builtInCatalogs = [
   "https://manybooks.net/opds",
   "https://bookserver.archive.org/catalog/",
   "https://unglue.it/api/opds/",
+  unglueCc0Feed,
 ];
 
 const catalogHeaders = {
@@ -352,15 +366,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
   if (!entry) return fail(`This book is not present in the selected ${policy.name} catalog.`, 404);
 
   const rights = childText(entry, "rights").trim();
-  if (!policy.allowsRights(rights)) {
-    return fail("This catalog entry does not explicitly permit public-domain redistribution.", 403);
-  }
 
   const links = childValues(entry, "link");
-  const acquisitionLinks = links.filter((link) =>
-    attribute(link, "rel").startsWith("http://opds-spec.org/acquisition") ||
-    attribute(link, "rel") === "enclosure"
-  );
+  const acquisitionLinks = links.filter(isAcquisitionLink);
   const acquisition = acquisitionLinks.find((link) => {
     const type = attribute(link, "type").toLowerCase();
     const rawHref = attribute(link, "href");
@@ -383,6 +391,10 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const downloadHref = attribute(acquisition, "href");
   if (!downloadHref) {
     return fail(`This catalog entry has no downloadable ${requestedFormat.toUpperCase()} edition.`, 415);
+  }
+
+  if (!policy.allowsRights(rights, acquisitionRights(acquisition))) {
+    return fail("This edition does not have a verified license for shared import.", 403);
   }
 
   let downloadUrl: URL;
@@ -431,7 +443,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
         "Accept": "application/epub+zip, application/pdf, application/octet-stream",
         "User-Agent": catalogHeaders["User-Agent"],
       },
-    }, { isAllowedUrl: isAllowedBookUrl });
+    }, {
+      isAllowedUrl: (url) => isAllowedBookUrl(url) || policy.allowsBookRedirect?.(url) === true,
+    });
   } catch (error) {
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
       return fail(`The ${policy.name} book download timed out.`, 504);
@@ -912,9 +926,17 @@ Deno.serve(async (req: Request) => {
     const books = childValues(root, "entry")
       .map((entry) => {
         const links = childValues(entry, "link");
-        const acquisition = links.find((link) =>
-          attribute(link, "rel").startsWith("http://opds-spec.org/acquisition")
-        ) || links.find((link) => attribute(link, "rel") === "enclosure");
+        const acquisitionLinks = links.filter(isAcquisitionLink);
+        const id = childText(entry, "id");
+        const rights = childText(entry, "rights");
+        const importableLink = acquisitionLinks.find((link) => {
+          const url = resolveUrl(attribute(link, "href"));
+          const type = attribute(link, "type").toLowerCase();
+          return id && url && /epub|pdf/.test(type) &&
+            importPolicy?.allowsRights(rights, acquisitionRights(link)) && importPolicy.allowsBook(new URL(url), id);
+        });
+        const acquisition = importableLink ??
+          acquisitionLinks.find((link) => attribute(link, "rel") !== "enclosure") ?? acquisitionLinks[0];
         const articleLink = links.find((link) =>
           !attribute(link, "rel") || attribute(link, "rel") === "alternate"
         );
@@ -930,13 +952,8 @@ Deno.serve(async (req: Request) => {
         const acquisitionLink = attribute(acquisition, "href") ||
           attribute(articleLink, "href");
         const summary = childText(entry, "summary") || childText(entry, "content");
-        const id = childText(entry, "id");
-        const rights = childText(entry, "rights");
         const downloadUrl = resolveUrl(acquisitionLink);
-        const importable = Boolean(
-          attribute(acquisition, "href") && id && downloadUrl && importPolicy?.allowsRights(rights) &&
-          importPolicy.allowsBook(new URL(downloadUrl), id),
-        );
+        const importable = Boolean(importableLink);
 
         return {
           title: childText(entry, "title") || "Untitled",

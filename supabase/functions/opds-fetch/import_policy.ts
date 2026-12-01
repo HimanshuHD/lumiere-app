@@ -10,7 +10,8 @@ interface CatalogImportPolicy {
   name: string;
   allowsFeed: (url: URL) => boolean;
   allowsBook: (url: URL, bookId: string) => boolean;
-  allowsRights: (rights: string) => boolean;
+  allowsRights: (rights: string, link?: { rel: string; rights: string; type: string }) => boolean;
+  allowsBookRedirect?: (url: URL) => boolean;
 }
 
 const isGutenbergUrl = (url: URL) =>
@@ -39,6 +40,34 @@ const standardEbooks: CatalogImportPolicy = {
   allowsRights: (rights) => /^public domain in the united states\./i.test(rights.trim()),
 };
 
+export const unglueCc0Feed = "https://unglue.it/api/opds/epub/cc0/";
+
+const unglue: CatalogImportPolicy = {
+  name: "Unglue.it",
+  allowsFeed: (url) =>
+    validateOutboundUrl(url).ok && url.origin === "https://unglue.it" &&
+    url.pathname === new URL(unglueCc0Feed).pathname && !url.hash &&
+    [...url.searchParams].every(([key, value]) =>
+      (key === "page" && /^\d+$/.test(value)) ||
+      (key === "order_by" && ["newest", "popular"].includes(value))
+    ),
+  allowsBook: (url, bookId) =>
+    /^https:\/\/unglue\.it\/api\/id\/work\/\d+\/$/.test(bookId) &&
+    validateOutboundUrl(url).ok && url.origin === "https://unglue.it" &&
+    /^\/download_ebook\/\d+\/$/.test(url.pathname) &&
+    url.search === "?feed=opds" && !url.hash,
+  allowsRights: (_rights, link) =>
+    link?.rel === "http://opds-spec.org/acquisition/open-access" &&
+    link.type === "application/epub+zip" && link.rights === "CC0",
+  allowsBookRedirect: (url) => {
+    if (!validateOutboundUrl(url).ok || url.search || url.hash) return false;
+    const file = "[a-z0-9_.-]+/[a-z0-9_.%-]+\\.epub";
+    return (url.hostname === "archive.org" && new RegExp(`^/download/${file}$`, "i").test(url.pathname)) ||
+      (/^(?:dn|ia)\d+(?:\.ca)?\.archive\.org$/.test(url.hostname) &&
+        new RegExp(`^/\\d+/items/${file}$`, "i").test(url.pathname));
+  },
+};
+
 export function getCatalogImportPolicy(url: URL): CatalogImportPolicy | undefined {
-  return [gutenberg, standardEbooks].find((policy) => policy.allowsFeed(url));
+  return [gutenberg, standardEbooks, unglue].find((policy) => policy.allowsFeed(url));
 }
