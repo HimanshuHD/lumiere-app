@@ -3,6 +3,7 @@ import { useCatalogDocuments } from '@/hooks/useData';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Loader2, Search, Shield, Trash2 } from 'lucide-react';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
+import { CatalogModeration } from '@/components/CatalogModeration';
 import { DocumentCover } from '@/components/DocumentCover';
 import { useToast } from '@/shared/ui';
 import {
@@ -142,6 +143,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
           <p className="text-sm text-stone-600">Permanently remove canonical catalog documents from Lumiere.</p>
         </div>
       </div>
+
+      <CatalogModeration documents={documents} />
 
       <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
         Global deletion removes a shared catalog record and all users&apos; bookmarks, reading progress,
