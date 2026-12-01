@@ -55,3 +55,17 @@ GitHub Actions runs the browser rehearsal against disposable Supabase in the **S
 2. Promote the accepted staging revision through the release workflow. **Deploy hosted Supabase** applies the pending migrations before deploying Edge Functions. The role migrations add the grant and audit storage and the current-role RPC. They leave existing administrator metadata intact.
 3. After backend deployment succeeds, return to the open administrator tab and confirm catalog maintenance still opens. Sign in again and repeat. Confirm the ordinary pilot account still receives the access-required page and can open its library.
 4. Record the release revision, deployment run, and account-level pass/fail outcomes in #39. Use the disposable CI run for the moderator grant, inspection, maintenance denial, and revocation evidence.
+
+## Edition moderation
+
+| State | Discover | Existing authorized access | Import |
+| --- | --- | --- | --- |
+| Active | Visible | Available | Eligible |
+| Unlisted | Hidden | Available | Unavailable until restored |
+| Blocked | Hidden | New content and file access denied | Unavailable, even after global deletion |
+
+Administrators change the state in **Catalog maintenance → Edition availability**. Each effective change records the actor, previous and next states, reason, and time. State follows the canonical source edition and format. Explicit restoration returns the edition to Active, including restrictions kept after a global deletion. Deleting an active edition leaves it eligible for a future import.
+
+Library memberships, bookmarks, Read Later entries and progress survive restriction. The reader sees a redacted summary for a blocked saved edition. Global deletion still removes the catalog row and its references and queues unshared paths for cleanup. Previously issued signed URLs can remain valid until expiration. Copies already downloaded and external publisher downloads are outside the app's control.
+
+Use two reader accounts and an administrator in disposable Supabase. Save the same edition in both libraries, then unlist it and verify both readers can still open it. Block it, confirm new file access fails and the saved entries show as unavailable, then verify restoring it makes those entries readable again. Block it again and globally delete it. Confirm the same edition cannot be imported until the administrator restores its retained restriction. Verify another format stays available throughout.
