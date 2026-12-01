@@ -72,7 +72,15 @@ export const supabaseCatalogMaintenanceStore: CatalogMaintenanceStore = {
     if (!Array.isArray(data) || data.length !== 1) {
       throw new Error('The server did not return catalog deletion details.');
     }
-    return parseImpact(data[0]);
+    const impact = parseImpact(data[0]);
+    const details = await supabase.rpc('get_catalog_deletion_cleanup_impact', { p_document_id: documentId });
+    if (details.error?.code === 'PGRST202') return impact;
+    if (details.error) throw new Error(`Could not load catalog cleanup details: ${details.error.message}`);
+    const counts = details.data?.[0];
+    if (!counts || counts.memberships === null || counts.storage_objects === null) {
+      throw new Error('The server did not return catalog cleanup details.');
+    }
+    return { ...impact, memberships: counts.memberships, storageObjects: counts.storage_objects };
   },
 
   async deleteCanonicalDocument(documentId) {

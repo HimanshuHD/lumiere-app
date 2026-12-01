@@ -32,3 +32,6 @@ export const supabaseCatalogMaintenanceStore: typeof maintenance = {
     const account = activeAccountStore(); const result = await maintenance.deleteCanonicalDocument(id); account?.changedDocument(id, true); return result;
   },
 };
+
+export { listCatalogEditionStates, setCatalogEditionState } from '@/infrastructure/supabase/catalog-moderation';
+export type { CatalogEditionState } from '@/infrastructure/supabase/catalog-moderation';
