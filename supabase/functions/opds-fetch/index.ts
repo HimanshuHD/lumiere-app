@@ -19,6 +19,7 @@ import {
   validateOutboundUrl,
   verifyTurnstileToken,
 } from "./security.ts";
+import { visibleCatalogEditions } from "./catalog_moderation.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
 import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
 
@@ -713,21 +714,10 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    async function visibleEditions<T extends { id: string; downloadUrl: string; downloadType: string }>(books: T[]) {
-      const candidates = books.map((book) => {
-        if (!book.downloadUrl) return { book, identity: null };
-        const url = new URL(book.downloadUrl);
-        const type = book.downloadType.toLowerCase();
-        const format = type.includes("epub") || /\.epub(?:3)?$/i.test(url.pathname) ? "epub"
-          : type.includes("pdf") || /\.pdf$/i.test(url.pathname) ? "pdf" : null;
-        return { book, identity: format ? getCatalogSourceIdentity(book.id, url, format) : null };
-      });
-      const identities = [...new Set(candidates.flatMap(({ identity }) => identity ? [identity] : []))];
-      if (!identities.length) return books;
+    async function getRestrictedEditions(identities: string[]) {
       const { data, error } = await admin.rpc("restricted_catalog_feed_editions", { p_identities: identities });
       if (error) throw error;
-      const restricted = new Set(data);
-      return candidates.filter(({ identity }) => !identity || !restricted.has(identity)).map(({ book }) => book);
+      return data;
     }
 
     const downloadUrl = requestUrl.searchParams.get("download");
@@ -946,7 +936,7 @@ Deno.serve(async (req: Request) => {
         })
         .filter((item) => item.title !== "Untitled" || item.id);
 
-      const visibleItems = await visibleEditions(items);
+      const visibleItems = await visibleCatalogEditions(items, getRestrictedEditions);
       return new Response(
         JSON.stringify({
           title: childText(channel, "title") || "RSS Feed",
@@ -1028,7 +1018,7 @@ Deno.serve(async (req: Request) => {
       })
       .filter((book) => book.title !== "Untitled" || book.id);
 
-    const visibleBooks = await visibleEditions(books);
+    const visibleBooks = await visibleCatalogEditions(books, getRestrictedEditions);
     return new Response(
       JSON.stringify({
         title: feedTitle,
