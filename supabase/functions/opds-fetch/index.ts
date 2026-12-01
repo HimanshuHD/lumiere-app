@@ -298,6 +298,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
       { onConflict: "user_id,document_id", ignoreDuplicates: true },
     );
     if (error) {
+      if (error.code === "42501") return fail("This edition is unavailable.", 409);
       logInternalError("catalog library membership", error);
       return fail("The shared edition was saved. Retry to add it to My Library.", 503);
     }
@@ -433,6 +434,13 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  const { data: moderation, error: moderationError } = await admin.rpc("catalog_import_edition_state", { p_identity: sourceIdentity });
+  if (moderationError) {
+    logInternalError("catalog moderation lookup", moderationError);
+    return fail("Could not check catalog availability.", 503);
+  }
+  if (moderation !== "active") return fail("This edition is unavailable for import.", 409);
+
   const { data: existing, error: lookupError } = await admin
     .from("documents")
     .select("*")
@@ -636,6 +644,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
         logInternalError("concurrent catalog restoration recovery", recovery.error);
         return fail(`Could not resolve the catalog restoration. ${recovery.error}`, 500);
       }
+      if (restoreError.code === "42501") return fail("This edition is unavailable for import.", 409);
       logInternalError("legacy catalog restoration", restoreError);
       return fail("Could not restore the verified legacy catalog record.", 500);
     }
@@ -663,6 +672,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
       logInternalError("concurrent catalog import recovery", recovery.error);
       return fail(`Could not resolve the catalog import. ${recovery.error}`, 500);
     }
+    if (insertError.code === "42501") return fail("This edition is unavailable for import.", 409);
     logInternalError("shared catalog insert", insertError);
     return fail("Could not save the shared catalog record.", 500);
   }
@@ -699,6 +709,27 @@ Deno.serve(async (req: Request) => {
         headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    async function visibleEditions<T extends { id: string; downloadUrl: string; downloadType: string }>(books: T[]) {
+      const candidates = books.map((book) => {
+        if (!book.downloadUrl) return { book, identity: null };
+        const url = new URL(book.downloadUrl);
+        const type = book.downloadType.toLowerCase();
+        const format = type.includes("epub") || /\.epub(?:3)?$/i.test(url.pathname) ? "epub"
+          : type.includes("pdf") || /\.pdf$/i.test(url.pathname) ? "pdf" : null;
+        return { book, identity: format ? getCatalogSourceIdentity(book.id, url, format) : null };
+      });
+      const identities = [...new Set(candidates.flatMap(({ identity }) => identity ? [identity] : []))];
+      if (!identities.length) return books;
+      const { data, error } = await admin.rpc("restricted_catalog_feed_editions", { p_identities: identities });
+      if (error) throw error;
+      const restricted = new Set(data);
+      return candidates.filter(({ identity }) => !identity || !restricted.has(identity)).map(({ book }) => book);
+    }
+
     const downloadUrl = requestUrl.searchParams.get("download");
     if (downloadUrl) {
       const allowedHosts = [
@@ -766,6 +797,11 @@ Deno.serve(async (req: Request) => {
       if (!format) {
         return errorResponse("The catalog download is not a supported EPUB or PDF file", 415);
       }
+
+      const identity = getCatalogSourceIdentity("", new URL(downloadUrl), format);
+      const { data: state, error: stateError } = await admin.rpc("catalog_import_edition_state", { p_identity: identity });
+      if (stateError) return errorResponse("Could not check catalog availability.", 503);
+      if (state === "blocked") return errorResponse("This edition is unavailable.", 409);
 
       return new Response(bytes, {
         headers: {
@@ -910,12 +946,13 @@ Deno.serve(async (req: Request) => {
         })
         .filter((item) => item.title !== "Untitled" || item.id);
 
+      const visibleItems = await visibleEditions(items);
       return new Response(
         JSON.stringify({
           title: childText(channel, "title") || "RSS Feed",
           subtitle: childText(channel, "description"),
-          count: items.length,
-          books: items,
+          count: visibleItems.length,
+          books: visibleItems,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
@@ -991,13 +1028,14 @@ Deno.serve(async (req: Request) => {
       })
       .filter((book) => book.title !== "Untitled" || book.id);
 
+    const visibleBooks = await visibleEditions(books);
     return new Response(
       JSON.stringify({
         title: feedTitle,
         subtitle: feedSubtitle,
-        count: books.length,
+        count: visibleBooks.length,
         nextUrl,
-        books,
+        books: visibleBooks,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
