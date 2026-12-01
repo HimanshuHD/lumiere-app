@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-export async function verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check, browser, origin }) {
+export async function verifyCatalogApiPermissions({ admin, client, users, documents, paths, suffix, password, check, browser, origin }) {
   const emails = ['catalog-admin', 'catalog-moderator', 'catalog-reader'].map(name => `${name}-${suffix}@example.test`);
   const [administrator, moderator, reader] = await Promise.all(emails.map(async (email, index) => {
     const { user } = check(await admin.auth.admin.createUser({
@@ -15,10 +15,11 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   }));
 
   const id = randomUUID();
+  const filePath = `catalog/fixture/${id}.epub`;
   check(await admin.from('documents').insert({
     id, title: 'Catalog permissions fixture', author: 'Synthetic author', category: 'Fiction',
     origin: 'catalog_import', visibility: 'shared', source_identity: `fixture:${id}:epub`,
-    file_storage_path: `catalog/fixture/${id}.epub`,
+    file_storage_path: filePath,
   }));
   documents.push(id);
 
@@ -53,6 +54,12 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   assert.equal(check(await moderator.api.rpc('current_catalog_role')), 'user');
   assert.equal((await impact(moderator)).error?.code, '42501');
   assert.equal(check(await admin.from('documents').select('id').eq('id', id).single()).id, id);
+  check(await admin.storage.from('documents').upload(filePath, new Blob(['Synthetic storage fixture'], { type: 'application/epub+zip' })));
+  paths.push(filePath);
+  for (const account of [reader, moderator]) {
+    check(await account.api.from('document_library_memberships').insert({ user_id: account.id, document_id: id }));
+  }
+
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -75,8 +82,23 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
       assert.equal(saveResponse.status(), 200, `Moderation save failed: ${await saveResponse.text()}`);
       assert.equal(await saveResponse.json(), expected);
       await page.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
-      const edition = await reader.api.from('documents').select('id').eq('id', id);
-      assert.equal(check(edition).length, expected === 'blocked' ? 0 : 1);
+      for (const account of [reader, moderator]) {
+        const edition = check(await account.api.from('documents').select('id').eq('id', id));
+        const summaries = check(await account.api.rpc('get_locked_document_summaries'));
+        const unavailable = summaries.find(summary => summary.id === id);
+        const fileGrant = await account.api.storage.from('documents').createSignedUrl(filePath, 60);
+
+        if (expected === 'blocked') {
+          assert.equal(edition.length, 0);
+          assert.equal(unavailable?.title, 'Unavailable catalog edition');
+          assert.equal(unavailable.file_storage_path, undefined);
+          assert.ok(fileGrant.error, 'A blocked edition must not get a new storage grant');
+        } else {
+          assert.equal(edition.length, 1);
+          assert.equal(unavailable, undefined);
+          check(fileGrant);
+        }
+      }
     }
   } finally {
     await context.close();

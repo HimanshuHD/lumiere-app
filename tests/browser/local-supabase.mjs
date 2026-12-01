@@ -50,7 +50,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  await verifyCatalogApiPermissions({ admin, client, users, documents, suffix, password, check, browser, origin });
+  await verifyCatalogApiPermissions({ admin, client, users, documents, paths, suffix, password, check, browser, origin });
   await rehearseAdminRecovery({ browser, origin, admin, client, users, suffix, password, check });
   await page.goto(origin);
   await page.locator('#root[inert]').waitFor({ state: 'detached' });
