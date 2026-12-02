@@ -153,6 +153,14 @@ body {
 }
 :where(.theme-scope, .theme-scope *)[class~="bg-stone-100"][class~="text-stone-600"] { color: var(--app-ink); }
 
+@keyframes catalog-page-loader-reveal {
+  to { opacity: 1; }
+}
+.catalog-page-loading {
+  opacity: 0;
+  animation: catalog-page-loader-reveal 0s 150ms forwards;
+}
+
 @keyframes catalog-page-shimmer {
   from { transform: translateX(-100%); }
   to { transform: translateX(100%); }

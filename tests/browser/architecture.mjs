@@ -239,6 +239,10 @@ try {
   const beforeAppend = await readViewport(true);
   try {
     await page.getByText('Loading more entries…',{exact:true}).waitFor({state:'attached'});
+    await page.waitForFunction(() => {
+      const loader = document.querySelector('.catalog-page-loading');
+      return loader && getComputedStyle(loader).opacity === '1';
+    });
     const duringMore = await readViewport();
     assert.deepEqual(duringMore, beforeAppend, 'Shimmer should leave the list height, viewport and visible rows in place');
   } finally {

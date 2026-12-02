@@ -430,7 +430,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                 </button>
               </div>
             ) : (
-              <div role="status" className="space-y-2">
+              <div role="status" className="catalog-page-loading space-y-2">
                 <span className="sr-only">{checkingSecurity ? 'Complete the security check to load more entries.' : 'Loading more entries…'}</span>
                 {[0, 1].map(row => (
                   <div aria-hidden="true" key={row} className="relative flex gap-4 overflow-hidden rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
