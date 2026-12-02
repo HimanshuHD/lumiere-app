@@ -11,25 +11,6 @@ export interface CatalogModerationDecision {
   next: CatalogEditionState;
 }
 
-export function CatalogModerationActions({ current, onChoose }: {
-  current: CatalogEditionState;
-  onChoose: (state: CatalogEditionState) => void;
-}) {
-  const actions: CatalogEditionState[] = current === 'active' ? ['unlisted', 'blocked']
-    : current === 'unlisted' ? ['blocked', 'active'] : ['active'];
-
-  return actions.map(state => (
-    <button
-      key={state}
-      type="button"
-      className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
-      onClick={() => onChoose(state)}
-    >
-      {labels[state]}
-    </button>
-  ));
-}
-
 export function CatalogModerationDialog({ decision, onClose, onSaved }: {
   decision: CatalogModerationDecision;
   onClose: () => void;

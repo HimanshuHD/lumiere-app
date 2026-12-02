@@ -162,3 +162,61 @@ body {
   opacity: 0.65;
   animation: catalog-page-shimmer 1.4s linear infinite;
 }
+
+.catalog-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: background-color 150ms, border-color 150ms;
+}
+
+.catalog-action:hover, .catalog-action[aria-expanded="true"] {
+  background: var(--app-soft);
+  border-color: var(--app-accent);
+}
+
+.catalog-action--danger, .catalog-delete-warning, .catalog-status--blocked {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.catalog-action--danger:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.catalog-status--unlisted {
+  color: #854d0e;
+  background: #fef9c3;
+  border-color: #fde68a;
+}
+
+.catalog-status--active {
+  color: var(--app-muted);
+  background: var(--app-soft);
+  border-color: var(--app-border);
+}
+
+:root[data-app-theme="dark"] :is(.catalog-action--danger, .catalog-delete-warning, .catalog-status--blocked) {
+  color: #fecaca;
+  background: #421c20;
+  border-color: #9f4141;
+}
+
+:root[data-app-theme="dark"] .catalog-action--danger:hover {
+  background: #63242a;
+}
+
+:root[data-app-theme="dark"] .catalog-status--unlisted {
+  color: #fde68a;
+  background: #3d2e14;
+  border-color: #9a7128;
+}
