@@ -276,6 +276,9 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-stone-800">{document.title}</p>
                           <p className="truncate text-xs text-stone-600">{document.author}</p>
+                          <p className="mt-1 break-all text-xs text-stone-600 xl:hidden">
+                            {identity || document.source_url || 'No source identity'}
+                          </p>
                           <div className="mt-1.5 md:hidden">
                             <span className="text-xs text-stone-600">Imported by</span>
                             <ImportedBy attribution={attributionById.get(document.id)} />
