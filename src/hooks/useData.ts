@@ -5,6 +5,8 @@ import { useAuth } from '@/features/auth';
 import { getProgressStore } from '@/app/progress-runtime';
 import type { ReaderPosition } from '@/domain/reading-position';
 import { getAccountStore, isActiveAccount } from '@/app/account-runtime';
+import { supabaseCatalogCollectionStore } from '@/app/document-operations';
+import { addDocumentToCollection, removeDocumentFromCollection, type MembershipDocument } from '@/services/catalogCollection';
 import type { QueryCache } from '@/features/data';
 
 function useAccountStore() {
@@ -50,6 +52,30 @@ export function useDocuments() {
   const store = useAccountStore(); const state = useQuery(store?.documents);
   const refetch = useCallback(async () => { try { await store?.refresh(); } catch { /* Query snapshots expose each failure. */ } }, [store]);
   return { documents: state.data, loading: state.loading, error: state.error, refetch };
+}
+export function usePersonalMembership(document: MembershipDocument) {
+  const store = useAccountStore();
+  const state = useQuery(store?.documents);
+  const key = `membership:${document.id}`;
+  const pending = useSyncExternalStore(
+    store?.mutations.subscribe ?? subscribeEmpty,
+    store?.mutations.getSnapshot ?? getEmptyPending,
+  );
+  const saved = state.data.some(book => book.id === document.id);
+  return {
+    saved,
+    busy: pending.has(key),
+    ready: state.status === 'success',
+    error: state.error,
+    retry: state.refetch,
+    setSaved(next: boolean) {
+      if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to save books.'));
+      return store.mutations.run(key, async () => {
+        if (next) await addDocumentToCollection(supabaseCatalogCollectionStore, store.userId, document);
+        else await removeDocumentFromCollection(supabaseCatalogCollectionStore, store.userId, document);
+      });
+    },
+  };
 }
 export function useCatalogDocuments() {
   const store = useAccountStore(); return useQuery(store?.catalog);

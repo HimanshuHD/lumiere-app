@@ -1,4 +1,5 @@
 import { Modal } from '@/shared/ui';
+import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
 import { ArrowLeft, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText } from 'lucide-react';
 import type { Document } from '@/domain/documents';
@@ -76,6 +77,7 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
           </div>
 
           <div className="flex items-center gap-1">
+            <LibraryMembershipButton document={doc} className={`${theme.hoverBg} ${theme.text}`} />
             <button
               onClick={handleBookmark}
               disabled={isBookmarkPending(doc.id)}
