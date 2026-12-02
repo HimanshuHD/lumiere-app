@@ -29,10 +29,34 @@ flowchart TD
 ## Set up GitHub and Supabase
 
 1. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. In **Settings → Environments → github-pages**, permit deployments from `main`. Configure GitHub rules so the Actions publisher can update `pages-prepared` and `pages-state`.
-2. Set repository Actions variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the shared hosted project's HTTPS origin and browser-safe publishable or anon key. The hosted deployment job also needs `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, and `SUPABASE_DB_PASSWORD` through the `supabase-hosted` environment or the corresponding repository Actions configuration.
-3. In Supabase **Authentication → URL Configuration → Redirect URLs**, allow the exact paths `/lumiere-app/auth/callback/`, `/lumiere-app/preview/auth/callback/`, and `/lumiere-app/staging/auth/callback/` on `https://himanshuhd.github.io`. Keep the pilot site URL and admission settings.
+2. Set the public values under **Settings → Secrets and variables → Actions → Variables** and the deployment credentials under **Settings → Environments**.
+
+   | Destination | Repository Actions variables | GitHub environment | Environment variable |
+   | --- | --- | --- | --- |
+   | Preview and Staging | `VITE_NONPROD_SUPABASE_URL`, `VITE_NONPROD_SUPABASE_ANON_KEY` | `supabase-nonprod` | `SUPABASE_PROJECT_REF=ookzxhtwkupdvrqnetvw` |
+   | Production | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | `supabase-hosted` | `SUPABASE_PROJECT_REF=vcrbvopaxgfyhgfxrcpl` |
+
+   Use the project's HTTPS origin and browser-safe publishable or anon key for the repository variables. Add `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as environment secrets. Allow the deployment environments to run from `main`.
+3. In the nonprod Supabase project, use `https://himanshuhd.github.io/lumiere-app/staging/` as the Auth site URL. Allow `https://himanshuhd.github.io/lumiere-app/staging/auth/callback/` and `https://himanshuhd.github.io/lumiere-app/preview/auth/callback/` as Auth redirect URLs. Configure the sign-in providers needed for testing. Google OAuth also requires registering `https://ookzxhtwkupdvrqnetvw.supabase.co/auth/v1/callback` with the Google OAuth client used by nonprod. Use dedicated test accounts and data.
 4. Protect `staging` and `main` with PR requirements and up-to-date branches. Configure the exact required checks listed below.
-5. The trusted publisher runs from `main`. Workflow changes take effect there after a release or hotfix merge.
+5. The trusted publisher runs from `main`. Workflow changes take effect there after a release or hotfix merge. Initialize the nonprod database and functions with the manual deployment below before promoting frontend builds to it.
+
+### Deploy hosted Supabase manually
+
+Open **Actions → Deploy hosted Supabase → Run workflow**. Choose `main` under **Use workflow from**.
+
+| Project choice | Deploy branch | Use |
+| --- | --- | --- |
+| `nonprod` | Defaults to `staging`. A repository branch can be entered for a targeted test. | Initialize the new backend or redeploy a selected branch's schema and functions. |
+| `production` | `main` | Retry backend deployment for the current production revision. |
+
+The workflow pins the branch commit, checks the configured project ref, and serializes deploys for that project. Check the run summary for the revision and project before using the hosted app. The manual run deploys migrations and functions without publishing Pages.
+
+### Verify the cutover
+
+1. After the workflow reaches `main`, run **Deploy hosted Supabase** with **Project** set to `nonprod` and **Deploy branch** set to `staging`. Confirm the project ref in the summary. Verify that migrations and function deployment succeed.
+2. Promote a ready frontend-only PR to Preview. Confirm the hosted backend job is skipped and that the Network tab shows Auth and API requests going to `ookzxhtwkupdvrqnetvw.supabase.co`. Sign in with a nonprod test account. Verify the preview and confirm that staging also uses nonprod after the merge publishes.
+3. For the next PR with backend changes, confirm the backend job succeeds before Preview publishes. Exercise the changed RPC or function in the hosted preview. After a verified merge, confirm the staging promotion deploys the same backend changes to nonprod before publishing. Check that production still makes requests to `vcrbvopaxgfyhgfxrcpl.supabase.co`.
 
 ## Required PR checks
 
@@ -90,7 +114,8 @@ A `sync/*` merge preserves the active preview during staging publication.
 
 - **Staging.** Merge a verified PR to `staging`. **Queue merged Pages change** signals the trusted publisher, which reuses matching application and database validation when eligible, otherwise runs fresh validation, and builds the resulting staging commit for `/lumiere-app/staging/`. The publisher records staging and expires the matching verified preview on ordinary staging merges in the same Pages publication. The preview address then shows a static Lumiere notice with links to staging, production, and the PR and referenced issues when available. Issue #84 is the fallback reference for a change without an issue link in the PR body. An unrelated preview stays available. The next preview deploy replaces the notice.
 - **Production.** After accepting staging, branch `release/*` from the deployed staging revision and open a ready PR to `main`. The release contents must match deployed staging. For an urgent change, branch `hotfix/*` from `main`, validate and preview it, then bring the merged fix back into staging. An eligible merge to `main` builds for `/lumiere-app/`. If migration SQL, Edge Function inputs, or `supabase/config.toml` changed since the deployed backend baseline, the hosted job applies migrations and deploys functions before Pages publishes.
-- **Shared backend.** Preview and staging run frontend deployments, with SQL and functions tested against disposable Supabase in CI. The hosted site builds share the live project and its data. Features that need a pending migration can be exercised in CI or against a separately configured test project. Use backward-compatible backend changes so the current live frontend continues to work during a production promotion.
+- **Nonprod backend.** Preview compares the PR's tested merge with its base. Staging compares the merged revision with the last published staging revision, or the merge's first parent on its first deployment. Changes to migration SQL, Edge Function inputs or `supabase/config.toml` trigger a deployment to nonprod before Pages publishes. Frontend-only promotions skip that job. CI still validates SQL and functions on disposable Supabase.
+- **Shared Preview and Staging project.** Preview can change the backend that staging uses before merge. Keep migrations and function changes compatible with the currently published staging app. Preview one backend-changing PR at a time. A preview or manual deploy that adds a migration outside the staging history can require migration-history reconciliation before a different branch can deploy. Pages rollbacks restore frontend snapshots and leave hosted migrations and functions at their deployed revision.
 
 ## Reuse pre-deployment tests
 
