@@ -2,7 +2,7 @@ import { attempt, requireValue } from '@/domain/errors';
 import { useState, useCallback, useRef, useEffect, type FormEvent } from 'react';
 import { useIntegrations } from '@/shared/integrations';
 import { publicConfig } from '@/shared/config';
-import type { CatalogSourceStatuses, OpdsBook } from '@/domain/catalog';
+import { appendCatalogBooks, type CatalogSourceStatuses, type OpdsBook } from '@/domain/catalog';
 import type { Document } from '@/domain/documents';
 import { useAuth } from '@/features/auth';
 import { useToast } from '@/shared/ui';
@@ -54,6 +54,8 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
   const [catalogHistory, setCatalogHistory] = useState<OpdsCatalog[]>([]);
   const [books, setBooks] = useState<OpdsBook[]>([]);
   const [nextUrl, setNextUrl] = useState('');
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<CatalogSourceStatuses>({});
   const [checkingSources, setCheckingSources] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -100,14 +102,31 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
   }, [checkSources, open, signedInUserId]);
 
   const request = useRef<AbortController | null>(null);
+  const pageRequest = useRef<AbortController | null>(null);
+  const visitedPages = useRef(new Set<string>());
+  const resetPagination = useCallback(() => {
+    pageRequest.current?.abort();
+    pageRequest.current = null;
+    visitedPages.current.clear();
+    setNextUrl('');
+    setPageLoading(false);
+    setPageError(null);
+  }, []);
+  const fetchFeedPage = useCallback((url: string, signal: AbortSignal) =>
+    fetchCatalogFeed(url, async () => {
+      signal.throwIfAborted();
+      setCheckingSecurity(true);
+      try { return await challenge(signal); }
+      finally { if (!signal.aborted) setCheckingSecurity(false); }
+    }, signal), [challenge, fetchCatalogFeed]);
   const invalidateImport = useCallback(() => {
     pendingImport.current = null;
     setAddingBookId(null);
   }, []);
   useEffect(() => {
-    if (!open) { request.current?.abort(); invalidateImport(); }
-    return () => { request.current?.abort(); pendingImport.current = null; };
-  }, [open, invalidateImport]);
+    if (!open) { request.current?.abort(); resetPagination(); invalidateImport(); }
+    return () => { request.current?.abort(); pageRequest.current?.abort(); pendingImport.current = null; };
+  }, [open, resetPagination, invalidateImport]);
   const loadCatalog = useCallback(async (catalog: OpdsCatalog) => {
     invalidateImport();
     sourceRequest.current?.abort();
@@ -117,28 +136,47 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     request.current = controller;
     setSelectedCatalog(catalog);
     setBooks([]);
-    setNextUrl('');
+    resetPagination();
     setFeedTitle(catalog.name);
     setError(null);
     setLoading(true);
     setCheckingSecurity(false);
     try {
-      const data = requireValue(await attempt(() => fetchCatalogFeed(catalog.url, async () => {
-        setCheckingSecurity(true);
-        try { return await challenge(controller.signal); }
-        finally { if (!controller.signal.aborted) setCheckingSecurity(false); }
-      }, controller.signal)));
+      const data = await fetchFeedPage(catalog.url, controller.signal);
       if (controller.signal.aborted) return;
+      visitedPages.current.add(catalog.url);
       setFeedTitle(data.title || catalog.name);
-      setBooks(data.books);
-      setNextUrl(data.nextUrl || '');
+      setBooks(appendCatalogBooks([], data.books, catalog.url));
+      setNextUrl(visitedPages.current.has(data.nextUrl) ? '' : data.nextUrl);
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to load catalog books');
     } finally {
       if (!controller.signal.aborted) { setCheckingSecurity(false); setLoading(false); }
     }
-  }, [challenge, fetchCatalogFeed, invalidateImport]);
+  }, [fetchFeedPage, invalidateImport, resetPagination]);
+
+  const loadNextPage = useCallback(async () => {
+    if (!open || !nextUrl || pageRequest.current || visitedPages.current.has(nextUrl)) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    setPageError(null);
+    setPageLoading(true);
+    try {
+      const data = await fetchFeedPage(nextUrl, controller.signal);
+      if (controller.signal.aborted) return;
+      visitedPages.current.add(nextUrl);
+      setBooks(previous => appendCatalogBooks(previous, data.books, nextUrl));
+      setNextUrl(visitedPages.current.has(data.nextUrl) ? '' : data.nextUrl);
+    } catch (err) {
+      if (!controller.signal.aborted) setPageError(err instanceof Error ? err.message : 'Could not load more entries.');
+    } finally {
+      if (pageRequest.current === controller) {
+        pageRequest.current = null;
+        setPageLoading(false);
+      }
+    }
+  }, [open, nextUrl, fetchFeedPage]);
 
   const handleShowCatalog = useCallback((catalog: OpdsCatalog) => {
     setCatalogHistory([]);
@@ -158,7 +196,8 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
       showToast('Sign in to add books to your library.', 'error');
       return;
     }
-    if (!selectedCatalog || !canImportBook(selectedCatalog.url, book)) {
+    const catalogUrl = book.feedPageUrl ?? selectedCatalog?.url;
+    if (!catalogUrl || !canImportBook(catalogUrl, book)) {
       showToast('This edition is unavailable for import.', 'error');
       return;
     }
@@ -178,7 +217,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
         supabaseCatalogCollectionStore,
         user.id,
         {
-          catalogUrl: selectedCatalog.url,
+          catalogUrl,
           bookId,
           downloadUrl: book.downloadUrl,
           format,
@@ -223,10 +262,11 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     setLoading(false);
     setSelectedCatalog(null);
     setBooks([]);
-    setNextUrl('');
+    resetPagination();
+    setCheckingSecurity(false);
     setFeedTitle('');
     setError(null);
-  }, [catalogHistory, loadCatalog, invalidateImport]);
+  }, [catalogHistory, loadCatalog, invalidateImport, resetPagination]);
 
   const handleClose = useCallback(() => {
     invalidateImport();
@@ -237,12 +277,13 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     setSelectedCatalog(null);
     setCatalogHistory([]);
     setBooks([]);
-    setNextUrl('');
+    resetPagination();
+    setCheckingSecurity(false);
     setFeedTitle('');
     setError(null);
     setQuery('');
     setRssFeedUrl('');
-  }, [onClose, invalidateImport]);
+  }, [onClose, invalidateImport, resetPagination]);
 
-  return { nextUrl, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, catalogHistory, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose };
+  return { nextUrl, pageLoading, pageError, loadNextPage, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, catalogHistory, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose };
 }
