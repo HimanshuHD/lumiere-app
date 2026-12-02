@@ -54,7 +54,7 @@ export function CatalogModerationDialog({ decision, onClose, onSaved }: {
   }
 
   return (
-    <Modal onClose={() => { if (!saving) onClose(); }} label="Change catalog availability" className="theme-scope fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+    <Modal onClose={() => { if (!saving) onClose(); }} label="Change catalog availability" className="theme-scope fixed inset-0 z-[70] flex items-center justify-center p-4">
       <form
         className="w-full max-w-lg rounded-xl bg-white p-6"
         onClick={event => event.stopPropagation()}

@@ -83,9 +83,8 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
 
   return (
     <Modal label="Online library" className="theme-scope fixed inset-0 z-50 flex items-center justify-center p-4" onClose={handleClose}>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
       <div
-        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
+        className="relative bg-white rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - changes based on view */}
