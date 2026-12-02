@@ -35,6 +35,14 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   assert.equal((await attribution(reader)).error?.code, '42501');
   assert.equal((await attribution(moderator)).error?.code, '42501');
   documents.push(id);
+  const olderId = randomUUID();
+  const olderCreatedAt = '2026-10-01T12:30:00.000Z';
+  check(await admin.from('documents').insert({
+    id: olderId, title: 'Older catalog edition fixture', author: 'Synthetic author', category: 'Fiction',
+    origin: 'catalog_import', visibility: 'shared', source_identity: `test:${olderId}:epub`,
+    created_at: olderCreatedAt,
+  }));
+  documents.push(olderId);
 
   const impact = account => account.api.rpc('get_catalog_document_deletion_impact', { p_document_id: id });
   const decision = (enabled, revision) => ({
@@ -85,8 +93,19 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
     const editionRow = page.getByRole('row').filter({ hasText: 'Catalog permissions fixture' });
     await editionRow.getByRole('button', { name: 'Global delete', exact: true }).waitFor();
-    await editionRow.getByText('Original catalog importer', { exact: true }).filter({ visible: true }).waitFor();
-    assert.ok(await editionRow.locator('time').filter({ visible: true }).getAttribute('datetime'));
+    const detailsColumn = page.getByRole('columnheader', { name: 'Import Details' });
+    await detailsColumn.waitFor();
+    const name = editionRow.getByText('Original catalog importer', { exact: true }).filter({ visible: true });
+    await name.waitFor();
+    const importedAt = editionRow.locator('time').filter({ visible: true });
+    assert.equal(await importedAt.getAttribute('datetime'), new Date(importer[0].imported_at).toISOString());
+    const fontSize = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+    assert.equal((await fontSize(name)) - (await fontSize(importedAt)), 2);
+    const olderRow = page.getByRole('row').filter({ hasText: 'Older catalog edition fixture' });
+    await olderRow.getByText('Unknown importer', { exact: true }).filter({ visible: true }).waitFor();
+    const createdAt = olderRow.locator('time').filter({ visible: true });
+    assert.equal(await createdAt.getAttribute('datetime'), olderCreatedAt);
+    assert.match(await createdAt.getAttribute('title'), /^Catalog record created on /);
     assert.equal(await page.getByText('Global deletion permanently', { exact: false }).count(), 0);
     await page.setViewportSize({ width: 430, height: 800 });
     const more = editionRow.getByRole('button', { name: 'Actions for Catalog permissions fixture' });

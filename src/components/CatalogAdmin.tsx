@@ -24,14 +24,21 @@ interface CatalogAdminProps {
 const importDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 type CatalogAttribution = Awaited<ReturnType<typeof getCatalogImportAttribution>>[number];
 
-function ImportedBy({ attribution }: { attribution?: CatalogAttribution }) {
+function ImportDetails({ attribution, createdAt }: { attribution?: CatalogAttribution; createdAt: string }) {
+  const name = attribution?.name || 'Unknown importer';
+  const timestamp = new Date(attribution?.importedAt ?? createdAt);
+  const formatted = Number.isNaN(timestamp.getTime()) ? null : importDate.format(timestamp);
   return (
     <>
-      <p className="break-words text-xs text-stone-800">{attribution?.name || 'Unknown importer'}</p>
-      {attribution && (
-        <time dateTime={attribution.importedAt} className="mt-0.5 block text-xs text-stone-600">
-          {importDate.format(new Date(attribution.importedAt))}
+      <p className="truncate text-sm text-stone-800" title={name}>{name}</p>
+      {formatted ? (
+        <time dateTime={timestamp.toISOString()} className="mt-0.5 block text-xs text-stone-600"
+          title={attribution ? `Imported on ${formatted}` : `Catalog record created on ${formatted}`}
+        >
+          {!attribution && 'Created '}{formatted}
         </time>
+      ) : (
+        <p className="mt-0.5 text-xs text-stone-600">Date unavailable</p>
       )}
     </>
   );
@@ -255,11 +262,11 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
       ) : (
         <div className="rounded-xl border border-stone-200 bg-white">
           <table className="w-full table-fixed">
-            <thead>
+            <thead className="[clip-path:inset(0_round_11px_11px_0_0)]">
               <tr className="border-b border-stone-200 bg-stone-50">
                 <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600">Document</th>
                 <th className="hidden px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 xl:table-cell">Source identity</th>
-                <th className="hidden w-44 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 md:table-cell">Imported by</th>
+                <th className="hidden w-44 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 md:table-cell">Import Details</th>
                 <th className="w-20 px-3 py-3 text-right text-xs font-medium uppercase tracking-wider text-stone-600 lg:w-[21rem]">Actions</th>
               </tr>
             </thead>
@@ -280,8 +287,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                             {identity || document.source_url || 'No source identity'}
                           </p>
                           <div className="mt-1.5 md:hidden">
-                            <span className="text-xs text-stone-600">Imported by</span>
-                            <ImportedBy attribution={attributionById.get(document.id)} />
+                            <span className="text-xs text-stone-600">Import Details</span>
+                            <ImportDetails attribution={attributionById.get(document.id)} createdAt={document.created_at} />
                           </div>
                           {editionStates && identity && (
                             <CatalogEditionAvailability state={current} reason={entry?.reason} />
@@ -293,7 +300,7 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                       {document.source_identity || document.source_url || 'No source identity'}
                     </td>
                     <td className="hidden px-4 py-3 md:table-cell">
-                      <ImportedBy attribution={attributionById.get(document.id)} />
+                      <ImportDetails attribution={attributionById.get(document.id)} createdAt={document.created_at} />
                     </td>
                     <td className="px-4 py-3 text-right">
                       <CatalogRowActions title={document.title} current={current}

@@ -200,9 +200,15 @@ body {
 }
 
 .catalog-status--active {
-  color: var(--app-muted);
-  background: var(--app-soft);
-  border-color: var(--app-border);
+  color: #166534;
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+:root[data-app-theme="dark"] .catalog-status--active {
+  color: #bbf7d0;
+  background: #153326;
+  border-color: #3f805e;
 }
 
 :root[data-app-theme="dark"] :is(.catalog-action--danger, .catalog-delete-warning, .catalog-status--blocked) {
