@@ -31,7 +31,7 @@ export class AccountDataStore {
     this.bookmarks = references('bookmarks'); this.readingList = references('reading_list');
     this.documents = new QueryCache<DocumentSummary[]>([], async signal => {
       const [docs, memberships, locked] = await Promise.all([repository.listDocuments(signal), repository.listMembershipIds(signal), this.locked.load()]);
-      return selectLibraryDocuments([...docs, ...locked], new Set(memberships));
+      return selectLibraryDocuments([...docs, ...locked], new Set(memberships), userId);
     });
   }
   isActive() { return !this.disposed; }

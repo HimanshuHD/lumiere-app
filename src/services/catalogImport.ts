@@ -1,5 +1,5 @@
 import type { Document } from '@/domain/documents';
-import { addCatalogDocumentToCollection, type CatalogCollectionStore } from './catalogCollection.ts';
+import { addDocumentToCollection, type CatalogCollectionStore } from './catalogCollection.ts';
 
 export interface CatalogImportRequest {
   catalogUrl: string;
@@ -42,5 +42,5 @@ export async function importCatalogDocumentToCollection(
   if ('libraryMembershipAdded' in importedDocument && importedDocument.libraryMembershipAdded === true) {
     return importedDocument;
   }
-  return addCatalogDocumentToCollection(collectionStore, userId, importedDocument);
+  return addDocumentToCollection(collectionStore, userId, importedDocument);
 }

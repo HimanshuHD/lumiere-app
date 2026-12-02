@@ -9,7 +9,7 @@ export const supabaseCatalogCollectionStore: CatalogCollectionStore = {
         { user_id: userId, document_id: documentId },
         { onConflict: 'user_id,document_id', ignoreDuplicates: true },
       );
-    if (error) throw new Error(`Could not add catalog document to your collection: ${error.message}`);
+    if (error) throw new Error(`Could not add book to My Library: ${error.message}`);
   },
   async removeMembership(userId, documentId) {
     const { error } = await supabase
@@ -17,6 +17,6 @@ export const supabaseCatalogCollectionStore: CatalogCollectionStore = {
       .delete()
       .eq('user_id', userId)
       .eq('document_id', documentId);
-    if (error) throw new Error(`Could not remove catalog document from your collection: ${error.message}`);
+    if (error) throw new Error(`Could not remove book from My Library: ${error.message}`);
   },
 };
