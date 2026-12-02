@@ -131,7 +131,10 @@ try {
       if(slow) await new Promise(resolve=>setTimeout(resolve,350));
       data={
         title:slow?'Project Gutenberg feed':'Current feed',
-        books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],
+        books:slow?[
+          {id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'},
+          ...Array.from({length:14}, (_, i) => ({id:`gutenberg-${i}`,title:`Gutenberg entry ${i}`})),
+        ]:[standardBook],
         count:1,subtitle:'',
         nextUrl:slow?'https://www.gutenberg.org/ebooks/search.opds/?page=2':'https://standardebooks.org/test?page=2',
       };
@@ -212,6 +215,10 @@ try {
   // Full UI import uses deterministic transport; repeated import reuses the canonical ID.
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
+  await page.getByRole('heading',{name:'Project Gutenberg feed',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Deterministic import',exact:true}).waitFor();
+  assert.equal(gutenbergPages,0);
+  await page.getByRole('heading',{name:'Gutenberg entry 13',exact:true}).scrollIntoViewIfNeeded();
   await page.getByRole('heading',{name:'Second Gutenberg result',exact:true}).waitFor();
   assert.ok(gutenbergPages > 0);
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();

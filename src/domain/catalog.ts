@@ -4,8 +4,9 @@ export interface OpdsBook {
   downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;importable?:boolean;feedPageUrl?:string;
 }
 export function catalogBookKey(book: OpdsBook): string {
+  if (book.downloadUrl) return JSON.stringify([book.id, book.downloadUrl, book.downloadType]);
   if (book.catalogUrl) return book.catalogUrl;
-  return JSON.stringify([book.downloadUrl || book.title, book.downloadUrl ? book.downloadType : book.author, book.id]);
+  return JSON.stringify([book.id, book.title, book.author]);
 }
 
 export function appendCatalogBooks(previous: OpdsBook[], next: OpdsBook[], feedPageUrl: string): OpdsBook[] {
