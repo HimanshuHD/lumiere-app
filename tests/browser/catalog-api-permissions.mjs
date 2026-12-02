@@ -21,11 +21,19 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   const otherFormat = { ...feedEdition, downloadUrl: `https://example.test/${id}.pdf`, downloadType: 'application/pdf' };
   const identity = getCatalogSourceIdentity(id, new URL(feedEdition.downloadUrl), 'epub');
   const filePath = `catalog/fixture/${id}.epub`;
-  check(await admin.from('documents').insert({
+  check(await admin.from('profiles').upsert({ id: reader.id, full_name: 'Original catalog importer' }));
+  const publication = {
     id, title: 'Catalog permissions fixture', author: 'Synthetic author', category: 'Fiction',
-    origin: 'catalog_import', visibility: 'shared', source_identity: identity,
+    reading_time: 10, summary: '', chapters: [], is_featured: false, source_identity: identity,
     file_storage_path: filePath,
-  }));
+  };
+  check(await admin.rpc('publish_catalog_import', { p_document: publication, p_importer_id: reader.id }));
+  const attribution = account => account.api.rpc('get_catalog_import_attribution', { p_document_ids: [id] });
+  const importer = check(await attribution(administrator));
+  assert.equal(importer[0].importer_name, 'Original catalog importer');
+  assert.ok(importer[0].imported_at);
+  assert.equal((await attribution(reader)).error?.code, '42501');
+  assert.equal((await attribution(moderator)).error?.code, '42501');
   documents.push(id);
 
   const impact = account => account.api.rpc('get_catalog_document_deletion_impact', { p_document_id: id });
@@ -77,6 +85,17 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
     const editionRow = page.getByRole('row').filter({ hasText: 'Catalog permissions fixture' });
     await editionRow.getByRole('button', { name: 'Global delete', exact: true }).waitFor();
+    await editionRow.getByText('Original catalog importer', { exact: true }).filter({ visible: true }).waitFor();
+    assert.ok(await editionRow.locator('time').filter({ visible: true }).getAttribute('datetime'));
+    assert.equal(await page.getByText('Global deletion permanently', { exact: false }).count(), 0);
+    await page.setViewportSize({ width: 430, height: 800 });
+    const more = editionRow.getByRole('button', { name: 'Actions for Catalog permissions fixture' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await editionRow.getByRole('button', { name: 'Global delete', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    await page.setViewportSize({ width: 1280, height: 900 });
 
     async function changeAvailability(row, action, expected) {
       await row.getByRole('button', { name: action, exact: true }).click();
@@ -91,7 +110,8 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
 
     for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
       await changeAvailability(editionRow, action, expected);
-      await editionRow.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
+      await editionRow.getByText(expected, { exact: true }).waitFor();
+      await editionRow.getByText('Synthetic moderation acceptance', { exact: true }).waitFor();
       const visible = await visibleCatalogEditions([feedEdition, otherFormat], async identities =>
         check(await admin.rpc('restricted_catalog_feed_editions', { p_identities: identities }))
       );
@@ -116,14 +136,15 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     }
 
     await changeAvailability(editionRow, 'Block', 'blocked');
-    await editionRow.getByText('blocked · Synthetic moderation acceptance', { exact: true }).waitFor();
+    await editionRow.getByText('blocked', { exact: true }).waitFor();
     await editionRow.getByRole('button', { name: 'Global delete', exact: true }).click();
     const deletion = page.getByRole('dialog', { name: 'Delete canonical document' });
+    await deletion.getByText('Global deletion permanently', { exact: false }).waitFor();
     await deletion.getByText('2 personal library membership(s)', { exact: true }).waitFor();
     await deletion.getByRole('button', { name: 'Permanently delete', exact: true }).click();
     await editionRow.waitFor({ state: 'hidden' });
     const retained = page.getByRole('row').filter({ hasText: 'Retained edition restriction' }).filter({ hasText: identity });
-    await retained.getByText('blocked · Synthetic moderation acceptance', { exact: true }).waitFor();
+    await retained.getByText('blocked', { exact: true }).waitFor();
     await changeAvailability(retained, 'Restore', 'active');
     await retained.waitFor({ state: 'hidden' });
   } finally {

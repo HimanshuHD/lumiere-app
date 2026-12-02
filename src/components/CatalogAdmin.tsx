@@ -15,10 +15,26 @@ import {
   type CatalogCleanupResult,
   type CatalogDocumentDeletionImpact,
 } from '@/services/catalogMaintenance';
-import { listCatalogEditionStates, supabaseCatalogMaintenanceStore } from '@/app/document-operations';
+import { getCatalogImportAttribution, listCatalogEditionStates, supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 
 interface CatalogAdminProps {
   onBack: () => void;
+}
+
+const importDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+type CatalogAttribution = Awaited<ReturnType<typeof getCatalogImportAttribution>>[number];
+
+function ImportedBy({ attribution }: { attribution?: CatalogAttribution }) {
+  return (
+    <>
+      <p className="break-words text-xs text-stone-800">{attribution?.name || 'Unknown importer'}</p>
+      {attribution && (
+        <time dateTime={attribution.importedAt} className="mt-0.5 block text-xs text-stone-600">
+          {importDate.format(new Date(attribution.importedAt))}
+        </time>
+      )}
+    </>
+  );
 }
 
 function cleanupMessage(cleanup: CatalogCleanupResult): string {
@@ -42,6 +58,24 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
   const [editionStates, setEditionStates] = useState<Awaited<ReturnType<typeof listCatalogEditionStates>>>(null);
   const [availabilityError, setAvailabilityError] = useState('');
   const [decision, setDecision] = useState<CatalogModerationDecision | null>(null);
+  const [attribution, setAttribution] = useState<CatalogAttribution[]>([]);
+  const [attributionError, setAttributionError] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    if (documents.length === 0) return;
+    setAttributionError(false);
+    void getCatalogImportAttribution(documents.map(document => document.id)).then(
+      rows => { if (current) setAttribution(rows); },
+      () => {
+        if (!current) return;
+        setAttribution([]);
+        setAttributionError(true);
+      },
+    );
+    return () => { current = false; };
+  }, [documents]);
+  const attributionById = new Map(attribution.map(entry => [entry.documentId, entry]));
 
   const loadAvailability = useCallback(async () => {
     try {
@@ -175,6 +209,10 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
         </div>
       )}
 
+      {attributionError && (
+        <p role="status" className="mb-5 text-sm text-stone-600">Importer details could not be loaded.</p>
+      )}
+
       {pendingCleanup > 0 && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
           <p className="text-sm text-amber-900">
@@ -220,7 +258,8 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
                 <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600">Document</th>
-                <th className="hidden px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 md:table-cell">Source identity</th>
+                <th className="hidden px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 xl:table-cell">Source identity</th>
+                <th className="hidden w-44 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600 md:table-cell">Imported by</th>
                 <th className="w-20 px-3 py-3 text-right text-xs font-medium uppercase tracking-wider text-stone-600 lg:w-[21rem]">Actions</th>
               </tr>
             </thead>
@@ -237,14 +276,21 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-stone-800">{document.title}</p>
                           <p className="truncate text-xs text-stone-600">{document.author}</p>
+                          <div className="mt-1.5 md:hidden">
+                            <span className="text-xs text-stone-600">Imported by</span>
+                            <ImportedBy attribution={attributionById.get(document.id)} />
+                          </div>
                           {editionStates && identity && (
                             <CatalogEditionAvailability state={current} reason={entry?.reason} />
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="hidden truncate px-4 py-3 text-xs text-stone-600 md:table-cell">
+                    <td className="hidden truncate px-4 py-3 text-xs text-stone-600 xl:table-cell">
                       {document.source_identity || document.source_url || 'No source identity'}
+                    </td>
+                    <td className="hidden px-4 py-3 md:table-cell">
+                      <ImportedBy attribution={attributionById.get(document.id)} />
                     </td>
                     <td className="px-4 py-3 text-right">
                       <CatalogRowActions title={document.title} current={current}
@@ -262,9 +308,10 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
                   <td className="px-4 py-3 text-sm">
                     <p className="font-medium">Retained edition restriction</p>
                     <CatalogEditionAvailability state={entry.state} reason={entry.reason} />
-                    <p className="mt-1 break-all text-xs text-stone-600 md:hidden">{entry.identity}</p>
+                    <p className="mt-1 break-all text-xs text-stone-600 xl:hidden">{entry.identity}</p>
                   </td>
-                  <td className="hidden break-all px-4 py-3 text-xs text-stone-600 md:table-cell">{entry.identity}</td>
+                  <td className="hidden break-all px-4 py-3 text-xs text-stone-600 xl:table-cell">{entry.identity}</td>
+                  <td className="hidden px-4 py-3 text-xs text-stone-600 md:table-cell">—</td>
                   <td className="px-4 py-3 text-right">
                     <CatalogRowActions title={entry.identity} current={entry.state}
                       onModerate={availabilityError ? undefined : next => setDecision({
