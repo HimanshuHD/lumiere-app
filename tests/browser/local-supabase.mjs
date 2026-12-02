@@ -119,6 +119,41 @@ try {
   await page.getByRole('button', { name: 'Log Out', exact: true }).click();
   await page.locator('#auth-email').waitFor();
   console.log('PASS: local sign-in/out, UI upload/finalization, TXT resume, bookmark persistence, Reading List isolation, shared/private storage and forged-file rejection.');
+  await page.locator('#root[inert]').waitFor({ state: 'detached' });
+  await page.locator('#auth-email').fill(emails[1]);
+  await page.locator('#auth-password').fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.getByRole('button', { name: 'Import Books', exact: true }).waitFor();
+  await page.goto(origin + '/documents');
+  await page.getByRole('heading', { name: 'All Documents' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Open Local quality fixture', exact: true }).count(), 0);
+
+  await page.goto(origin + '/read/' + document.id);
+  await page.getByRole('button', { name: 'Save Local quality fixture to My Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove Local quality fixture from My Library', exact: true }).waitFor();
+  check(await other.from('document_library_memberships').upsert(
+    { document_id: document.id, user_id: users[1] },
+    { onConflict: 'user_id,document_id', ignoreDuplicates: true },
+  ));
+  assert.equal(check(await other.from('document_library_memberships').select('document_id').eq('document_id', document.id)).length, 1);
+  await page.goto(origin + '/documents');
+  await page.getByRole('button', { name: 'Open Local quality fixture', exact: true }).waitFor();
+
+  check(await owner.from('documents').update({ visibility: 'private' }).eq('id', document.id));
+  await page.reload();
+  const lockedRow = page.getByRole('row').filter({ hasText: 'Unavailable shared upload' });
+  await lockedRow.getByRole('button', { name: 'Open Unavailable shared upload', exact: true }).waitFor();
+  assert.equal(await lockedRow.getByRole('button', { name: 'Open Unavailable shared upload', exact: true }).isDisabled(), true);
+  assert.equal(await page.getByText('Local quality fixture', { exact: true }).count(), 0);
+  assert.deepEqual(check(await other.from('documents').select('id').eq('id', document.id)), []);
+  assert.ok((await other.storage.from('documents').createSignedUrl(document.file_storage_path, 60)).error);
+  await lockedRow.getByRole('button', { name: 'Remove Unavailable shared upload from My Library', exact: true }).click();
+  await lockedRow.waitFor({ state: 'hidden' });
+  assert.deepEqual(check(await other.from('document_library_memberships').select('document_id').eq('document_id', document.id)), []);
+  assert.equal(check(await owner.from('documents').select('file_storage_path').eq('id', document.id)).at(0).file_storage_path, document.file_storage_path);
+  assert.equal(check(await owner.from('reading_progress').select('position').eq('document_id', document.id)).at(0).position.chapterIndex, 1);
+  console.log('PASS: shared upload stays out of My Library until saved; reader save is idempotent, and an unavailable entry can be removed without affecting the owner.');
+
 } finally {
   await browser?.close();
   await server.close();
