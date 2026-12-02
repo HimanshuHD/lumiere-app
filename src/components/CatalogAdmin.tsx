@@ -6,6 +6,7 @@ import type {  DocumentSummary as Document  } from '@/domain/document-summary';
 import { CatalogModerationDialog, type CatalogModerationDecision } from '@/components/CatalogModeration';
 import { CatalogEditionAvailability, CatalogRowActions } from '@/components/CatalogRowActions';
 import { DocumentCover } from '@/components/DocumentCover';
+import { FeaturedPicksAdmin } from '@/components/FeaturedPicksAdmin';
 import { useToast } from '@/shared/ui';
 import {
   deleteCanonicalCatalogDocument,
@@ -53,6 +54,7 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
   const { showToast } = useToast();
   const { data: documents, loading: catalogLoading, error: catalogError, refetch: refreshCatalog } = useCatalogDocuments();
   const [loading, setLoading] = useState(true);
+  const [showFeaturedPicks, setShowFeaturedPicks] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
@@ -208,6 +210,12 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
           <p className="text-sm text-stone-600">Manage availability and permanent deletion for catalog editions.</p>
         </div>
       </div>
+
+      <button type="button" className="mb-4 rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-800 hover:bg-stone-100"
+        aria-expanded={showFeaturedPicks} onClick={() => setShowFeaturedPicks(value => !value)}>
+        {showFeaturedPicks ? 'Hide Featured Picks' : 'Manage Featured Picks'}
+      </button>
+      {showFeaturedPicks && <FeaturedPicksAdmin />}
 
       {availabilityError && (
         <div role="alert" className="mb-5 rounded border border-red-200 p-4 text-sm text-red-800">
