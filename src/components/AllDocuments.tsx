@@ -115,7 +115,6 @@ export function AllDocuments({
                   <tr
                     key={doc.id}
                     onClick={() => !locked && onOpenDoc(doc)}
-                    aria-disabled={locked}
                     className={`border-b border-stone-100 last:border-0 transition-colors group ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-amber-50/40'}`}
                   >
                     <td className="px-4 py-3 max-w-xs">
