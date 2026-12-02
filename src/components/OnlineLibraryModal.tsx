@@ -108,7 +108,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - changes based on view */}
-        <div className="flex items-center justify-between p-6 border-b border-stone-200 flex-shrink-0">
+        <div className="relative flex shrink-0 items-center justify-between border-b border-stone-200 p-6">
           <div className="flex items-center gap-3 min-w-0">
             {selectedCatalog ? (
               <button
@@ -145,17 +145,16 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
           >
             <X aria-hidden="true" className="w-4 h-4 text-stone-600" />
           </button>
+          <div
+            ref={turnstileContainerRef}
+            className="absolute inset-x-0 top-full z-20 mx-auto w-fit max-w-full rounded-xl border border-stone-200 bg-white p-2 shadow-lg empty:hidden"
+            aria-label="Public feed security check"
+          />
         </div>
-
-        <div
-          ref={turnstileContainerRef}
-          className="flex justify-center px-6 empty:hidden"
-          aria-label="Public feed security check"
-        />
 
         {selectedCatalog ? (
           /* Book List View */
-          <div key={selectedCatalog.url} ref={scrollRegion} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div key={selectedCatalog.url} ref={scrollRegion} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             {selectedCatalog.collections ? (
               <section aria-label="Standard Ebooks categories" className="grid gap-3 p-4">
                 {selectedCatalog.collections.map(collection => {
@@ -305,33 +304,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                 ))}
               </div>
             )}
-            {nextUrl && !loading && !error && (
-              <div ref={pageBoundary} className="px-4 pb-4">
-                {pageError ? (
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm">
-                    <p role="alert">{pageError}</p>
-                    <button type="button" className="mt-2 font-semibold text-amber-700 underline" onClick={() => void loadNextPage()}>
-                      Retry loading more entries
-                    </button>
-                  </div>
-                ) : pageLoading && (
-                  <div role="status" className="space-y-2">
-                    <span className="sr-only">{checkingSecurity ? 'Complete the security check to load more entries.' : 'Loading more entries…'}</span>
-                    {[0, 1].map(row => (
-                      <div aria-hidden="true" key={row} className="relative flex gap-4 overflow-hidden rounded-xl border border-stone-200 p-3">
-                        <div className="h-20 w-14 shrink-0 rounded-lg bg-stone-100" />
-                        <div className="flex-1 space-y-2 py-2">
-                          <div className="h-3 w-2/3 rounded bg-stone-100" />
-                          <div className="h-2 w-1/3 rounded bg-stone-100" />
-                        </div>
-                        <div className="catalog-page-shimmer absolute inset-0" />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {!pageLoading && !pageError && <div aria-hidden="true" className="h-px" />}
-              </div>
-            )}
+            <div ref={pageBoundary} aria-hidden="true" className="h-px" />
           </div>
         ) : (
           /* Catalog List View */
@@ -443,6 +416,35 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
               )}
             </div>
           </>
+        )}
+        {selectedCatalog && (pageLoading || pageError) && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-4">
+            {pageError ? (
+              <div className="pointer-events-auto rounded-xl border border-stone-200 bg-white p-4 text-sm shadow-lg">
+                <p role="alert">{pageError}</p>
+                <button type="button" className="mt-2 font-semibold text-amber-700 underline" onClick={() => {
+                  scrollRegion.current?.focus({ preventScroll: true });
+                  void loadNextPage();
+                }}>
+                  Retry loading more entries
+                </button>
+              </div>
+            ) : (
+              <div role="status" className="space-y-2">
+                <span className="sr-only">{checkingSecurity ? 'Complete the security check to load more entries.' : 'Loading more entries…'}</span>
+                {[0, 1].map(row => (
+                  <div aria-hidden="true" key={row} className="relative flex gap-4 overflow-hidden rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
+                    <div className="h-20 w-14 shrink-0 rounded-lg bg-stone-100" />
+                    <div className="flex-1 space-y-2 py-2">
+                      <div className="h-3 w-2/3 rounded bg-stone-100" />
+                      <div className="h-2 w-1/3 rounded bg-stone-100" />
+                    </div>
+                    <div className="catalog-page-shimmer absolute inset-0" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </Modal>

@@ -17,6 +17,7 @@ let failBookmark = false;
 let imports = 0;
 let standardPages = 0;
 let gutenbergPages = 0;
+const { promise: gutenbergPageReady, resolve: releaseGutenbergPage } = Promise.withResolvers();
 let membershipWrites = 0;
 const memberships = new Set();
 const catalogDoc = {...docs[0],id:'82000000-0000-4000-8000-000000000099',title:'Deterministic import',origin:'catalog_import',source_identity:'project-gutenberg:999:pdf',file_format:'pdf',file_storage_path:'catalog/qa.pdf',chapters:[]};
@@ -114,6 +115,7 @@ try {
       if (feedUrl?.includes('page=2')) {
         if (feedUrl.includes('gutenberg')) {
           gutenbergPages++;
+          await gutenbergPageReady;
           return route.fulfill({json:{title:'Gutenberg page two',books:[{id:'1000',title:'Second Gutenberg result'}]}});
         }
         standardPages++;
@@ -224,8 +226,29 @@ try {
   await page.getByRole('heading',{name:'Project Gutenberg feed',exact:true}).waitFor();
   await page.getByRole('heading',{name:'Deterministic import',exact:true}).waitFor();
   assert.equal(gutenbergPages,0);
-  await page.getByRole('heading',{name:'Gutenberg entry 13',exact:true}).scrollIntoViewIfNeeded();
+  const lastExistingBook = page.getByRole('heading',{name:'Gutenberg entry 13',exact:true});
+  const readViewport = (scrollToEnd = false) => lastExistingBook.evaluate((node, scrollToEnd) => {
+    const list = node.closest('.overflow-y-auto');
+    if (scrollToEnd) list.scrollTop = list.scrollHeight;
+    const viewport = list.getBoundingClientRect();
+    return {
+      height: list.scrollHeight, top: list.scrollTop, viewportY: viewport.top,
+      viewportHeight: viewport.height, rowY: node.getBoundingClientRect().top,
+    };
+  }, scrollToEnd);
+  const beforeAppend = await readViewport(true);
+  try {
+    await page.getByText('Loading more entries…',{exact:true}).waitFor({state:'attached'});
+    const duringMore = await readViewport();
+    assert.deepEqual(duringMore, beforeAppend, 'Shimmer should leave the list height, viewport and visible rows in place');
+  } finally {
+    releaseGutenbergPage();
+  }
   await page.getByRole('heading',{name:'Second Gutenberg result',exact:true}).waitFor();
+  const afterMore = await readViewport();
+  assert.ok(afterMore.height > beforeAppend.height);
+  assert.deepEqual({ ...afterMore, height: beforeAppend.height }, beforeAppend,
+    'Appending a page should preserve the existing row position');
   assert.ok(gutenbergPages > 0);
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
