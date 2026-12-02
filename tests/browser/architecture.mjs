@@ -15,6 +15,8 @@ let references = [];
 const progress = new Map();
 let failBookmark = false;
 let imports = 0;
+let standardPages = 0;
+let gutenbergPages = 0;
 let membershipWrites = 0;
 const memberships = new Set();
 const catalogDoc = {...docs[0],id:'82000000-0000-4000-8000-000000000099',title:'Deterministic import',origin:'catalog_import',source_identity:'project-gutenberg:999:pdf',file_format:'pdf',file_storage_path:'catalog/qa.pdf',chapters:[]};
@@ -103,16 +105,36 @@ try {
         return route.fulfill({json:{'https://catalog.feedbooks.com/catalog/index.atom':'Catalog returned HTTP 403.'}});
       }
       const feedUrl = url.searchParams.get('url');
-      if (feedUrl?.includes('page=2')) return route.fulfill({json:{title:'Page two',books:[]}});
-      const slow=feedUrl?.includes('gutenberg');
-      if(slow) await new Promise(resolve=>setTimeout(resolve,350));
       const standardBook = {
         id:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice',
         title:'Pride and Prejudice',
         downloadUrl:'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub?source=feed',
         downloadType:'application/epub+zip', importable:true, coverUrl:'https://covers.example.test/missing.jpg',
       };
-      data={title:slow?'Obsolete feed':'Current feed',books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],count:1,subtitle:'',nextUrl:slow?'':'https://standardebooks.org/test?page=2'};
+      if (feedUrl?.includes('page=2')) {
+        if (feedUrl.includes('gutenberg')) {
+          gutenbergPages++;
+          return route.fulfill({json:{title:'Gutenberg page two',books:[{id:'1000',title:'Second Gutenberg result'}]}});
+        }
+        standardPages++;
+        if (standardPages === 1) {
+          await new Promise(resolve=>setTimeout(resolve,400));
+          return route.fulfill({status:503,json:{error:'Synthetic page failure'}});
+        }
+        return route.fulfill({json:{
+          title:'Page two',
+          books:[standardBook,{id:'se-2',title:'Second Standard Ebooks result'}],
+          nextUrl:feedUrl,
+        }});
+      }
+      const slow=feedUrl?.includes('gutenberg');
+      if(slow) await new Promise(resolve=>setTimeout(resolve,350));
+      data={
+        title:slow?'Project Gutenberg feed':'Current feed',
+        books:slow?[{id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'}]:[standardBook],
+        count:1,subtitle:'',
+        nextUrl:slow?'https://www.gutenberg.org/ebooks/search.opds/?page=2':'https://standardebooks.org/test?page=2',
+      };
     }
     await route.fulfill({json:data});
   });
@@ -166,22 +188,32 @@ try {
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(1).click();
+  await page.getByRole('region',{name:'Standard Ebooks categories'}).waitFor();
+  await page.getByRole('link',{name:/Browse by Subject/}).waitFor();
+  assert.equal(standardPages,0);
+  await page.getByRole('button',{name:/New Releases/}).click();
   await page.getByRole('heading',{name:'Current feed',exact:true}).waitFor();
-  await page.waitForTimeout(500);
-  assert.equal(await page.getByRole('heading',{name:'Obsolete feed',exact:true}).count(),0);
+  await page.getByText('Loading more entries…',{exact:true}).waitFor({state:'attached'});
+  assert.equal(await page.getByRole('heading',{name:'Project Gutenberg feed',exact:true}).count(),0);
   const download = page.getByRole('link',{name:'Download EPUB',exact:true});
   const modalCover = page.getByRole('dialog').locator('img[src^="/lumiere-book-cover.svg"]');
   await modalCover.waitFor();
   assert.match(await download.getAttribute('href'), /^https:\/\/standardebooks\.org\/.*\.epub/);
   await page.getByRole('button',{name:'Add to Library',exact:true}).waitFor();
   assert.equal(imports,0);
-  await page.getByRole('button',{name:'Next page',exact:true}).click();
-  await page.getByRole('heading',{name:'Page two',exact:true}).waitFor();
+  await page.getByText('Synthetic page failure',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retry loading more entries',exact:true}).click();
+  await page.getByRole('heading',{name:'Second Standard Ebooks result',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Pride and Prejudice',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Next page',exact:true}).count(),0);
+  assert.equal(standardPages,2);
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
-  await page.getByRole('heading',{name:'Current feed',exact:true}).waitFor();
+  await page.getByRole('region',{name:'Standard Ebooks categories'}).waitFor();
   // Full UI import uses deterministic transport; repeated import reuses the canonical ID.
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
+  await page.getByRole('heading',{name:'Second Gutenberg result',exact:true}).waitFor();
+  assert.ok(gutenbergPages > 0);
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/read/'+catalogDoc.id);
