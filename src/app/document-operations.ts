@@ -35,3 +35,5 @@ export const supabaseCatalogMaintenanceStore: typeof maintenance = {
 
 export { listCatalogEditionStates, setCatalogEditionState } from '@/infrastructure/supabase/catalog-moderation';
 export type { CatalogEditionState } from '@/infrastructure/supabase/catalog-moderation';
+
+export { getCatalogImportAttribution } from '@/infrastructure/supabase/catalog-maintenance';

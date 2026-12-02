@@ -2,7 +2,6 @@ import { pilotAdmissionMessage, pilotAdmissionStatus } from "../_shared/pilot-ad
 import { XMLParser, XMLValidator } from "npm:fast-xml-parser@4.5.7";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { reconcileCatalogImportFailure } from "../_shared/catalog_import_recovery.ts";
-import { getCatalogDocumentWriteValues } from "../_shared/catalog_document_values.ts";
 import {
   MAX_BOOK_DOWNLOAD_BYTES,
   MAX_FEED_RESPONSE_BYTES,
@@ -560,7 +559,8 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Could not save the catalog file.", 500);
   }
 
-  const documentValues = getCatalogDocumentWriteValues(documentId, {
+  const documentValues = {
+    id: documentId,
     title,
     author,
     category,
@@ -569,17 +569,12 @@ async function importCatalogBook(req: Request): Promise<Response> {
     summary: summary || "Public-domain book imported from Project Gutenberg.",
     chapters: [],
     is_featured: false,
-    origin: "catalog_import",
-    visibility: "shared",
-    uploaded_by: null,
     source_identity: sourceIdentity,
     source_url: canonicalSourceUrl,
     file_storage_path: storagePath,
-    cover_storage_path: null,
-    file_url: null,
     file_format: format,
     file_name: `${title}.${format}`,
-  });
+  };
 
   const reconcileFailedWrite = () => reconcileCatalogImportFailure(storagePath, {
     async findCanonical() {
@@ -632,12 +627,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
     }
 
     const { data: restoredBook, error: restoreError } = await admin
-      .from("documents")
-      .update(documentValues.update)
-      .eq("id", legacyDocument.id)
-      .eq("origin", "legacy_unowned")
-      .select("*")
-      .maybeSingle();
+      .rpc("publish_catalog_import", {
+        p_document: documentValues, p_importer_id: userId, p_restore_id: legacyDocument.id,
+      });
     if (restoreError) {
       const recovery = await reconcileFailedWrite();
       if (recovery.kind === "reused") return await completeImport(recovery.document);
@@ -661,10 +653,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
   }
 
   const { data: savedBook, error: insertError } = await admin
-    .from("documents")
-    .insert(documentValues.insert)
-    .select("*")
-    .single();
+    .rpc("publish_catalog_import", { p_document: documentValues, p_importer_id: userId });
 
   if (insertError) {
     const recovery = await reconcileFailedWrite();

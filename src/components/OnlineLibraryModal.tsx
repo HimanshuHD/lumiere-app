@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { catalogBookKey } from '@/domain/catalog';
 import { Modal } from '@/shared/ui';
 import { BookCoverImage } from './DocumentCover';
 import { useCatalogController, canImportBook, getReadableFormat, type OpdsCatalog } from '@/features/catalog';
@@ -23,8 +25,13 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
     name: 'Standard Ebooks',
     url: 'https://standardebooks.org/feeds/atom/new-releases',
     website: 'https://standardebooks.org/ebooks',
-    description: 'The latest beautifully formatted, carefully proofread public domain ebooks, with direct EPUB downloads.',
-    count: 'New Releases · Atom',
+    description: 'Carefully proofread public-domain ebooks. Browse new releases, subjects, and collections.',
+    count: 'Public-domain EPUBs',
+    collections: [
+      { title: 'New Releases', description: 'The latest 15 ebooks from the public feed.', url: 'https://standardebooks.org/feeds/atom/new-releases' },
+      { title: 'Browse by Subject', description: 'Browse genres on Standard Ebooks.', url: 'https://standardebooks.org/ebooks', external: true },
+      { title: 'Themed Collections', description: 'Browse curated sets on Standard Ebooks.', url: 'https://standardebooks.org/collections', external: true },
+    ],
     accent: 'from-stone-600 to-stone-700',
   },
   {
@@ -70,7 +77,20 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
 ];
 
 export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibraryModalProps) {
-  const { nextUrl, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded);
+  const { nextUrl, pageLoading, pageError, loadNextPage, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded);
+
+  const scrollRegion = useRef<HTMLDivElement>(null);
+  const pageBoundary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = scrollRegion.current;
+    const sentinel = pageBoundary.current;
+    if (!open || !root || !sentinel || loading || pageLoading || pageError || !nextUrl) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) void loadNextPage();
+    }, { root, rootMargin: '0px 0px 280px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [open, loading, pageLoading, pageError, nextUrl, loadNextPage]);
 
   if (!open) return null;
 
@@ -83,13 +103,12 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
 
   return (
     <Modal label="Online library" className="theme-scope fixed inset-0 z-50 flex items-center justify-center p-4" onClose={handleClose}>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
       <div
-        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
+        className="relative bg-white rounded-2xl h-[85dvh] w-full max-w-3xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - changes based on view */}
-        <div className="flex items-center justify-between p-6 border-b border-stone-200 flex-shrink-0">
+        <div className="relative flex shrink-0 items-center justify-between border-b border-stone-200 p-6">
           <div className="flex items-center gap-3 min-w-0">
             {selectedCatalog ? (
               <button
@@ -126,18 +145,49 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
           >
             <X aria-hidden="true" className="w-4 h-4 text-stone-600" />
           </button>
+          <div
+            ref={turnstileContainerRef}
+            className="absolute inset-x-0 top-full z-20 mx-auto w-fit max-w-full rounded-xl border border-stone-200 bg-white p-2 shadow-lg empty:hidden"
+            aria-label="Public feed security check"
+          />
         </div>
-
-        <div
-          ref={turnstileContainerRef}
-          className="flex justify-center px-6 empty:hidden"
-          aria-label="Public feed security check"
-        />
 
         {selectedCatalog ? (
           /* Book List View */
-          <div className="flex-1 overflow-y-auto">
-            {loading ? (
+          <div key={selectedCatalog.url} ref={scrollRegion} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+            {selectedCatalog.collections ? (
+              <section aria-label="Standard Ebooks categories" className="grid gap-3 p-4">
+                {selectedCatalog.collections.map(collection => {
+                  const content = (
+                    <>
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-stone-800">{collection.title}</span>
+                        <span className="mt-1 block text-xs text-stone-600">{collection.description}</span>
+                      </span>
+                      {collection.external ? <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        : <BookOpen aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                    </>
+                  );
+                  const className = 'flex w-full items-center justify-between gap-3 rounded-xl border border-stone-200 p-4 text-left text-sm hover:bg-stone-50';
+                  return collection.external ? (
+                    <a key={collection.title} className={className} href={collection.url} target="_blank" rel="noopener noreferrer">
+                      {content}
+                    </a>
+                  ) : (
+                    <button key={collection.title} className={className} type="button" onClick={() => handleBrowseCatalog({
+                      name: collection.title,
+                      url: collection.url,
+                      website: selectedCatalog.website,
+                      description: collection.description,
+                      count: '',
+                      accent: selectedCatalog.accent,
+                    })}>
+                      {content}
+                    </button>
+                  );
+                })}
+              </section>
+            ) : loading ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <Loader2 aria-hidden="true" className="w-8 h-8 text-amber-700 animate-spin mb-3" />
                 <p className="text-sm text-stone-600">
@@ -160,7 +210,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                   Try again
                 </button>
               </div>
-            ) : books.length === 0 ? (
+            ) : books.length === 0 && !nextUrl ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <p className="text-sm text-stone-600">No feed entries found.</p>
               </div>
@@ -170,9 +220,9 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                 <p className="text-xs text-stone-600 px-2 pb-2">
                   Add an eligible edition to My Library to read it in Lumiere. Imported editions also appear in the shared catalog.
                 </p>
-                {books.map((book, idx) => (
+                {books.map(book => (
                   <div
-                    key={`${book.id}-${idx}`}
+                    key={catalogBookKey(book)}
                     className="flex items-start gap-4 p-3 rounded-xl border border-stone-200 hover:border-stone-300 hover:shadow-sm transition-all group"
                   >
                     {/* Cover or placeholder */}
@@ -238,7 +288,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                           : 'Open'}
                       </a>
                     )}
-                    {getReadableFormat(book) && canImportBook(selectedCatalog?.url, book) && (
+                    {getReadableFormat(book) && canImportBook(book.feedPageUrl ?? selectedCatalog.url, book) && (
                       <button
                         onClick={() => void handleAddBook(book)}
                         disabled={addingBookId !== null}
@@ -254,17 +304,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                 ))}
               </div>
             )}
-            {nextUrl && !loading && !error && (
-              <div className="flex justify-end px-6 pb-4">
-                <button
-                  type="button"
-                  onClick={() => handleBrowseCatalog({ ...selectedCatalog, url: nextUrl })}
-                  className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
-                >
-                  Next page
-                </button>
-              </div>
-            )}
+            <div ref={pageBoundary} aria-hidden="true" className="h-px" />
           </div>
         ) : (
           /* Catalog List View */
@@ -311,7 +351,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
             </form>
 
             {/* Catalog list */}
-            <div className="overflow-y-auto px-6 pb-6 pt-2 space-y-3">
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-2 space-y-3 [scrollbar-gutter:stable]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-sm text-stone-600">
                   {checkingSources ? 'Checking catalog availability…' : sourceError}
@@ -347,7 +387,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                       <div className="flex items-center gap-2 flex-wrap">
                         <button
                           onClick={() => handleShowCatalog(catalog)}
-                          disabled={Boolean(unavailable)}
+                          disabled={Boolean(unavailable) && !catalog.collections}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-700 hover:bg-amber-800 px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
                         >
                           <BookMarked aria-hidden="true" className="w-3.5 h-3.5" />
@@ -376,6 +416,35 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
               )}
             </div>
           </>
+        )}
+        {selectedCatalog && (pageLoading || pageError) && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-4">
+            {pageError ? (
+              <div className="pointer-events-auto rounded-xl border border-stone-200 bg-white p-4 text-sm shadow-lg">
+                <p role="alert">{pageError}</p>
+                <button type="button" className="mt-2 font-semibold text-amber-700 underline" onClick={() => {
+                  scrollRegion.current?.focus({ preventScroll: true });
+                  void loadNextPage();
+                }}>
+                  Retry loading more entries
+                </button>
+              </div>
+            ) : (
+              <div role="status" className="catalog-page-loading space-y-2">
+                <span className="sr-only">{checkingSecurity ? 'Complete the security check to load more entries.' : 'Loading more entries…'}</span>
+                {[0, 1].map(row => (
+                  <div aria-hidden="true" key={row} className="relative flex gap-4 overflow-hidden rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
+                    <div className="h-20 w-14 shrink-0 rounded-lg bg-stone-100" />
+                    <div className="flex-1 space-y-2 py-2">
+                      <div className="h-3 w-2/3 rounded bg-stone-100" />
+                      <div className="h-2 w-1/3 rounded bg-stone-100" />
+                    </div>
+                    <div className="catalog-page-shimmer absolute inset-0" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </Modal>

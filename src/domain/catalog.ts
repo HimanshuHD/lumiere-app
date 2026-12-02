@@ -1,8 +1,25 @@
 import { ServiceError } from './errors.ts';
 export interface OpdsBook {
   title:string;author:string;summary:string;id:string;updated:string;coverUrl:string;
-  downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;importable?:boolean;
+  downloadUrl:string;downloadType:string;catalogUrl:string;categories:string[];rights:string;importable?:boolean;feedPageUrl?:string;
 }
+export function catalogBookKey(book: OpdsBook): string {
+  if (book.downloadUrl) return JSON.stringify([book.id, book.downloadUrl, book.downloadType]);
+  if (book.catalogUrl) return book.catalogUrl;
+  return JSON.stringify([book.id, book.title, book.author]);
+}
+
+export function appendCatalogBooks(previous: OpdsBook[], next: OpdsBook[], feedPageUrl: string): OpdsBook[] {
+  const seen = new Set(previous.map(catalogBookKey));
+  const additions = next.filter(book => {
+    const key = catalogBookKey(book);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...previous, ...additions.map(book => ({ ...book, feedPageUrl }))];
+}
+
 export interface OpdsFeedResult {title:string;subtitle:string;count:number;books:OpdsBook[];nextUrl:string}
 export function parseCatalogFeed(input:unknown):OpdsFeedResult {
   if(!input||typeof input!=='object'||!('books' in input)||!Array.isArray(input.books))throw new ServiceError('validation','The catalog returned an invalid book list.');

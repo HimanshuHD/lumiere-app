@@ -11,25 +11,6 @@ export interface CatalogModerationDecision {
   next: CatalogEditionState;
 }
 
-export function CatalogModerationActions({ current, onChoose }: {
-  current: CatalogEditionState;
-  onChoose: (state: CatalogEditionState) => void;
-}) {
-  const actions: CatalogEditionState[] = current === 'active' ? ['unlisted', 'blocked']
-    : current === 'unlisted' ? ['blocked', 'active'] : ['active'];
-
-  return actions.map(state => (
-    <button
-      key={state}
-      type="button"
-      className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
-      onClick={() => onChoose(state)}
-    >
-      {labels[state]}
-    </button>
-  ));
-}
-
 export function CatalogModerationDialog({ decision, onClose, onSaved }: {
   decision: CatalogModerationDecision;
   onClose: () => void;
@@ -54,7 +35,7 @@ export function CatalogModerationDialog({ decision, onClose, onSaved }: {
   }
 
   return (
-    <Modal onClose={() => { if (!saving) onClose(); }} label="Change catalog availability" className="theme-scope fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+    <Modal onClose={() => { if (!saving) onClose(); }} label="Change catalog availability" className="theme-scope fixed inset-0 z-[70] flex items-center justify-center p-4">
       <form
         className="w-full max-w-lg rounded-xl bg-white p-6"
         onClick={event => event.stopPropagation()}
