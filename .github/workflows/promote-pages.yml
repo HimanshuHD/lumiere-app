@@ -142,6 +142,7 @@ jobs:
     uses: ./.github/workflows/deploy-functions.yml
     with:
       candidate: ${{ needs.resolve.outputs.sha }}
+      project: production
     secrets: inherit
 
   verify:
