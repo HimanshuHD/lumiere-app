@@ -1,5 +1,6 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { changedPaths, isDocumentation } from './docs-only.mjs';
+import { hasBackendChanges } from './backend-changes.mjs';
 import { findPromotionValidation } from './validation-reuse.mjs';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -65,25 +66,17 @@ if (event.workflow_run) {
       process.exit(0);
     }
   }
-  if (target === 'production') {
-    // Compare against the last deployed backend before applying pending migrations.
-    // A superseded backend-changing release must also be picked up by its successor.
-    const state = await fetch(`https://api.github.com/repos/${repo}/contents/manifest.json?ref=pages-state`, {
-      headers: {Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github.raw+json'}
-    });
-    if (!state.ok && state.status !== 404) throw Error('Cannot read last deployed revision');
-    const previous = state.ok ? (await state.json()).production.backendBaseline : 'be349afeb10b96aca982344bbcbf55a32eba4a95';
-    requireValue(/^[0-9a-f]{40}$/.test(previous), 'Invalid deployed backend baseline');
-    // The resolver checks out full history, so even large releases can be compared in full.
-    const diff = spawnSync('git', [
-      'diff', '--quiet', '--no-ext-diff', previous, sha, '--',
-      'supabase/config.toml', 'supabase/migrations/*.sql', 'supabase/functions/',
-      ':(exclude,icase)supabase/functions/*.md', ':(exclude,icase)supabase/functions/*.mdx'
-    ], { stdio: 'inherit' });
-    if (diff.error) throw diff.error;
-    requireValue(diff.status === 0 || diff.status === 1, 'Cannot compare hosted Supabase inputs');
-    backend = diff.status === 1;
-  }
+  // Compare with the published baseline so a newer merge can pick up
+  // backend changes from a superseded promotion.
+  const state = await fetch(`https://api.github.com/repos/${repo}/contents/manifest.json?ref=pages-state`, {
+    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github.raw+json' }
+  });
+  if (!state.ok && state.status !== 404) throw Error('Cannot read last deployed revision');
+  const deployed = state.ok ? await state.json() : undefined;
+  const previous = target === 'production'
+    ? (deployed ? deployed.production.backendBaseline : 'be349afeb10b96aca982344bbcbf55a32eba4a95')
+    : deployed?.staging?.sha || parent;
+  backend = hasBackendChanges(changedPaths(previous, sha));
 } else {
   requireValue(env.GITHUB_REF === 'refs/heads/main', 'Run the publisher from main');
   const value = event.inputs.source_value.trim();
@@ -143,17 +136,23 @@ if (event.workflow_run) {
     requireValue(candidate.parents.length === 2 && candidate.parents[0].sha === base && candidate.parents[1].sha === head,
       'GitHub has not prepared a merge candidate for the current PR head and base. Try again after PR checks start.');
     sha = candidate.sha;
-    const comparison = await api('compare/' + base + '...' + sha);
-    const files = comparison.files ?? [];
-    const docsOnly = files.length > 0 && files.length < 300 && files.every(file =>
-      isDocumentation(file.filename) && (!file.previous_filename || isDocumentation(file.previous_filename)));
-    requireValue(!docsOnly, 'Documentation-only PRs do not need a preview');
+    if (!env.RECHECK_PREVIEW) {
+      // The compare API caps its file list. Fetch the pinned merge for a
+      // complete comparison, including moves into or out of backend paths.
+      execFileSync('git', ['fetch', '--no-tags', 'origin', sha], { stdio: 'inherit' });
+      const files = changedPaths(base, sha);
+      requireValue(!files.length || !files.every(isDocumentation), 'Documentation-only PRs do not need a preview');
+      backend = hasBackendChanges(files);
+    }
   }
 }
+const production = target === 'production';
+const url = production ? env.SUPABASE_URL : env.NONPROD_SUPABASE_URL;
+const key = production ? env.SUPABASE_KEY : env.NONPROD_SUPABASE_KEY;
 let validationRun = '';
 const trustedBlob = path => execFileSync('git', ['rev-parse', 'HEAD:' + path], { encoding: 'utf8' }).trim();
-const configHash = () => createHash('sha256').update(env.SUPABASE_URL + '\0' + env.SUPABASE_KEY).digest('hex');
-if (mergedPR && env.SUPABASE_URL && env.SUPABASE_KEY) {
+const configHash = () => createHash('sha256').update(url + '\0' + key).digest('hex');
+if (mergedPR && url && key) {
   try {
     validationRun = await findPromotionValidation({
       api, trustedBlob, config: configHash(), repo, pr: mergedPR, mergedSha: sha, mergedBase
@@ -164,7 +163,9 @@ if (mergedPR && env.SUPABASE_URL && env.SUPABASE_KEY) {
   }
 }
 if (base && !env.RECHECK_PREVIEW) {
-  requireValue(env.SUPABASE_URL && env.SUPABASE_KEY, 'Missing hosted Pages configuration');
+  requireValue(url && key, 'Set the nonprod Supabase Actions variables before publishing Preview.');
+  requireValue(new URL(url).origin === 'https://ookzxhtwkupdvrqnetvw.supabase.co',
+    'Preview must use the Lumiere nonprod Supabase project.');
   const workflows = ['validate.yml', 'pages-app-preview.yml'];
   const versionsMatch = await Promise.all(workflows.map(async name => {
     const path = '.github/workflows/' + name;

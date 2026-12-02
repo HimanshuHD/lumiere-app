@@ -108,6 +108,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          NONPROD_SUPABASE_URL: ${{ vars.VITE_NONPROD_SUPABASE_URL }}
+          NONPROD_SUPABASE_KEY: ${{ vars.VITE_NONPROD_SUPABASE_ANON_KEY }}
         run: node scripts/pages/source.mjs
 
   validate:
@@ -132,16 +134,20 @@ jobs:
     uses: ./.github/workflows/pages-app-preview.yml
     with:
       candidate: ${{ needs.resolve.outputs.sha }}
+      deployment_target: ${{ needs.resolve.outputs.target }}
       base: ${{ needs.resolve.outputs.target == 'production' && '/lumiere-app/' || format('/lumiere-app/{0}/', needs.resolve.outputs.target) }}
 
   backend:
     needs: [resolve, build]
     if: >-
-      !cancelled() && needs.resolve.result == 'success' &&
-      needs.build.result == 'success' && needs.resolve.outputs.backend == 'true'
+      always() && !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.backend == 'true' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.resolve.outputs.artifact_id != ''))
     uses: ./.github/workflows/deploy-functions.yml
     with:
       candidate: ${{ needs.resolve.outputs.sha }}
+      project: ${{ needs.resolve.outputs.target == 'production' && 'production' || 'nonprod' }}
     secrets: inherit
 
   verify:

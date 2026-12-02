@@ -12,6 +12,9 @@ on:
       base:
         type: string
         required: true
+      deployment_target:
+        type: string
+        default: production
       docs_only:
         type: boolean
         default: false
@@ -48,6 +51,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PAGES_BASE: ${{ inputs.base || '/lumiere-app/' }}
+      NONPROD: ${{ inputs.deployment_target == 'preview' || inputs.deployment_target == 'staging' }}
+      VITE_SUPABASE_URL: ${{ ((inputs.deployment_target == 'preview' || inputs.deployment_target == 'staging') && (vars.VITE_NONPROD_SUPABASE_URL || 'https://preview.example.invalid')) || vars.VITE_SUPABASE_URL || 'https://preview.example.invalid' }}
+      VITE_SUPABASE_ANON_KEY: ${{ ((inputs.deployment_target == 'preview' || inputs.deployment_target == 'staging') && (vars.VITE_NONPROD_SUPABASE_ANON_KEY || 'sb_publishable_ci_preview')) || vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_ci_preview' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +68,7 @@ jobs:
       - name: Build the app under the Pages base
         run: |
           node --input-type=module <<'NODE'
-          const { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: key, PUBLISH } = process.env;
+          const { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: key, PUBLISH, NONPROD } = process.env;
           const endpoint = new URL(url);
           if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
               endpoint.pathname !== '/' || endpoint.search || endpoint.hash) {
@@ -77,6 +83,10 @@ jobs:
           }
           if (!isPublicKey) throw new Error('Set VITE_SUPABASE_ANON_KEY to a browser-safe key.');
 
+          if (NONPROD === 'true' && endpoint.origin !== 'https://preview.example.invalid' &&
+              endpoint.origin !== 'https://ookzxhtwkupdvrqnetvw.supabase.co') {
+            throw new Error('Set the nonprod Supabase URL to the Lumiere nonprod project.');
+          }
           if (PUBLISH === 'true' &&
               (endpoint.origin === 'https://preview.example.invalid' || key === 'sb_publishable_ci_preview')) {
             throw new Error('Set both hosted Supabase Actions variables before publishing.');
@@ -84,9 +94,7 @@ jobs:
           NODE
           npm run build -- --mode pages --base "$PAGES_BASE"
         env:
-          PUBLISH: ${{ inputs.candidate != '' }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://preview.example.invalid' }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_ci_preview' }}
+          PUBLISH: ${{ inputs.candidate != '' && !inputs.reusable_preview }}
       - name: Check emitted entry assets
         run: |
           node --input-type=module <<'NODE'
@@ -150,11 +158,8 @@ jobs:
       - name: Identify reusable preview artifact
         if: inputs.reusable_preview
         id: preview
-        env:
-          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: |
-          config=$(printf '%s\0%s' "$SUPABASE_URL" "$SUPABASE_KEY" | sha256sum | cut -d ' ' -f 1)
+          config=$(printf '%s\0%s' "$VITE_SUPABASE_URL" "$VITE_SUPABASE_ANON_KEY" | sha256sum | cut -d ' ' -f 1)
           echo "name=lumiere-preview-$GITHUB_SHA-$config" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:

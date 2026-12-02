@@ -223,5 +223,6 @@ jobs:
     with:
       candidate: ${{ github.sha }}
       base: /lumiere-app/preview/
+      deployment_target: preview
       reusable_preview: true
       docs_only: ${{ needs.source.outputs.docs_only == 'true' }}

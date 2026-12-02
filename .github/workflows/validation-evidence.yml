@@ -17,8 +17,8 @@ jobs:
         env:
           REVISION: ${{ inputs.revision }}
           PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
-          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ (github.base_ref == 'staging' && (vars.VITE_NONPROD_SUPABASE_URL || 'unconfigured')) || vars.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ (github.base_ref == 'staging' && (vars.VITE_NONPROD_SUPABASE_ANON_KEY || 'unconfigured')) || vars.VITE_SUPABASE_ANON_KEY }}
         run: |
           config=$(printf '%s\0%s' "$SUPABASE_URL" "$SUPABASE_KEY" | sha256sum | cut -d ' ' -f 1)
           name="lumiere-validation-$GITHUB_RUN_ATTEMPT-$PR_NUMBER-$config-$REVISION"
