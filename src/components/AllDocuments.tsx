@@ -32,7 +32,7 @@ export function AllDocuments({
 
   const sorted = useMemo(() => {
     return [...documents]
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
   }, [documents]);
 
   const filtered = useMemo(() => {
@@ -109,7 +109,7 @@ export function AllDocuments({
             <tbody>
               {pageDocs.map((doc) => {
                 const uploadDate = new Date(doc.created_at);
-                const timeLabel = uploadDate.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+                const timeLabel = !doc.created_at ? '—' : uploadDate.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
                 const locked = isDocumentLockedForUser(doc, user?.id);
                 return (
                   <tr
