@@ -48,7 +48,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
 
   const recentAdditions = useMemo(() => {
     return [...documents]
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
       .slice(0, 5);
   }, [documents]);
 
@@ -189,7 +189,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                 {recentAdditions.map((doc) => {
                   const uploadDate = new Date(doc.created_at);
                   const isToday = uploadDate.toDateString() === new Date().toDateString();
-                  const timeLabel = isToday
+                  const timeLabel = !doc.created_at ? '—' : isToday
                     ? uploadDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     : uploadDate.toLocaleDateString([], { month: 'short', day: 'numeric' });
                   return (

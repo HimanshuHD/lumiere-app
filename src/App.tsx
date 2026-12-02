@@ -211,7 +211,6 @@ function AppContent() {
                   loading={docsLoading && documents.length === 0}
                   onOpenDoc={openDocument}
                   onBack={() => navigateToView('library')}
-                  onCollectionChanged={async () => { await refetch(); }}
                 />
               )}
             </>

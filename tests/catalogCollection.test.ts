@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Document } from '../src/domain/documents.ts';
 import {
-  addCatalogDocumentToCollection,
-  removeCatalogDocumentFromCollection,
+  addDocumentToCollection,
+  removeDocumentFromCollection,
 } from '../src/services/catalogCollection.ts';
 
 const catalogDocument = {
@@ -22,10 +22,10 @@ const catalogDocument = {
   uploaded_by: null,
 } satisfies Document;
 
-describe('addCatalogDocumentToCollection', () => {
+describe('addDocumentToCollection', () => {
   it('creates membership for a shared canonical document without copying it', async () => {
     const calls: Array<{ userId: string; documentId: string }> = [];
-    const result = await addCatalogDocumentToCollection({
+    const result = await addDocumentToCollection({
       async addMembership(userId, documentId) {
         calls.push({ userId, documentId });
       },
@@ -35,7 +35,7 @@ describe('addCatalogDocumentToCollection', () => {
     assert.equal(result, catalogDocument);
   });
 
-  it('does not add private or user-upload documents to catalog collection', async () => {
+  it('rejects private books and owned uploads', async () => {
     let called = false;
     const store = {
       async addMembership() {
@@ -44,25 +44,26 @@ describe('addCatalogDocumentToCollection', () => {
     };
 
     await assert.rejects(
-      addCatalogDocumentToCollection(store, 'user-123', {
+      addDocumentToCollection(store, 'user-123', {
         ...catalogDocument,
         visibility: 'private',
       }),
-      /Only shared catalog documents/,
+      /Only accessible shared books/,
     );
     await assert.rejects(
-      addCatalogDocumentToCollection(store, 'user-123', {
+      addDocumentToCollection(store, 'user-123', {
         ...catalogDocument,
         origin: 'user_upload',
+        uploaded_by: 'user-123',
       }),
-      /Only shared catalog documents/,
+      /Only accessible shared books/,
     );
     assert.equal(called, false);
   });
 
   it('surfaces membership persistence errors', async () => {
     await assert.rejects(
-      addCatalogDocumentToCollection({
+      addDocumentToCollection({
         async addMembership() {
           throw new Error('Membership insert failed.');
         },
@@ -73,7 +74,7 @@ describe('addCatalogDocumentToCollection', () => {
 
   it('removes only the requesting user membership for a shared catalog document', async () => {
     const calls: Array<{ userId: string; documentId: string }> = [];
-    await removeCatalogDocumentFromCollection({
+    await removeDocumentFromCollection({
       async addMembership() {},
       async removeMembership(userId, documentId) {
         calls.push({ userId, documentId });
@@ -83,10 +84,10 @@ describe('addCatalogDocumentToCollection', () => {
     assert.deepEqual(calls, [{ userId: 'user-456', documentId: catalogDocument.id }]);
   });
 
-  it('rejects removal of a user upload from the catalog collection', async () => {
+  it('rejects removal of an owned upload', async () => {
     let called = false;
     await assert.rejects(
-      removeCatalogDocumentFromCollection({
+      removeDocumentFromCollection({
         async addMembership() {},
         async removeMembership() {
           called = true;
@@ -94,9 +95,23 @@ describe('addCatalogDocumentToCollection', () => {
       }, 'user-123', {
         ...catalogDocument,
         origin: 'user_upload',
+        uploaded_by: 'user-123',
       }),
-      /Only shared catalog documents/,
+      /Only personal saves/,
     );
     assert.equal(called, false);
   });
+});
+
+
+it('saves a shared upload and removes its membership even after the owner makes it private', async () => {
+  const upload: Document = { ...catalogDocument, origin: 'user_upload', uploaded_by: 'other-user' };
+  const actions: string[][] = [];
+  const store = {
+    async addMembership(userId: string, id: string) { actions.push(['save', userId, id]); },
+    async removeMembership(userId: string, id: string) { actions.push(['remove', userId, id]); },
+  };
+  assert.equal(await addDocumentToCollection(store, 'reader', upload), upload);
+  await removeDocumentFromCollection(store, 'reader', { ...upload, visibility: 'private' });
+  assert.deepEqual(actions, [['save', 'reader', upload.id], ['remove', 'reader', upload.id]]);
 });

@@ -3,21 +3,21 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import type { Document } from '../src/domain/documents.ts';
 import { selectLibraryDocuments } from '../src/lib/libraryDocuments.ts';
-import { addCatalogDocumentToCollection, removeCatalogDocumentFromCollection } from '../src/services/catalogCollection.ts';
+import { addDocumentToCollection, removeDocumentFromCollection } from '../src/services/catalogCollection.ts';
 import { updateUserDocument } from '../src/services/userDocumentVisibility.ts';
 
 const demo = { id: 'demo', origin: 'demo', visibility: 'shared' } as Document;
 test('shared demo stories appear for existing and new users without catalog membership', () => {
   const catalog = { ...demo, id: 'catalog', origin: 'catalog_import' } as Document;
-  const upload = { ...demo, id: 'upload', origin: 'user_upload' } as Document;
+  const upload = { ...demo, id: 'upload', origin: 'user_upload', uploaded_by: 'reader' } as Document;
   const privateDemo = { ...demo, id: 'invalid-demo', visibility: 'private' } as Document;
-  assert.deepEqual(selectLibraryDocuments([demo, catalog, upload, privateDemo], new Set()).map(d => d.id), ['demo', 'upload']);
-  assert.deepEqual(selectLibraryDocuments([demo, catalog], new Set(['catalog'])).map(d => d.id), ['demo', 'catalog']);
+  assert.deepEqual(selectLibraryDocuments([demo, catalog, upload, privateDemo], new Set(), 'reader').map(d => d.id), ['demo', 'upload']);
+  assert.deepEqual(selectLibraryDocuments([demo, catalog], new Set(['catalog']), 'reader').map(d => d.id), ['demo', 'catalog']);
 });
 test('demo stories cannot use personal catalog add/remove or upload visibility operations', async () => {
   const store = { async addMembership() { throw Error('must not call'); }, async removeMembership() { throw Error('must not call'); } };
-  await assert.rejects(addCatalogDocumentToCollection(store, 'user', demo), /Only shared catalog/);
-  await assert.rejects(removeCatalogDocumentFromCollection(store, 'user', demo), /Only shared catalog/);
+  await assert.rejects(addDocumentToCollection(store, 'user', demo), /Only accessible shared books/);
+  await assert.rejects(removeDocumentFromCollection(store, 'user', demo), /Only personal saves/);
   await assert.rejects(updateUserDocument({ async updateOwnedDocument() { throw Error('must not call'); } }, 'user', demo, { title: 'Forged', author: 'QA', category: 'Tests', summary: '', visibility: 'private' }), /Only the owner/);
 });
 test('seed includes exactly eight stable generated stories and no historical PDF or personal records', () => {

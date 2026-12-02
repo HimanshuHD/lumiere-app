@@ -5,25 +5,33 @@ export interface CatalogCollectionStore {
   removeMembership(userId: string, documentId: string): Promise<void>;
 }
 
-export async function addCatalogDocumentToCollection<T extends Pick<Document, 'id' | 'origin' | 'visibility'>>(
+export type MembershipDocument = Pick<Document, 'id' | 'origin' | 'visibility' | 'uploaded_by' | 'catalogBlocked'>;
+
+export function supportsPersonalMembership(document: MembershipDocument, userId: string): boolean {
+  return document.origin === 'catalog_import'
+    || (document.origin === 'user_upload' && !!document.uploaded_by && document.uploaded_by !== userId);
+}
+
+export async function addDocumentToCollection<T extends MembershipDocument>(
   store: CatalogCollectionStore,
   userId: string,
   document: T,
 ): Promise<T> {
-  if (document.origin !== 'catalog_import' || document.visibility !== 'shared') {
-    throw new Error('Only shared catalog documents can be added to your collection.');
+  if (!supportsPersonalMembership(document, userId) || document.visibility !== 'shared' || document.catalogBlocked) {
+    throw new Error('Only accessible shared books can be saved to My Library.');
   }
   await store.addMembership(userId, document.id);
   return document;
 }
 
-export async function removeCatalogDocumentFromCollection(
+export async function removeDocumentFromCollection(
   store: CatalogCollectionStore,
   userId: string,
-  document: Pick<Document, 'id' | 'origin' | 'visibility'>,
+  document: MembershipDocument,
 ): Promise<void> {
-  if (document.origin !== 'catalog_import' || document.visibility !== 'shared') {
-    throw new Error('Only shared catalog documents can be removed from your collection.');
+  // Locked entries can still lose a personal save, without granting access to their content.
+  if (!supportsPersonalMembership(document, userId)) {
+    throw new Error('Only personal saves can be removed from My Library.');
   }
   await store.removeMembership(userId, document.id);
 }
