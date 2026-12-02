@@ -104,7 +104,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
   return (
     <Modal label="Online library" className="theme-scope fixed inset-0 z-50 flex items-center justify-center p-4" onClose={handleClose}>
       <div
-        className="relative bg-white rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
+        className="relative bg-white rounded-2xl h-[85dvh] w-full max-w-3xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header - changes based on view */}
@@ -155,7 +155,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
 
         {selectedCatalog ? (
           /* Book List View */
-          <div key={selectedCatalog.url} ref={scrollRegion} className="min-h-0 flex-1 overflow-y-auto">
+          <div key={selectedCatalog.url} ref={scrollRegion} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             {selectedCatalog.collections ? (
               <section aria-label="Standard Ebooks categories" className="grid gap-3 p-4">
                 {selectedCatalog.collections.map(collection => {
@@ -378,7 +378,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
             </form>
 
             {/* Catalog list */}
-            <div className="overflow-y-auto px-6 pb-6 pt-2 space-y-3">
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-2 space-y-3 [scrollbar-gutter:stable]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-sm text-stone-600">
                   {checkingSources ? 'Checking catalog availability…' : sourceError}

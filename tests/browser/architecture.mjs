@@ -194,9 +194,13 @@ try {
   await page.getByRole('region',{name:'Standard Ebooks categories'}).waitFor();
   await page.getByRole('link',{name:/Browse by Subject/}).waitFor();
   assert.equal(standardPages,0);
+  const modalPanel = page.getByRole('dialog', { name: 'Online library' }).locator(':scope > div').first();
+  const panelBounds = await modalPanel.boundingBox();
+  assert.ok(panelBounds);
   await page.getByRole('button',{name:/New Releases/}).click();
   await page.getByRole('heading',{name:'Current feed',exact:true}).waitFor();
   await page.getByText('Loading more entries…',{exact:true}).waitFor({state:'attached'});
+  assert.deepEqual(await modalPanel.boundingBox(),panelBounds);
   assert.equal(await page.getByRole('heading',{name:'Project Gutenberg feed',exact:true}).count(),0);
   const download = page.getByRole('link',{name:'Download EPUB',exact:true});
   const modalCover = page.getByRole('dialog').locator('img[src^="/lumiere-book-cover.svg"]');
@@ -205,8 +209,10 @@ try {
   await page.getByRole('button',{name:'Add to Library',exact:true}).waitFor();
   assert.equal(imports,0);
   await page.getByText('Synthetic page failure',{exact:true}).waitFor();
+  assert.deepEqual(await modalPanel.boundingBox(),panelBounds);
   await page.getByRole('button',{name:'Retry loading more entries',exact:true}).click();
   await page.getByRole('heading',{name:'Second Standard Ebooks result',exact:true}).waitFor();
+  assert.deepEqual(await modalPanel.boundingBox(),panelBounds);
   assert.equal(await page.getByRole('heading',{name:'Pride and Prejudice',exact:true}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Next page',exact:true}).count(),0);
   assert.equal(standardPages,2);
