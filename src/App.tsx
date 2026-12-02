@@ -90,7 +90,7 @@ function AppContent() {
   ];
 
   return (
-    <div className="app-frame min-h-screen">
+    <div className="app-frame flex min-h-dvh flex-col">
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
       <nav className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
@@ -161,7 +161,7 @@ function AppContent() {
 
       {/* Main content */}
       {!activeDoc && (view === 'library' || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}
-      <main id="main-content" tabIndex={-1} className={activeDoc ? undefined : "theme-scope"}>
+      <main id="main-content" tabIndex={-1} className={activeDoc ? "grow" : "theme-scope grow"}>
         <DeferredContent key={routeIdentity}>
           <PageArrival ready={!activeDoc && view !== 'profile' && (!(view === 'library' || view === 'all-documents') || !docsLoading)} />
           {route.kind === 'not-found' ? (
