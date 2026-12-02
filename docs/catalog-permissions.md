@@ -64,7 +64,7 @@ GitHub Actions runs the browser rehearsal against disposable Supabase in the **S
 | Unlisted | Hidden | Available | Unavailable until restored |
 | Blocked | Hidden | New content and file access denied | Unavailable, even after global deletion |
 
-Administrators change the state in **Catalog maintenance → Edition availability**. Each effective change records the actor, previous and next states, reason, and time. State follows the canonical source edition and format. Explicit restoration returns the edition to Active, including restrictions kept after a global deletion. Deleting an active edition leaves it eligible for a future import.
+Administrators use **Unlist**, **Block**, and **Restore** in the edition row on **Catalog maintenance**. A restriction that survives global deletion stays in the listing as a retained restriction with a **Restore** action. Each effective change records the actor, previous and next states, reason, and time. State follows the canonical source edition and format. Explicit restoration returns the edition to Active, including restrictions kept after a global deletion. Deleting an active edition leaves it eligible for a future import.
 
 Library memberships, bookmarks, Read Later entries and progress survive restriction. The reader sees a redacted summary for a blocked saved edition. Global deletion still removes the catalog row and its references and queues unshared paths for cleanup. Previously issued signed URLs can remain valid until expiration. Copies already downloaded and external publisher downloads are outside the app's control.
 

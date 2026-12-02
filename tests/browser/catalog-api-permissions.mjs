@@ -75,10 +75,11 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await page.locator('#auth-password').fill(password);
     await page.locator('button[type="submit"]').click();
     await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
-    await page.getByLabel('Canonical edition').selectOption(identity);
+    const editionRow = page.getByRole('row').filter({ hasText: 'Catalog permissions fixture' });
+    await editionRow.getByRole('button', { name: 'Global delete', exact: true }).waitFor();
 
-    for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
-      await page.getByRole('button', { name: action, exact: true }).click();
+    async function changeAvailability(row, action, expected) {
+      await row.getByRole('button', { name: action, exact: true }).click();
       await page.getByLabel('Reason', { exact: true }).fill('Synthetic moderation acceptance');
       const [saveResponse] = await Promise.all([
         page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/rpc/set_catalog_edition_state')),
@@ -86,7 +87,11 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
       ]);
       assert.equal(saveResponse.status(), 200, `Moderation save failed: ${await saveResponse.text()}`);
       assert.equal(await saveResponse.json(), expected);
-      await page.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
+    }
+
+    for (const [action, expected] of [['Unlist', 'unlisted'], ['Block', 'blocked'], ['Restore', 'active']]) {
+      await changeAvailability(editionRow, action, expected);
+      await editionRow.getByText(`${expected} · Synthetic moderation acceptance`, { exact: true }).waitFor();
       const visible = await visibleCatalogEditions([feedEdition, otherFormat], async identities =>
         check(await admin.rpc('restricted_catalog_feed_editions', { p_identities: identities }))
       );
@@ -109,6 +114,18 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
         }
       }
     }
+
+    await changeAvailability(editionRow, 'Block', 'blocked');
+    await editionRow.getByText('blocked · Synthetic moderation acceptance', { exact: true }).waitFor();
+    await editionRow.getByRole('button', { name: 'Global delete', exact: true }).click();
+    const deletion = page.getByRole('dialog', { name: 'Delete canonical document' });
+    await deletion.getByText('2 personal library membership(s)', { exact: true }).waitFor();
+    await deletion.getByRole('button', { name: 'Permanently delete', exact: true }).click();
+    await editionRow.waitFor({ state: 'hidden' });
+    const retained = page.getByRole('row').filter({ hasText: 'Retained edition restriction' }).filter({ hasText: identity });
+    await retained.getByText('blocked · Synthetic moderation acceptance', { exact: true }).waitFor();
+    await changeAvailability(retained, 'Restore', 'active');
+    await retained.waitFor({ state: 'hidden' });
   } finally {
     await context.close();
   }

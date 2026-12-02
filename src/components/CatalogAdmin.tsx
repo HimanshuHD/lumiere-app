@@ -3,7 +3,7 @@ import { useCatalogDocuments } from '@/hooks/useData';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Loader2, Search, Shield, Trash2 } from 'lucide-react';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
-import { CatalogModeration } from '@/components/CatalogModeration';
+import { CatalogModerationActions, CatalogModerationDialog, type CatalogModerationDecision } from '@/components/CatalogModeration';
 import { DocumentCover } from '@/components/DocumentCover';
 import { useToast } from '@/shared/ui';
 import {
@@ -14,7 +14,7 @@ import {
   type CatalogCleanupResult,
   type CatalogDocumentDeletionImpact,
 } from '@/services/catalogMaintenance';
-import { supabaseCatalogMaintenanceStore } from '@/app/document-operations';
+import { listCatalogEditionStates, supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 
 interface CatalogAdminProps {
   onBack: () => void;
@@ -38,6 +38,22 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
   const [deleting, setDeleting] = useState(false);
   const [pendingCleanup, setPendingCleanup] = useState(0);
   const [retryingCleanup, setRetryingCleanup] = useState(false);
+  const [editionStates, setEditionStates] = useState<Awaited<ReturnType<typeof listCatalogEditionStates>>>(null);
+  const [availabilityError, setAvailabilityError] = useState('');
+  const [decision, setDecision] = useState<CatalogModerationDecision | null>(null);
+
+  const loadAvailability = useCallback(async () => {
+    try {
+      setEditionStates(await listCatalogEditionStates());
+      setAvailabilityError('');
+    } catch (error) {
+      setAvailabilityError(error instanceof Error ? error.message : 'Could not load catalog availability.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAvailability();
+  }, [loadAvailability]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -68,6 +84,13 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
       || document.source_identity?.toLowerCase().includes(query)
     );
   }, [documents, search]);
+
+  const knownIdentities = new Set(documents.map(document => document.source_identity));
+  const availabilityByIdentity = new Map(editionStates?.map(entry => [entry.identity, entry]));
+  const restrictionRows = editionStates?.filter(entry =>
+    entry.state !== 'active' && !knownIdentities.has(entry.identity)
+      && entry.identity.toLowerCase().includes(search.trim().toLowerCase())
+  ) ?? [];
 
   const prepareDelete = async (document: Document) => {
     setSelectedDocument(document);
@@ -140,11 +163,16 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
         </div>
         <div>
           <h1 className="text-2xl font-serif font-bold text-stone-800">Catalog maintenance</h1>
-          <p className="text-sm text-stone-600">Permanently remove canonical catalog documents from Lumiere.</p>
+          <p className="text-sm text-stone-600">Manage availability and permanent deletion for catalog editions.</p>
         </div>
       </div>
 
-      <CatalogModeration documents={documents} />
+      {availabilityError && (
+        <div role="alert" className="mb-5 rounded border border-red-200 p-4 text-sm text-red-800">
+          <p>{availabilityError}</p>
+          <button type="button" className="mt-1 underline" onClick={() => void loadAvailability()}>Retry availability check</button>
+        </div>
+      )}
 
       <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
         Global deletion removes a shared catalog record and all users&apos; bookmarks, reading progress,
@@ -186,9 +214,9 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
           <p>Could not load catalog maintenance data: {loadError || catalogError}</p>
           <button onClick={() => void loadCatalog()} className="mt-3 font-semibold underline">Try again</button>
         </div>
-      ) : filteredDocuments.length === 0 ? (
+      ) : filteredDocuments.length === 0 && restrictionRows.length === 0 ? (
         <div className="rounded-xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-600">
-          {documents.length === 0 ? 'There are no canonical catalog documents.' : 'No documents match your search.'}
+          {!search.trim() ? 'There are no canonical catalog documents.' : 'No documents match your search.'}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
@@ -197,31 +225,59 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
               <tr className="border-b border-stone-200 bg-stone-50">
                 <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600">Document</th>
                 <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-stone-600">Source identity</th>
-                <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-stone-600">Action</th>
+                <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-stone-600">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredDocuments.map((document) => (
-                <tr key={document.id} className="border-b border-stone-100 last:border-0">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <DocumentCover document={document} className="h-11 w-8 flex-shrink-0 rounded object-cover" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-stone-800">{document.title}</p>
-                        <p className="truncate text-xs text-stone-600">{document.author}</p>
+              {filteredDocuments.map(document => {
+                const identity = document.source_identity;
+                const entry = identity ? availabilityByIdentity.get(identity) : undefined;
+                const current = entry?.state ?? 'active';
+                return (
+                  <tr key={document.id} className="border-b border-stone-100 last:border-0">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <DocumentCover document={document} className="h-11 w-8 flex-shrink-0 rounded object-cover" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-stone-800">{document.title}</p>
+                          <p className="truncate text-xs text-stone-600">{document.author}</p>
+                          {editionStates && identity && (
+                            <p className="mt-1 text-xs text-stone-600"><span className="capitalize">{current}</span>{entry?.reason ? ` · ${entry.reason}` : ''}</p>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </td>
+                    <td className="max-w-sm truncate px-4 py-3 text-xs text-stone-600">
+                      {document.source_identity || document.source_url || 'No source identity'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {editionStates && !availabilityError && identity && (
+                          <CatalogModerationActions current={current} onChoose={next => setDecision({ identity, title: document.title, current, next })} />
+                        )}
+                        <button
+                          onClick={() => void prepareDelete(document)}
+                          className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                          Global delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {restrictionRows.map(entry => (
+                <tr key={entry.identity} className="border-b border-stone-100 last:border-0">
+                  <td className="px-4 py-3 text-sm">
+                    <p className="font-medium">Retained edition restriction</p>
+                    <p className="text-xs text-stone-600"><span className="capitalize">{entry.state}</span>{entry.reason ? ` · ${entry.reason}` : ''}</p>
                   </td>
-                  <td className="max-w-sm truncate px-4 py-3 text-xs text-stone-600">
-                    {document.source_identity || document.source_url || 'No source identity'}
-                  </td>
+                  <td className="max-w-sm break-all px-4 py-3 text-xs text-stone-600">{entry.identity}</td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => void prepareDelete(document)}
-                      className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
-                    >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      Global delete
+                    <button type="button" disabled={Boolean(availabilityError)} className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                      onClick={() => setDecision({ identity: entry.identity, title: entry.identity, current: entry.state, next: 'active' })}>
+                      Restore
                     </button>
                   </td>
                 </tr>
@@ -229,6 +285,17 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {decision && (
+        <CatalogModerationDialog
+          decision={decision}
+          onClose={() => setDecision(null)}
+          onSaved={() => {
+            setDecision(null);
+            void loadAvailability();
+          }}
+        />
       )}
 
       {selectedDocument && (
