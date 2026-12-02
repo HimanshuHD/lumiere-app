@@ -25,8 +25,13 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
     name: 'Standard Ebooks',
     url: 'https://standardebooks.org/feeds/atom/new-releases',
     website: 'https://standardebooks.org/ebooks',
-    description: 'The latest beautifully formatted, carefully proofread public domain ebooks, with direct EPUB downloads.',
-    count: 'New Releases · Atom',
+    description: 'Carefully proofread public-domain ebooks. Browse new releases, subjects, and collections.',
+    count: 'Public-domain EPUBs',
+    collections: [
+      { title: 'New Releases', description: 'The latest 15 ebooks from the public feed.', url: 'https://standardebooks.org/feeds/atom/new-releases' },
+      { title: 'Browse by Subject', description: 'Browse genres on Standard Ebooks.', url: 'https://standardebooks.org/ebooks', external: true },
+      { title: 'Themed Collections', description: 'Browse curated sets on Standard Ebooks.', url: 'https://standardebooks.org/collections', external: true },
+    ],
     accent: 'from-stone-600 to-stone-700',
   },
   {
@@ -151,7 +156,39 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
         {selectedCatalog ? (
           /* Book List View */
           <div key={selectedCatalog.url} ref={scrollRegion} className="min-h-0 flex-1 overflow-y-auto">
-            {loading ? (
+            {selectedCatalog.collections ? (
+              <section aria-label="Standard Ebooks categories" className="grid gap-3 p-4">
+                {selectedCatalog.collections.map(collection => {
+                  const content = (
+                    <>
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-stone-800">{collection.title}</span>
+                        <span className="mt-1 block text-xs text-stone-600">{collection.description}</span>
+                      </span>
+                      {collection.external ? <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        : <BookOpen aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                    </>
+                  );
+                  const className = 'flex w-full items-center justify-between gap-3 rounded-xl border border-stone-200 p-4 text-left text-sm hover:bg-stone-50';
+                  return collection.external ? (
+                    <a key={collection.title} className={className} href={collection.url} target="_blank" rel="noopener noreferrer">
+                      {content}
+                    </a>
+                  ) : (
+                    <button key={collection.title} className={className} type="button" onClick={() => handleBrowseCatalog({
+                      name: collection.title,
+                      url: collection.url,
+                      website: selectedCatalog.website,
+                      description: collection.description,
+                      count: '',
+                      accent: selectedCatalog.accent,
+                    })}>
+                      {content}
+                    </button>
+                  );
+                })}
+              </section>
+            ) : loading ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <Loader2 aria-hidden="true" className="w-8 h-8 text-amber-700 animate-spin mb-3" />
                 <p className="text-sm text-stone-600">
@@ -377,7 +414,7 @@ export function OnlineLibraryModal({ open, onClose, onBookAdded }: OnlineLibrary
                       <div className="flex items-center gap-2 flex-wrap">
                         <button
                           onClick={() => handleShowCatalog(catalog)}
-                          disabled={Boolean(unavailable)}
+                          disabled={Boolean(unavailable) && !catalog.collections}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-700 hover:bg-amber-800 px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
                         >
                           <BookMarked aria-hidden="true" className="w-3.5 h-3.5" />

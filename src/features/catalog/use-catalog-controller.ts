@@ -18,6 +18,7 @@ export interface OpdsCatalog {
   description: string;
   count: string;
   accent: string;
+  collections?: { title: string; description: string; url: string; external?: boolean }[];
 }
 
 export function getReadableFormat(book: OpdsBook): 'epub' | 'pdf' | null {
@@ -139,8 +140,9 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     resetPagination();
     setFeedTitle(catalog.name);
     setError(null);
-    setLoading(true);
     setCheckingSecurity(false);
+    setLoading(!catalog.collections);
+    if (catalog.collections) return;
     try {
       const data = await fetchFeedPage(catalog.url, controller.signal);
       if (controller.signal.aborted) return;
