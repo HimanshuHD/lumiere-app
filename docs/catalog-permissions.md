@@ -64,8 +64,12 @@ GitHub Actions runs the browser rehearsal against disposable Supabase in the **S
 | Unlisted | Hidden | Available | Unavailable until restored |
 | Blocked | Hidden | New content and file access denied | Unavailable, even after global deletion |
 
-Administrators change the state in **Catalog maintenance → Edition availability**. Each effective change records the actor, previous and next states, reason, and time. State follows the canonical source edition and format. Explicit restoration returns the edition to Active, including restrictions kept after a global deletion. Deleting an active edition leaves it eligible for a future import.
+Administrators use **Unlist**, **Block**, and **Restore** in the edition row on **Catalog maintenance**. A restriction that survives global deletion stays in the listing as a retained restriction with a **Restore** action. Each effective change records the actor, previous and next states, reason, and time. State follows the canonical source edition and format. Explicit restoration returns the edition to Active, including restrictions kept after a global deletion. Deleting an active edition leaves it eligible for a future import.
 
 Library memberships, bookmarks, Read Later entries and progress survive restriction. The reader sees a redacted summary for a blocked saved edition. Global deletion still removes the catalog row and its references and queues unshared paths for cleanup. Previously issued signed URLs can remain valid until expiration. Copies already downloaded and external publisher downloads are outside the app's control.
 
 Use two reader accounts and an administrator in disposable Supabase. Save the same edition in both libraries, then unlist it and verify both readers can still open it. Block it, confirm new file access fails and the saved entries show as unavailable, then verify restoring it makes those entries readable again. Block it again and globally delete it. Confirm the same edition cannot be imported until the administrator restores its retained restriction. Verify another format stays available throughout.
+
+## Import attribution
+
+Catalog maintenance shows the original importing account's current display name and the import time for new shared editions. Reusing an existing canonical edition leaves its attribution intact. An earlier edition without an attribution record shows **Unknown importer**. The import publication function and the administrator-only attribution lookup ship with the database migration. Deploy the migration before updating the hosted import Edge Function.

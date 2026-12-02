@@ -123,7 +123,7 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
           className="fixed inset-0 z-50"
           onClose={() => setShowSettings(false)}
         >
-          <div id="reader-settings" className={`absolute top-28 right-4 w-72 ${theme.cardBg} border ${theme.border} rounded-xl shadow-2xl p-5 z-50`} onClick={(e) => e.stopPropagation()}>
+          <div id="reader-settings" className={`absolute top-28 right-4 w-72 ${theme.cardBg} border ${theme.border} rounded-xl p-5 z-50`} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4"><h2 className={`font-semibold ${theme.text}`}>Reader settings</h2><button aria-label="Close reader settings" onClick={() => setShowSettings(false)} className={`p-2 rounded ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
             <div className="space-y-5">
               {/* Font Size */}
@@ -208,9 +208,8 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
       {/* TOC Drawer (text mode only) */}
       {textMode && showToc && (
         <Modal label="Contents" className="fixed inset-0 z-50" onClose={() => setShowToc(false)}>
-          <div className="absolute inset-0 bg-black/30" />
           <div
-            className={`absolute left-0 top-0 bottom-0 w-80 ${theme.sidebarBg} border-r ${theme.border} shadow-2xl overflow-y-auto`}
+            className={`absolute left-0 top-0 bottom-0 w-80 ${theme.sidebarBg} border-r ${theme.border} overflow-y-auto`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`p-4 border-b ${theme.border} flex items-center justify-between`}>

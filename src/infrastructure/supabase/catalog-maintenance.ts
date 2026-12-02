@@ -105,3 +105,14 @@ export const supabaseCatalogMaintenanceStore: CatalogMaintenanceStore = {
     return parseCleanup(data.cleanup, data.error);
   },
 };
+
+export async function getCatalogImportAttribution(documentIds: string[]) {
+  const { data, error } = await supabase.rpc('get_catalog_import_attribution', {
+    p_document_ids: documentIds,
+  });
+  // The UI can be previewed against the shared database before the migration is released.
+  if (error?.code === 'PGRST202') return [];
+  if (error) throw new Error(error.message);
+  return (data ?? []).flatMap(row => row.document_id && row.imported_at
+    ? [{ documentId: row.document_id, name: row.importer_name, importedAt: row.imported_at }] : []);
+}
