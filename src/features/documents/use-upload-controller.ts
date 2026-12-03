@@ -26,7 +26,7 @@ export function useUploadController(onUploaded: (doc: Document) => void) {
   useEffect(() => { active.current = true; return () => { active.current = false; documentSelectionRef.current++; clearTimeout(successTimer.current); }; }, []);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [category, setCategory] = useState('Fiction');
+  const [category, setCategory] = useState('Others');
   const [summary, setSummary] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'shared'>('private');
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -206,7 +206,7 @@ export function useUploadController(onUploaded: (doc: Document) => void) {
       setTitle('');
       setAuthor('');
       setSummary('');
-      setCategory('Fiction');
+      setCategory('Others');
       setVisibility('private');
       setDocFile(null);
       setCoverFile(null);
@@ -246,7 +246,7 @@ export function useUploadController(onUploaded: (doc: Document) => void) {
     setTitle('');
     setAuthor('');
     setSummary('');
-    setCategory('Fiction');
+    setCategory('Others');
     setVisibility('private');
     setDocFile(null);
     setCoverFile(null);
