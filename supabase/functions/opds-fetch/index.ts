@@ -523,10 +523,14 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const categories = childValues(entry, "category")
     .map((category) => attribute(category, "term") || attribute(category, "label"))
     .filter(Boolean);
-  const knownCategories = ["Fiction", "Non-Fiction", "Science", "History", "Technology", "Philosophy", "Adventure"];
-  const category = knownCategories.find((known) =>
-    categories.some((value) => value.toLowerCase() === known.toLowerCase())
-  ) || "Fiction";
+  const { data: category, error: categoryError } = await admin.rpc(
+    "resolve_import_book_category",
+    { p_labels: categories.slice(0, 40) },
+  );
+  if (categoryError || typeof category !== "string") {
+    logInternalError("resolve import category", categoryError);
+    return fail("Could not determine the imported book category. Please try again.", 503);
+  }
   const storagePath = `catalog/${crypto.randomUUID()}.${format}`;
   const documentId = crypto.randomUUID();
   const contentType = format === "epub" ? "application/epub+zip" : "application/pdf";

@@ -1,4 +1,4 @@
-import { DOCUMENT_CATEGORIES } from '@/domain/documents';
+import { BookCategoryPicker } from '@/components/BookCategoryPicker';
 import {
   Upload,
   FileText,
@@ -22,7 +22,6 @@ interface UploadPanelProps {
   onUploaded: (doc: Document) => void;
 }
 
-const CATEGORIES = DOCUMENT_CATEGORIES;
 
 const ACCEPTED_FORMATS = '.pdf,.txt,.epub';
 
@@ -248,25 +247,7 @@ export function UploadPanel({ onUploaded }: UploadPanelProps) {
               <Tag aria-hidden="true" className="w-4 h-4 text-stone-600" />
               Category
             </span>
-            <div role="group" aria-labelledby="upload-category-label" className="flex flex-wrap gap-2">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  aria-pressed={category === cat}
-                  onClick={() => {
-                    invalidateOperation();
-                    setCategory(cat);
-                  }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-full transition-all ${
-                    category === cat
-                      ? 'bg-stone-900 text-white'
-                      : 'bg-white text-stone-600 border border-stone-200 hover:border-stone-300 hover:bg-stone-50'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
+            <BookCategoryPicker id="upload-category-label" value={category} onChange={value => { invalidateOperation(); setCategory(value); }} />
           </div>
 
           <div>
