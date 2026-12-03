@@ -26,7 +26,7 @@ export function DiscoverSaveButton({ book }: { book: Pick<DiscoverBook, 'id' | '
 
   return (
     <div className="discover-save">
-      <button type="button" className="discover-text-button" disabled={membership.busy}
+      <button type="button" className="discover-text-button app-action-secondary" disabled={membership.busy}
         aria-label={`${label}: ${book.title}`} onClick={() => void toggle()}>
         <Icon size={16} aria-hidden="true" /> {label}
       </button>

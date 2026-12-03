@@ -20,17 +20,17 @@ export function UserMenu({ onProfile, onMyUploads, onAdminCatalog, onSignOut }: 
     <div className="relative" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur}>
       <button ref={triggerRef} aria-label={displayName} aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 p-1 pr-2 rounded-full hover:bg-stone-100 transition-colors"
+        className="app-account-trigger flex items-center gap-2 p-1 pr-2 rounded-full"
       >
-        <div className="w-8 h-8 rounded-full overflow-hidden bg-stone-200 flex items-center justify-center flex-shrink-0">
+        <div className="app-account-avatar w-8 h-8 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0">
           {profile.avatarUrl ? (
             <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
           ) : (
-            <User aria-hidden="true" className="w-4 h-4 text-stone-600" />
+            <User aria-hidden="true" className="w-4 h-4" />
           )}
         </div>
-        <span className="hidden sm:block text-sm font-medium text-stone-700 max-w-[120px] truncate">{displayName}</span>
-        <ChevronDown aria-hidden="true" className={`w-3.5 h-3.5 text-stone-600 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <span className="hidden sm:block text-sm font-medium max-w-[120px] truncate">{displayName}</span>
+        <ChevronDown aria-hidden="true" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (

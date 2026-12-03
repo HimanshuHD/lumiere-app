@@ -113,11 +113,7 @@ function AppContent() {
                   key={key}
                   onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    view === key && !activeDoc
-                      ? 'bg-stone-900 text-white'
-                      : 'text-stone-600 hover:text-stone-800 hover:bg-stone-100'
-                  }`}
+                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
                 >
                   <Icon className="w-4 h-4" />
                   {label}
@@ -151,9 +147,7 @@ function AppContent() {
               key={key}
               onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-              className={`shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                view === key && !activeDoc ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
-              }`}
+              className="app-nav-link shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
             >
               <Icon className="w-3.5 h-3.5" />
               {label}

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="alternate icon" href="%BASE_URL%favicon.ico" />
-    <meta name="theme-color" content="#f8f4e9" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Lumiere is a reading space for organizing your library and getting back to your books." />
     <title>Lumiere · Your reading space</title>
     <script>
@@ -24,11 +24,12 @@
   --app-border: #d7ccaf;
   --app-surface: #fffcf3;
   --app-soft: #eae6d7;
-  --app-on-accent: #ffffff;
-  --app-button: #805019;
-  --app-chrome: #eee7d8;
-  --app-gold-fill: #edbf81;
-  --app-gold-hover: #f6d6a5;
+  --app-chrome: #ffffff;
+  --app-primary-bg: #805019;
+  --app-primary-hover: #693f11;
+  --app-primary-ink: #ffffff;
+  --app-secondary-bg: var(--app-surface);
+  --app-control-hover: var(--app-bg);
   color-scheme: light;
 }
 :root[data-app-theme="dark"] {
@@ -39,11 +40,12 @@
   --app-border: #365241;
   --app-surface: #122f22;
   --app-soft: #1b392a;
-  --app-on-accent: #0a2218;
-  --app-button: #f0bd73;
-  --app-chrome: #102c20;
-  --app-gold-fill: #ebb476;
-  --app-gold-hover: #ffd198;
+  --app-chrome: #000000;
+  --app-primary-bg: #ebb476;
+  --app-primary-hover: #ffd198;
+  --app-primary-ink: #23190f;
+  --app-secondary-bg: var(--app-chrome);
+  --app-control-hover: var(--app-surface);
   color-scheme: dark;
 }
 html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
@@ -58,7 +60,7 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   padding: 4px;
   border: 1px solid var(--app-border);
   border-radius: 24px;
-  background: var(--app-surface);
+  background: var(--app-chrome);
   color: var(--app-muted);
   cursor: pointer;
   isolation: isolate;
@@ -72,7 +74,7 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--app-accent);
+  background: var(--app-primary-bg);
   box-shadow: 0 2px 6px #0a221818;
   transition: transform 360ms cubic-bezier(.22, 1, .36, 1), background-color 300ms;
 }
@@ -84,9 +86,9 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   flex-shrink: 0;
   transition: transform 360ms, color 300ms;
 }
-.theme-toggle .theme-sun { color: var(--app-on-accent); }
+.theme-toggle .theme-sun { color: var(--app-primary-ink); }
 [data-app-theme="dark"] .theme-toggle .theme-sun { color: var(--app-muted); transform: rotate(90deg); }
-[data-app-theme="dark"] .theme-toggle .theme-moon { color: var(--app-on-accent); transform: rotate(-12deg); }
+[data-app-theme="dark"] .theme-toggle .theme-moon { color: var(--app-primary-ink); transform: rotate(-12deg); }
 .theme-toggle:focus-visible, #startup-retry:focus-visible {
   outline: 2px solid var(--app-accent);
   outline-offset: 4px;
@@ -202,7 +204,7 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   function applyTheme(theme, save = false) {
     const next = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.appTheme = next;
-    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#0a2218' : '#f8f4e9';
+    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#000000' : '#ffffff';
     toggle.setAttribute('aria-pressed', String(next === 'dark'));
     if (save) {
       preference = next;

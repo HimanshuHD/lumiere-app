@@ -63,7 +63,7 @@ function DiscoverFilterForm({ filters, onChange }: { filters: DiscoverFilters; o
         <span className="sr-only">Search title or author</span>
         <input type="search" value={search} maxLength={100} placeholder="Search title or author" onChange={event => setSearch(event.target.value)} />
       </label>
-      <button type="submit" className="discover-text-button"><Search size={16} aria-hidden="true" /> Search</button>
+      <button type="submit" className="discover-text-button app-action-secondary"><Search size={16} aria-hidden="true" /> Search</button>
       <label>
         <span className="sr-only">Book origin</span>
         <select value={filters.origin} onChange={event => onChange({ ...filters, origin: event.target.value as DiscoverFilters['origin'] })}>
@@ -79,7 +79,7 @@ function DiscoverFilterForm({ filters, onChange }: { filters: DiscoverFilters; o
         </select>
       </label>
       {discoverQuery(filters) && (
-        <button type="button" className="discover-text-button" onClick={() => {
+        <button type="button" className="discover-text-button app-action-secondary" onClick={() => {
           setSearch('');
           onChange(emptyDiscoverFilters);
         }}>Clear filters</button>

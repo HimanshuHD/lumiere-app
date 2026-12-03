@@ -11,7 +11,7 @@ export function DiscoverNotice({ children, retry }: { children: string; retry?: 
   return (
     <div className="discover-notice" role={retry ? 'alert' : 'status'}>
       <span>{children}</span>
-      {retry && <button type="button" className="discover-text-button" onClick={retry}>Try again</button>}
+      {retry && <button type="button" className="discover-text-button app-action-secondary" onClick={retry}>Try again</button>}
     </div>
   );
 }
@@ -78,7 +78,7 @@ function BookRail({ title, filters, initial, onDetails }: {
       {(page.next || appendState === 'error') && (
         <div className="discover-more">
           {appendState === 'error' && <p role="alert">Could not load more books.</p>}
-          <button type="button" className="discover-text-button" disabled={appendState === 'loading'} onClick={() => void loadMore()}>
+          <button type="button" className="discover-text-button app-action-secondary" disabled={appendState === 'loading'} onClick={() => void loadMore()}>
             {appendState === 'loading' ? 'Loading more books…' : appendState === 'error' ? 'Try again' : 'Load more books'}
           </button>
         </div>

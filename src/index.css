@@ -85,6 +85,43 @@ body {
 .brand-logo g { stroke: var(--app-accent); stroke-width: 7.2; }
 .brand-logo path[fill] { fill: var(--app-accent); }
 .app-header, .app-footer { background: var(--app-chrome); }
+.app-nav-link, .app-import-trigger, .app-account-trigger {
+  border: 1px solid transparent;
+  color: var(--app-ink);
+  transition: background-color 180ms, border-color 180ms, color 180ms;
+}
+
+.app-nav-link:hover, .app-import-trigger:hover, .app-import-trigger[aria-expanded="true"] {
+  background: var(--app-control-hover);
+  border-color: var(--app-border);
+}
+
+.app-action-primary, .app-nav-link[aria-current="page"], .app-account-trigger {
+  background: var(--app-primary-bg);
+  border-color: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+}
+
+.app-action-primary:enabled:hover, .app-account-trigger:hover, .app-account-trigger[aria-expanded="true"] {
+  background: var(--app-primary-hover);
+}
+
+.app-action-secondary {
+  background: var(--app-secondary-bg);
+  border-color: var(--app-border);
+  color: var(--app-ink);
+}
+
+.app-action-secondary:enabled:hover {
+  background: var(--app-control-hover);
+  border-color: var(--app-accent);
+}
+
+.app-account-avatar {
+  background: var(--app-chrome);
+  color: var(--app-ink);
+}
+
 .auth-logo { width: 110px; height: 84px; margin-bottom: 10px; }
 .auth-theme-toggle { position: fixed; z-index: 50; top: 32px; right: 44px; }
 .theme-scope .lucide { stroke-width: 1.65px; }
@@ -109,7 +146,7 @@ body {
 :where(.theme-scope, .theme-scope *)[class~="hover:bg-amber-100"]:hover { background-color: color-mix(in srgb, var(--app-accent) 12%, var(--app-bg)); }
 :where(.theme-scope, .theme-scope *)[class~="bg-amber-200"] { background-color: color-mix(in srgb, var(--app-accent) 20%, var(--app-bg)); }
 :where(.theme-scope, .theme-scope *)[class~="hover:bg-amber-200"]:hover { background-color: color-mix(in srgb, var(--app-accent) 20%, var(--app-bg)); }
-:where(.theme-scope, .theme-scope *)[class~="bg-amber-700"] { background-color: var(--app-button); }
+:where(.theme-scope, .theme-scope *)[class~="bg-amber-700"] { background-color: var(--app-primary-bg); }
 :where(.theme-scope, .theme-scope *)[class~="hover:bg-amber-700"]:hover { background-color: var(--app-accent); }
 :where(.theme-scope, .theme-scope *)[class~="bg-amber-800"] { background-color: var(--app-accent-ink); }
 :where(.theme-scope, .theme-scope *)[class~="hover:bg-amber-800"]:hover { background-color: var(--app-accent-ink); }
@@ -141,7 +178,7 @@ body {
 :where(.theme-scope, .theme-scope *)[class~="hover:border-stone-700"]:hover { border-color: var(--app-border); }
 
 :root { --app-accent-ink: var(--app-accent); }
-:where(.theme-scope, .theme-scope *)[class~="bg-amber-700"][class~="text-white"] { color: var(--app-on-accent); }
+:where(.theme-scope, .theme-scope *)[class~="bg-amber-700"][class~="text-white"] { color: var(--app-primary-ink); }
 :where(.theme-scope, .theme-scope *)[class~="bg-stone-900"][class~="text-white"] { color: var(--app-bg); }
 :where(.theme-scope, .theme-scope *)[class~="placeholder-stone-400"]::placeholder,
 :where(.theme-scope, .theme-scope *)[class~="placeholder-stone-600"]::placeholder { color: var(--app-muted); }

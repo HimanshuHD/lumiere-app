@@ -5,8 +5,6 @@
   --discover-ink: var(--app-ink);
   --discover-muted: var(--app-muted);
   --discover-gold: var(--app-accent);
-  --discover-button: var(--app-gold-fill);
-  --discover-button-hover: var(--app-gold-hover);
   --discover-tint: var(--app-soft);
   color: var(--discover-ink);
 }
@@ -97,7 +95,8 @@
   justify-content: center;
   gap: 0.4rem;
   min-height: 2.5rem;
-  border: 1px solid transparent;
+  border-width: 1px;
+  border-style: solid;
   border-radius: 0.6rem;
   padding: 0.4rem 0.75rem;
   font-size: 0.85rem;
@@ -105,20 +104,13 @@
   transition: background-color 180ms, border-color 180ms;
 }
 
-.discover-primary {
-  color: #23190f;
-  background: var(--discover-button);
-}
-
-.discover-primary:hover { background: var(--discover-button-hover); }
-
-.discover-text-button, .discover-close, .discover-rail-controls button {
+.discover-close, .discover-rail-controls button {
   color: var(--discover-ink);
   border-color: var(--discover-border);
   background: var(--discover-card);
 }
 
-.discover-text-button:hover, .discover-close:hover, .discover-rail-controls button:hover {
+.discover-close:hover, .discover-rail-controls button:hover {
   border-color: var(--discover-gold);
   background: var(--discover-tint);
 }

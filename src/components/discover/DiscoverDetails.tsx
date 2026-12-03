@@ -19,7 +19,7 @@ function DetailContent({ book, onRead }: { book: DiscoverBookDetails; onRead: (i
         <BookMetadata book={book} />
         {book.summary && <p className="discover-details-summary">{book.summary}</p>}
         <div className="discover-actions">
-          <button type="button" className="discover-primary" onClick={() => onRead(book.id)}>
+          <button type="button" className="discover-primary app-action-primary" onClick={() => onRead(book.id)}>
             <Play size={16} aria-hidden="true" /> Read now
           </button>
           <DiscoverSaveButton book={book} />

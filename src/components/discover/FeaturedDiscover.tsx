@@ -172,11 +172,11 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
           <BookMetadata book={current} />
         </div>
         <div className="discover-actions">
-          <button type="button" className="discover-primary" disabled={opening} onClick={() => onRead(current.id)}>
+          <button type="button" className="discover-primary app-action-primary" disabled={opening} onClick={() => onRead(current.id)}>
             <Play size={16} aria-hidden="true" /> Read now
           </button>
           <DiscoverSaveButton key={current.id} book={current} />
-          <button type="button" className="discover-text-button" onClick={() => onDetails(current.id)}>Book details</button>
+          <button type="button" className="discover-text-button app-action-secondary" onClick={() => onDetails(current.id)}>Book details</button>
         </div>
       </div>
 
