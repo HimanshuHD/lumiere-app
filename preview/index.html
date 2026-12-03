@@ -28,7 +28,8 @@
   --app-primary-bg: #805019;
   --app-primary-hover: #693f11;
   --app-primary-ink: #ffffff;
-  --app-secondary-bg: var(--app-surface);
+  --app-secondary-bg: #ffffff;
+  --app-header-control-ink: var(--app-ink);
   --app-control-hover: var(--app-bg);
   color-scheme: light;
 }
@@ -45,6 +46,7 @@
   --app-primary-hover: #ffd198;
   --app-primary-ink: #23190f;
   --app-secondary-bg: var(--app-chrome);
+  --app-header-control-ink: var(--app-muted);
   --app-control-hover: var(--app-surface);
   color-scheme: dark;
 }
@@ -61,11 +63,12 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   border: 1px solid var(--app-border);
   border-radius: 24px;
   background: var(--app-chrome);
-  color: var(--app-muted);
+  color: var(--app-header-control-ink);
   cursor: pointer;
   isolation: isolate;
   transition: background-color 300ms, border-color 300ms;
 }
+.theme-toggle:hover { background: var(--app-control-hover); }
 .theme-toggle::before {
   content: '';
   position: absolute;
@@ -87,7 +90,7 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   transition: transform 360ms, color 300ms;
 }
 .theme-toggle .theme-sun { color: var(--app-primary-ink); }
-[data-app-theme="dark"] .theme-toggle .theme-sun { color: var(--app-muted); transform: rotate(90deg); }
+[data-app-theme="dark"] .theme-toggle .theme-sun { color: var(--app-header-control-ink); transform: rotate(90deg); }
 [data-app-theme="dark"] .theme-toggle .theme-moon { color: var(--app-primary-ink); transform: rotate(-12deg); }
 .theme-toggle:focus-visible, #startup-retry:focus-visible {
   outline: 2px solid var(--app-accent);
@@ -164,8 +167,8 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   .startup-dots i { animation: none; }
 }
     </style>
-    <script type="module" crossorigin src="/lumiere-app/preview/assets/index-DOIWA1cR.js"></script>
-    <link rel="stylesheet" crossorigin href="/lumiere-app/preview/assets/index-D7NNFjjr.css">
+    <script type="module" crossorigin src="/lumiere-app/preview/assets/index-C3VjiH54.js"></script>
+    <link rel="stylesheet" crossorigin href="/lumiere-app/preview/assets/index-Ddq_dohe.css">
   </head>
   <body>
     <section id="startup-screen" aria-label="Opening Lumiere">
