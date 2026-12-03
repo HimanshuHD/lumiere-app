@@ -48,32 +48,55 @@ export function useReadingList() {
   return { readingList: state.data, loading: state.loading, error: state.error, refetch: state.refetch,
     toggleReadingList: state.toggle, isInReadingList: state.selected, isReadingListPending: state.busy, removeFromReadingList };
 }
-export function useDocuments() {
-  const store = useAccountStore(); const state = useQuery(store?.documents);
+export function useDocuments(auto = true) {
+  const store = useAccountStore(); const state = useQuery(store?.documents, auto);
   const refetch = useCallback(async () => { try { await store?.refresh(); } catch { /* Query snapshots expose each failure. */ } }, [store]);
   return { documents: state.data, loading: state.loading, error: state.error, refetch };
 }
-export function usePersonalMembership(document: MembershipDocument) {
+function useMembershipMutation(documentId: string) {
   const store = useAccountStore();
-  const state = useQuery(store?.documents);
-  const key = `membership:${document.id}`;
+  const key = `membership:${documentId}`;
   const pending = useSyncExternalStore(
     store?.mutations.subscribe ?? subscribeEmpty,
     store?.mutations.getSnapshot ?? getEmptyPending,
   );
-  const saved = state.data.some(book => book.id === document.id);
   return {
-    saved,
     busy: pending.has(key),
+    change(write: (userId: string) => Promise<unknown>) {
+      if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to save books.'));
+      return store.mutations.run(key, async () => { await write(store.userId); });
+    },
+  };
+}
+
+export function usePersonalMembership(document: MembershipDocument) {
+  const store = useAccountStore();
+  const state = useQuery(store?.documents);
+  const { busy, change } = useMembershipMutation(document.id);
+  return {
+    saved: state.data.some(book => book.id === document.id),
+    busy,
     ready: state.status === 'success',
     error: state.error,
     retry: state.refetch,
     setSaved(next: boolean) {
-      if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to save books.'));
-      return store.mutations.run(key, async () => {
-        if (next) await addDocumentToCollection(supabaseCatalogCollectionStore, store.userId, document);
-        else await removeDocumentFromCollection(supabaseCatalogCollectionStore, store.userId, document);
-      });
+      return change(userId => next
+        ? addDocumentToCollection(supabaseCatalogCollectionStore, userId, document)
+        : removeDocumentFromCollection(supabaseCatalogCollectionStore, userId, document));
+    },
+  };
+}
+
+/** Discover receives viewer-specific eligibility without exposing the uploader identity. */
+export function useDiscoverMembership(document: { id: string; canSave: boolean }) {
+  const { busy, change } = useMembershipMutation(document.id);
+  return {
+    busy,
+    setSaved(next: boolean) {
+      if (!document.canSave) return Promise.reject(new Error('This book cannot be saved.'));
+      return change(userId => next
+        ? supabaseCatalogCollectionStore.addMembership(userId, document.id)
+        : supabaseCatalogCollectionStore.removeMembership(userId, document.id));
     },
   };
 }

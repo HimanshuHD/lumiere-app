@@ -33,7 +33,7 @@ export const authIntegration = {
   signInWithGoogle() { return attempt(async () => {
     const base = import.meta.env.BASE_URL;
     const hashRoutes = import.meta.env.MODE === 'pages';
-    const route = parseBrowserRoute(window.location.pathname, window.location.hash, base, hashRoutes);
+    const route = parseBrowserRoute(window.location.pathname, window.location.hash, base, hashRoutes, window.location.search);
     const destination = routePath(
       route.kind === 'view' || route.kind === 'reader' ? route : {kind:'view',view:'library'},
       base,
