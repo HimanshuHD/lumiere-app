@@ -20,8 +20,9 @@ export function DocumentCover({ document, className, alt }: {
   return <BookCoverImage url={url} title={document.title} className={className} alt={alt} />;
 }
 
-export function BookCoverImage({ url, title, className, alt }: {
+export function BookCoverImage({ url, title, className, alt, loading }: {
   url?: string | null;
+  loading?: 'eager' | 'lazy';
   title: string;
   className?: string;
   alt?: string;
@@ -36,6 +37,7 @@ export function BookCoverImage({ url, title, className, alt }: {
         ? `${title} cover unavailable; Lumiere default cover shown`
         : `${title} cover`)}
       className={className}
+      loading={loading}
       style={{ opacity: showingFallback ? 0.72 : 1, objectPosition: 'center' }}
       onError={showingFallback ? undefined : () => setFailedUrl(url ?? null)}
     />
