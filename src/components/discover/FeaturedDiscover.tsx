@@ -19,6 +19,34 @@ function relativePosition(index: number, selected: number, count: number) {
   return distance > Math.floor(count / 2) ? distance - count : distance;
 }
 
+const turnDuration = 420;
+const desktop = () => matchMedia('(min-width: 761px)').matches;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function pose(position: number) {
+  const slot = Math.min(3, Math.abs(position));
+  const side = Math.sign(position);
+  const x = [0, 90, 186, 201][slot] * side;
+  const depth = [12, -94, -162, -290][slot];
+  const tilt = [0, -30, -39, -55][slot] * side;
+  const scale = [1, 0.93, 0.85, 0.6][slot];
+  return `translate3d(calc(-50% + ${x}%), -50%, ${depth}px) rotateY(${tilt}deg) scale(${scale})`;
+}
+
+function frame(position: number): Keyframe {
+  const visible = Math.abs(position) <= 2;
+  return { transform: pose(position), opacity: visible ? 1 : 0, visibility: visible ? 'visible' : 'hidden' };
+}
+
+function turnFrames(from: number, to: number): Keyframe[] {
+  const crossesBack = Math.sign(from) !== Math.sign(to) && Math.abs(from) + Math.abs(to) >= 4;
+  return crossesBack ? [
+    frame(from),
+    { transform: 'translate3d(-50%, -50%, -355px) rotateY(0deg) scale(0.64)', opacity: 0.75, visibility: 'visible', offset: 0.5 },
+    frame(to),
+  ] : [frame(from), frame(to)];
+}
+
 export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
   books: FeaturedBook[];
   opening: boolean;
@@ -27,38 +55,83 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
 }) {
   const [selected, setSelected] = useState(0);
   const track = useRef<HTMLDivElement>(null);
-  const focusIndex = useRef<number | null>(null);
+  const selectedIndex = useRef(0);
+  const targetIndex = useRef(0);
+  const previousIndex = useRef(0);
+  const turnTimer = useRef<ReturnType<typeof setTimeout>>();
+  const focusAfterTurn = useRef(false);
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>();
   const current = books[selected] ?? books[0];
 
   useLayoutEffect(() => {
-    const index = focusIndex.current;
-    if (index === null) return;
-    focusIndex.current = null;
-    track.current?.querySelector<HTMLButtonElement>(`[data-pick="${index}"]`)?.focus({ preventScroll: true });
-  }, [selected]);
-  useEffect(() => () => clearTimeout(scrollTimer.current), []);
+    const previous = previousIndex.current;
+    previousIndex.current = selected;
+    const cards = Array.from(track.current!.querySelectorAll<HTMLButtonElement>('[data-pick]'));
+    const animations: Animation[] = [];
+
+    if (desktop() && !reducedMotion() && previous !== selected) {
+      for (const [index, card] of cards.entries()) {
+        const from = relativePosition(index, previous, books.length);
+        const to = relativePosition(index, selected, books.length);
+        if (Math.abs(from) > 2 && Math.abs(to) > 2) continue;
+        animations.push(card.animate(turnFrames(from, to), { duration: turnDuration, easing: 'cubic-bezier(.32, .12, .24, 1)' }));
+      }
+    }
+    if (focusAfterTurn.current && track.current?.contains(document.activeElement)) {
+      cards[selected]?.focus({ preventScroll: true });
+    }
+    return () => animations.forEach(animation => animation.cancel());
+  }, [selected, books.length]);
+
+  useEffect(() => () => {
+    clearTimeout(scrollTimer.current);
+    clearTimeout(turnTimer.current);
+  }, []);
 
   function center(index: number) {
     const viewport = track.current!;
     const card = viewport.querySelector<HTMLElement>(`[data-pick="${index}"]`)!;
-    if (viewport.scrollWidth <= viewport.clientWidth) return;
+    if (desktop() || viewport.scrollWidth <= viewport.clientWidth) return;
     const cardCenter = card.getBoundingClientRect().left + card.offsetWidth / 2;
     const midpoint = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
     viewport.scrollBy({ left: cardCenter - midpoint });
   }
 
-  function choose(index: number, focus = false) {
-    if (focus && index !== selected) focusIndex.current = index;
+  function select(index: number) {
+    selectedIndex.current = index;
     setSelected(index);
-    center(index);
+  }
+
+  function advance() {
+    const currentIndex = selectedIndex.current;
+    const distance = relativePosition(targetIndex.current, currentIndex, books.length);
+    if (!distance) return;
+    select((currentIndex + Math.sign(distance) + books.length) % books.length);
+    turnTimer.current = setTimeout(() => {
+      turnTimer.current = undefined;
+      advance();
+    }, turnDuration);
+  }
+
+  function choose(index: number, focus = false) {
+    focusAfterTurn.current = focus;
+    targetIndex.current = index;
+    if (!desktop() || reducedMotion()) {
+      clearTimeout(turnTimer.current);
+      turnTimer.current = undefined;
+      select(index);
+      center(index);
+      return;
+    }
+    if (!turnTimer.current) advance();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     let index: number;
+    const intended = targetIndex.current;
     switch (event.key) {
-      case 'ArrowRight': index = (selected + 1) % books.length; break;
-      case 'ArrowLeft': index = (selected - 1 + books.length) % books.length; break;
+      case 'ArrowRight': index = (intended + 1) % books.length; break;
+      case 'ArrowLeft': index = (intended - 1 + books.length) % books.length; break;
       case 'Home': index = 0; break;
       case 'End': index = books.length - 1; break;
       default: return;
@@ -68,6 +141,7 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
   }
 
   function onScroll() {
+    if (desktop()) return;
     clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(() => {
       const viewport = track.current;
@@ -80,7 +154,9 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
         const offset = Math.abs(rect.left + rect.width / 2 - center);
         if (offset < distance) { distance = offset; closest = index; }
       }
-      setSelected(closest);
+      if (focusAfterTurn.current && !viewport.contains(document.activeElement)) focusAfterTurn.current = false;
+      targetIndex.current = closest;
+      select(closest);
     }, 120);
   }
 
@@ -108,13 +184,17 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
           const position = relativePosition(index, selected, books.length);
           return (
             <button type="button" key={book.id} data-pick={index} data-position={position}
-              className="discover-pick" style={{ '--pick-order': position } as CSSProperties}
+              className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}
               tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
               onClick={() => choose(index, true)}>
               <DiscoverCover book={book} eager={index === selected} />
               <span className="discover-pick-caption">
                 <strong>{book.title}</strong>
                 {book.author && <span>{book.author}</span>}
+                <span className="discover-pick-meta">
+                  {book.category && <span>{book.category}</span>}
+                  {!!book.readingTime && <span>{book.readingTime} min read</span>}
+                </span>
               </span>
             </button>
           );
