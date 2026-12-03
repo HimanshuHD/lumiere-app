@@ -32,9 +32,12 @@ test('role and moderation migrations preserve a populated pilot database', async
         VALUES ('${reader}', '${edition}', 0, 0.5);
     `);
 
-    const before = await db.query('SELECT * FROM public.documents WHERE id = $1', [edition]);
+    const before = await db.query<Record<string, unknown>>('SELECT * FROM public.documents WHERE id = $1', [edition]);
     await apply(migrations.filter(name => name >= firstRoleMigration));
-    assert.deepEqual((await db.query('SELECT * FROM public.documents WHERE id = $1', [edition])).rows, before.rows);
+    const after = await db.query<Record<string, unknown>>('SELECT * FROM public.documents WHERE id = $1', [edition]);
+    const { category_id, ...document } = after.rows[0];
+    assert.equal(typeof category_id, 'string');
+    assert.deepEqual(document, { ...before.rows[0], category: 'Others' });
     assert.deepEqual((await db.query('SELECT public.catalog_import_edition_state($1) AS state', [identity])).rows, [{ state: 'active' }]);
 
     const imported = '37000000-0000-4000-8000-000000000104';

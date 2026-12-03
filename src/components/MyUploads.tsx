@@ -1,5 +1,5 @@
 import { Modal } from '@/shared/ui';
-import { DOCUMENT_CATEGORIES } from '@/domain/documents';
+import { BookCategoryPicker } from '@/components/BookCategoryPicker';
 import { useState } from 'react';
 import { AlertTriangle, FileEdit, Trash2, X, Loader2, BookOpen, Download, Pencil, Save } from 'lucide-react';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
@@ -16,7 +16,6 @@ import { supabaseUserDocumentDeletionStore } from '@/app/document-operations';
 import { updateUserDocument } from '@/services/userDocumentVisibility';
 import { supabaseUserDocumentVisibilityStore } from '@/app/document-operations';
 
-const CATEGORIES = DOCUMENT_CATEGORIES;
 
 export function MyUploads() {
   const { user } = useAuth();
@@ -391,22 +390,7 @@ function EditDocumentModal({ doc, onClose, onSaved }: { doc: Document; onClose: 
           </div>
           <div>
             <span id="edit-category-label" className="block text-xs font-medium text-stone-600 mb-1.5">Category</span>
-            <div role="group" aria-labelledby="edit-category-label" className="flex flex-wrap gap-2">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setCategory(cat)}
-                  aria-pressed={category === cat}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-full transition-all ${
-                    category === cat
-                      ? 'bg-stone-900 text-white'
-                      : 'bg-white text-stone-600 border border-stone-200 hover:border-stone-300 hover:bg-stone-50'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
+            <BookCategoryPicker id="edit-category-label" value={category} onChange={setCategory} />
           </div>
           <div>
             <label htmlFor="edit-summary" className="block text-xs font-medium text-stone-600 mb-1.5">Summary</label>

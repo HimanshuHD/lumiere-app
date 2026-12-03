@@ -7,6 +7,7 @@ import { CatalogModerationDialog, type CatalogModerationDecision } from '@/compo
 import { CatalogEditionAvailability, CatalogRowActions } from '@/components/CatalogRowActions';
 import { DocumentCover } from '@/components/DocumentCover';
 import { FeaturedPicksAdmin } from '@/components/FeaturedPicksAdmin';
+import { BookCategoriesAdmin } from '@/components/BookCategoriesAdmin';
 import { useToast } from '@/shared/ui';
 import {
   deleteCanonicalCatalogDocument,
@@ -55,6 +56,7 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
   const { data: documents, loading: catalogLoading, error: catalogError, refetch: refreshCatalog } = useCatalogDocuments();
   const [loading, setLoading] = useState(true);
   const [showFeaturedPicks, setShowFeaturedPicks] = useState(false);
+  const [showCategories, setShowCategories] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
@@ -215,7 +217,12 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
         aria-expanded={showFeaturedPicks} onClick={() => setShowFeaturedPicks(value => !value)}>
         {showFeaturedPicks ? 'Hide Featured Picks' : 'Manage Featured Picks'}
       </button>
+      <button type="button" className="mb-4 ml-2 rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-800 hover:bg-stone-100"
+        aria-expanded={showCategories} onClick={() => setShowCategories(value => !value)}>
+        {showCategories ? 'Hide Book Categories' : 'Manage Book Categories'}
+      </button>
       {showFeaturedPicks && <FeaturedPicksAdmin />}
+      {showCategories && <BookCategoriesAdmin />}
 
       {availabilityError && (
         <div role="alert" className="mb-5 rounded border border-red-200 p-4 text-sm text-red-800">
