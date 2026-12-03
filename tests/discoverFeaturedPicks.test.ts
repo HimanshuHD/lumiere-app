@@ -60,6 +60,11 @@ test('only administrators curate ordered picks and discovery removes unavailable
       'The Silent Observer', 'Into the Wild Green', 'Beyond the Horizon', 'Echoes of Empire', 'The Mountain Within',
     ]);
     const starter = await listed();
+    const { rows: [publishFunction] } = await db.query<{ definition: string }>(
+      "SELECT pg_get_functiondef('public.set_discover_featured_picks(uuid[], uuid[])'::regprocedure) AS definition",
+    );
+    // PGlite does not preload the safeupdate extension used by hosted PostgREST.
+    assert.match(publishFunction.definition, /DELETE FROM catalog_moderation\.featured_picks AS pick\s+WHERE pick\.document_id = ANY\(current_ids\);/i);
     await assert.rejects(save(starter, initial.slice(0, 4)), { code: '22023' });
     await assert.rejects(save(starter, [...initial.slice(0, 4), initial[0]]), { code: '22023' });
     await assert.rejects(save(starter, books.slice(1)), { code: '22023' });
