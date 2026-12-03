@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Play } from 'lucide-react';
 import { DISCOVER_ORIGINS, type FeaturedBook } from '@/domain/discover';
+import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverCover } from './DiscoverArtwork';
 
 export function BookMetadata({ book }: { book: Pick<FeaturedBook, 'category' | 'readingTime' | 'origin' | 'format'> }) {
@@ -174,6 +175,7 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
           <button type="button" className="discover-primary" disabled={opening} onClick={() => onRead(current.id)}>
             <Play size={16} aria-hidden="true" /> Read now
           </button>
+          <DiscoverSaveButton key={current.id} book={current} />
           <button type="button" className="discover-text-button" onClick={() => onDetails(current.id)}>Book details</button>
         </div>
       </div>

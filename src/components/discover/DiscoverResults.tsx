@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { listDiscoverBooks } from '@/app/discover-reads';
+import { listDiscoverBooks, listDiscoverHomeRails } from '@/app/discover-reads';
 import { discoverQuery, type DiscoverBook, type DiscoverCursor, type DiscoverFilters } from '@/domain/discover';
 import { DiscoverCover } from './DiscoverArtwork';
+import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverRail } from './DiscoverRail';
 import { BookMetadata } from './FeaturedDiscover';
 import { useDiscoverRead } from './useDiscoverRead';
@@ -13,6 +14,33 @@ export function DiscoverNotice({ children, retry }: { children: string; retry?: 
       {retry && <button type="button" className="discover-text-button" onClick={retry}>Try again</button>}
     </div>
   );
+}
+
+function BookCard({ book, onDetails }: { book: DiscoverBook; onDetails: (id: string) => void }) {
+  return (
+    <article className="discover-book-card">
+      <button type="button" className="discover-book-open" onClick={() => onDetails(book.id)}>
+        <DiscoverCover book={book} />
+        <span className="discover-book-copy">
+          <strong>{book.title}</strong>
+          {book.author && <span className="discover-book-author">{book.author}</span>}
+          <BookMetadata book={book} />
+        </span>
+      </button>
+      <DiscoverSaveButton book={book} />
+    </article>
+  );
+}
+
+export function DiscoverHomeRails({ onDetails }: { onDetails: (id: string) => void }) {
+  const { state, retry } = useDiscoverRead(listDiscoverHomeRails);
+  if (state.status === 'loading') return <DiscoverNotice>Loading more Discover collections…</DiscoverNotice>;
+  if (state.status === 'error') return <DiscoverNotice retry={retry}>Could not load Discover collections.</DiscoverNotice>;
+  return state.data.map(rail => (
+    <DiscoverRail key={rail.key} id={`discover-rail-${rail.key}`} title={rail.title}>
+      {rail.books.map(book => <BookCard key={book.id} book={book} onDetails={onDetails} />)}
+    </DiscoverRail>
+  ));
 }
 
 function BookRail({ title, filters, initial, onDetails }: {
@@ -46,16 +74,7 @@ function BookRail({ title, filters, initial, onDetails }: {
 
   return (
     <DiscoverRail id="discover-books" title={title}>
-      {page.books.map(book => (
-        <button key={book.id} type="button" className="discover-book-card" onClick={() => onDetails(book.id)}>
-          <DiscoverCover book={book} />
-          <span className="discover-book-copy">
-            <strong>{book.title}</strong>
-            {book.author && <span className="discover-book-author">{book.author}</span>}
-            <BookMetadata book={book} />
-          </span>
-        </button>
-      ))}
+      {page.books.map(book => <BookCard key={book.id} book={book} onDetails={onDetails} />)}
       {(page.next || appendState === 'error') && (
         <div className="discover-more">
           {appendState === 'error' && <p role="alert">Could not load more books.</p>}
