@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { Play } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { Pause, Play } from 'lucide-react';
 import { DISCOVER_ORIGINS, type FeaturedBook } from '@/domain/discover';
 import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverCover } from './DiscoverArtwork';
@@ -20,17 +20,18 @@ function relativePosition(index: number, selected: number, count: number) {
   return distance > Math.floor(count / 2) ? distance - count : distance;
 }
 
-const turnDuration = 420;
+const turnDuration = 440;
+const autoplayDelay = 4000;
 const desktop = () => matchMedia('(min-width: 761px)').matches;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function pose(position: number) {
   const slot = Math.min(3, Math.abs(position));
   const side = Math.sign(position);
-  const x = [0, 90, 186, 201][slot] * side;
-  const depth = [12, -94, -162, -290][slot];
-  const tilt = [0, -30, -39, -55][slot] * side;
-  const scale = [1, 0.93, 0.85, 0.6][slot];
+  const x = [0, 76, 166, 190][slot] * side;
+  const depth = [18, -105, -164, -290][slot];
+  const tilt = [0, -35, -46, -55][slot] * side;
+  const scale = [1, 0.95, 0.86, 0.6][slot];
   return `translate3d(calc(-50% + ${x}%), -50%, ${depth}px) rotateY(${tilt}deg) scale(${scale})`;
 }
 
@@ -48,13 +49,18 @@ function turnFrames(from: number, to: number): Keyframe[] {
   ] : [frame(from), frame(to)];
 }
 
-export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
+export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: {
   books: FeaturedBook[];
   opening: boolean;
+  paused: boolean;
   onRead: (id: string) => void;
   onDetails: (id: string) => void;
 }) {
   const [selected, setSelected] = useState(0);
+  const [playing, setPlaying] = useState(() => !reducedMotion());
+  const [hovered, setHovered] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const track = useRef<HTMLDivElement>(null);
   const selectedIndex = useRef(0);
   const targetIndex = useRef(0);
@@ -63,6 +69,8 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
   const focusAfterTurn = useRef(false);
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>();
   const current = books[selected] ?? books[0];
+  const canRotate = books.length > 1;
+  const autoplay = canRotate && playing && !hovered && !keyboardFocus && pageVisible && !paused && !opening;
 
   useLayoutEffect(() => {
     const previous = previousIndex.current;
@@ -89,32 +97,44 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
     clearTimeout(turnTimer.current);
   }, []);
 
-  function center(index: number) {
+  useEffect(() => {
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const onMotionChange = () => { if (motion.matches) setPlaying(false); };
+    const onVisibilityChange = () => setPageVisible(!document.hidden);
+    motion.addEventListener('change', onMotionChange);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      motion.removeEventListener('change', onMotionChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  const center = useCallback((index: number) => {
     const viewport = track.current!;
     const card = viewport.querySelector<HTMLElement>(`[data-pick="${index}"]`)!;
     if (desktop() || viewport.scrollWidth <= viewport.clientWidth) return;
     const cardCenter = card.getBoundingClientRect().left + card.offsetWidth / 2;
     const midpoint = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
     viewport.scrollBy({ left: cardCenter - midpoint });
-  }
+  }, []);
 
-  function select(index: number) {
+  const select = useCallback((index: number) => {
     selectedIndex.current = index;
     setSelected(index);
-  }
+  }, []);
 
-  function advance() {
+  const advance = useCallback(function turnToTarget() {
     const currentIndex = selectedIndex.current;
     const distance = relativePosition(targetIndex.current, currentIndex, books.length);
     if (!distance) return;
     select((currentIndex + Math.sign(distance) + books.length) % books.length);
     turnTimer.current = setTimeout(() => {
       turnTimer.current = undefined;
-      advance();
+      turnToTarget();
     }, turnDuration);
-  }
+  }, [books.length, select]);
 
-  function choose(index: number, focus = false) {
+  const choose = useCallback((index: number, focus = false) => {
     focusAfterTurn.current = focus;
     targetIndex.current = index;
     if (!desktop() || reducedMotion()) {
@@ -125,7 +145,13 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
       return;
     }
     if (!turnTimer.current) advance();
-  }
+  }, [advance, center, select]);
+
+  useEffect(() => {
+    if (!autoplay) return;
+    const timer = setTimeout(() => choose((selected + 1) % books.length), autoplayDelay);
+    return () => clearTimeout(timer);
+  }, [autoplay, books.length, choose, selected]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     let index: number;
@@ -138,6 +164,7 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
       default: return;
     }
     event.preventDefault();
+    setKeyboardFocus(true);
     choose(index, true);
   }
 
@@ -162,10 +189,19 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
   }
 
   return (
-    <section className="discover-feature" aria-labelledby="featured-heading">
+    <section className="discover-feature" aria-labelledby="featured-heading"
+      onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(true); }}
+      onPointerLeave={() => setHovered(false)}>
+      {canRotate && (
+        <button type="button" className="discover-autoplay discover-text-button app-action-secondary"
+          aria-label={playing ? 'Pause Featured Picks autoplay' : 'Play Featured Picks autoplay'}
+          onClick={() => setPlaying(current => !current)}>
+          {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+        </button>
+      )}
       <div className="discover-feature-copy">
         <h2 id="featured-heading">Featured Picks</h2>
-        <div aria-live="polite">
+        <div aria-live={autoplay ? 'off' : 'polite'}>
           <h3>{current.title}</h3>
           {current.author && <p className="discover-feature-author">{current.author}</p>}
           {current.summary && <p className="discover-feature-summary">{current.summary}</p>}
@@ -181,6 +217,8 @@ export function FeaturedDiscover({ books, opening, onRead, onDetails }: {
       </div>
 
       <div ref={track} className="discover-feature-track" role="group" aria-label="Featured book covers"
+        onFocus={event => { if (event.target.matches(':focus-visible')) setKeyboardFocus(true); }}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false); }}
         onKeyDown={onKeyDown} onScroll={onScroll}>
         {books.map((book, index) => {
           const position = relativePosition(index, selected, books.length);

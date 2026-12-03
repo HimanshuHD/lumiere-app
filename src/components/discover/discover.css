@@ -24,12 +24,22 @@
 }
 
 .discover-feature {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(14rem, 0.9fr) minmax(0, 2.5fr);
   gap: clamp(1rem, 3.5vw, 3.5rem);
   align-items: center;
   min-height: 23rem;
-  padding-block: 0.5rem 1.6rem;
+  padding-block: 2.35rem 1.6rem;
+}
+
+.discover-autoplay {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  width: 2.5rem;
+  padding: 0;
 }
 
 .discover-feature-copy h2 {
@@ -410,14 +420,17 @@
 @media (min-width: 761px) {
   .discover-feature-track {
     display: block;
-    height: clamp(18rem, 28vw, 28rem);
+    height: clamp(18rem, 31vw, 31rem);
+    /* Let clicks reach covers behind the transparent z=0 stage plane. */
+    pointer-events: none;
   }
 
   .discover-pick {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: min(24%, 16.5rem);
+    width: min(29%, 19rem);
+    pointer-events: auto;
     transform: var(--pick-pose);
   }
 
@@ -437,7 +450,7 @@
   .discover-feature-copy h2 { margin-bottom: 0.6rem; }
 
   .discover-feature-track {
-    --mobile-pick-width: min(47vw, 12rem);
+    --mobile-pick-width: min(54vw, 14rem);
     justify-content: flex-start;
     gap: 0.6rem;
     padding: 0.85rem calc(50% - var(--mobile-pick-width) / 2) 1rem;

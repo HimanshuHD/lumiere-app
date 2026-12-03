@@ -137,7 +137,7 @@ export function DiscoverPage({ filters, onChange, onRead }: {
       <div className="discover-page">
         <h1 className="sr-only">Discover</h1>
         {featured.state.status === 'success' && featured.state.data.length ? (
-          <FeaturedDiscover books={featured.state.data} opening={opening} onRead={id => void openFeatured(id)} onDetails={showDetails} />
+          <FeaturedDiscover books={featured.state.data} opening={opening} paused={Boolean(detailId)} onRead={id => void openFeatured(id)} onDetails={showDetails} />
         ) : (
           <section className="discover-feature discover-feature-status" aria-labelledby="featured-heading">
             <h2 id="featured-heading">Featured Picks</h2>
