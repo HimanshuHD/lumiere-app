@@ -28,10 +28,10 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 function pose(position: number) {
   const slot = Math.min(3, Math.abs(position));
   const side = Math.sign(position);
-  const x = [0, 62, 116, 146][slot] * side;
-  const depth = [18, -105, -164, -290][slot];
-  const tilt = [0, -35, -46, -55][slot] * side;
-  const scale = [1, 0.95, 0.86, 0.6][slot];
+  const x = [0, 68, 134, 160][slot] * side;
+  const depth = [18, -78, -125, -290][slot];
+  const tilt = [0, -26, -37, -55][slot] * side;
+  const scale = [1, 0.94, 0.87, 0.6][slot];
   return `translate3d(calc(-50% + ${x}%), -50%, ${depth}px) rotateY(${tilt}deg) scale(${scale})`;
 }
 

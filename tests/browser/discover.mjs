@@ -228,11 +228,30 @@ try {
   assert.ok(turn.widest <= 1360, 'Moving cards do not create horizontal page overflow');
   const geometry = await coverTrack.evaluate(track => {
     const card = track.querySelector('[data-position="0"]');
-    return [card.offsetWidth / track.offsetWidth, card.offsetHeight, innerWidth - track.getBoundingClientRect().right];
+    const neighbor = track.querySelector('[data-position="1"]');
+    const outer = track.querySelector('[data-position="2"]');
+    const centered = card.getBoundingClientRect();
+    const adjacent = neighbor.getBoundingClientRect();
+    const far = outer.getBoundingClientRect();
+    const stage = track.getBoundingClientRect();
+    return {
+      width: card.offsetWidth,
+      height: card.offsetHeight,
+      topSpace: centered.top - stage.top,
+      bottomSpace: stage.bottom - centered.bottom,
+      gutter: innerWidth - stage.right,
+      adjacentHeight: adjacent.height,
+      farHeight: far.height,
+      adjacentVisibleWidth: adjacent.right - centered.right,
+      farVisibleWidth: far.right - adjacent.right,
+    };
   });
-  assert.ok(geometry[0] > 0.32, 'The wider cards fit in the existing stage');
-  assert.ok(Math.abs(geometry[1] - 425) <= 1, 'The featured card retains its previous desktop height');
-  assert.ok(geometry[2] >= 40, 'The carousel retains the Discover page gutter');
+  assert.ok(geometry.width < 308 && geometry.height < 425, 'The featured card is smaller at desktop width');
+  assert.ok(geometry.topSpace >= 24 && geometry.bottomSpace >= 24);
+  assert.ok(Math.abs(geometry.topSpace - geometry.bottomSpace) <= 1, 'The selected cover is vertically centered');
+  assert.ok(geometry.adjacentHeight < geometry.height && geometry.farHeight < geometry.adjacentHeight);
+  assert.ok(geometry.adjacentVisibleWidth > 110 && geometry.farVisibleWidth > 110, 'Side covers expose enough artwork');
+  assert.ok(geometry.gutter >= 40, 'The carousel retains the Discover page gutter');
   await coverTrack.locator('[data-position="0"]').focus();
   await page.keyboard.press('Home');
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();

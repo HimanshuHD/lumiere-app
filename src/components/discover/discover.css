@@ -30,7 +30,7 @@
   gap: clamp(1rem, 3.5vw, 3.5rem);
   align-items: center;
   min-height: 23rem;
-  padding-block: 2.35rem 1.6rem;
+  padding-block: 2rem;
 }
 
 .discover-autoplay {
@@ -127,10 +127,7 @@
 
 :is(.discover-page, .discover-dialog) button:disabled { opacity: 0.5; cursor: default; }
 
-.discover-feature-viewport {
-  min-width: 0;
-  container-type: inline-size;
-}
+.discover-feature-viewport { min-width: 0; }
 
 .discover-feature-track {
   position: relative;
@@ -434,12 +431,7 @@
 .discover-details-summary { margin-top: 0.85rem; font: 1.04rem/1.45 var(--font-serif); }
 
 @media (min-width: 761px) {
-  .discover-feature-viewport {
-    overflow: clip;
-    /* Leave space for the raised cover and its shadow without increasing the stage height. */
-    margin-block: -1.5rem;
-    padding-block: 1.5rem;
-  }
+  .discover-feature-viewport { overflow: clip; }
 
   .discover-feature-track {
     display: block;
@@ -452,10 +444,8 @@
     position: absolute;
     left: 50%;
     top: 50%;
-    width: min(34%, 22rem);
-    /* Keep the height of the previous cover and its caption as the card widens. */
-    --previous-caption-height: clamp(4.5rem, calc(4rem + 0.85vw), 4.85rem);
-    height: calc(min(29cqw, 19rem) * 4 / 3 + var(--previous-caption-height));
+    width: min(29.5%, 19.5rem);
+    aspect-ratio: 3 / 4;
     pointer-events: auto;
     transform: var(--pick-pose);
   }
@@ -480,10 +470,10 @@
   .discover-feature-copy h2 { margin-bottom: 0.6rem; }
 
   .discover-feature-track {
-    --mobile-pick-width: min(62vw, 16rem);
+    --mobile-pick-width: min(57vw, 15rem);
     justify-content: flex-start;
     gap: 0.6rem;
-    padding: 0.85rem calc(50% - var(--mobile-pick-width) / 2) 1rem;
+    padding: 1rem calc(50% - var(--mobile-pick-width) / 2);
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
@@ -491,7 +481,7 @@
 
   .discover-feature-track .discover-pick {
     flex: 0 0 var(--mobile-pick-width);
-    height: calc(min(54vw, 14rem) * 4 / 3 + 4.5rem);
+    aspect-ratio: 0.7;
     scroll-snap-align: center;
     transform: none;
   }
