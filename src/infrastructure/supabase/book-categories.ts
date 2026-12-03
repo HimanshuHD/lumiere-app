@@ -9,8 +9,9 @@ export interface BookCategory {
   active: boolean;
 }
 
-export async function listBookCategories(includeInactive = false): Promise<BookCategory[]> {
-  const { data, error } = await supabase.rpc('list_book_categories', { p_include_inactive: includeInactive });
+export async function listBookCategories(includeInactive = false, signal?: AbortSignal): Promise<BookCategory[]> {
+  const request = supabase.rpc('list_book_categories', { p_include_inactive: includeInactive });
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error?.code === 'PGRST202' && !includeInactive) {
     return [...DOCUMENT_CATEGORIES, 'Others'].map((label, index) => ({
       id: label, label, slug: label.toLowerCase(), sortOrder: index, active: true,
