@@ -1,29 +1,15 @@
-import { useCallback, useState } from 'react';
-import { Bookmark, Play, X } from 'lucide-react';
+import { useCallback } from 'react';
+import { Play, X } from 'lucide-react';
 import { getDiscoverBook } from '@/app/discover-reads';
-import { useDiscoverMembership } from '@/hooks/useData';
 import type { DiscoverBookDetails } from '@/domain/discover';
 import { Modal } from '@/shared/ui';
 import { DiscoverCover } from './DiscoverArtwork';
+import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverNotice } from './DiscoverResults';
 import { BookMetadata } from './FeaturedDiscover';
 import { useDiscoverRead } from './useDiscoverRead';
 
 function DetailContent({ book, onRead }: { book: DiscoverBookDetails; onRead: (id: string) => void }) {
-  const membership = useDiscoverMembership(book);
-  const [saved, setSaved] = useState(book.isSaved);
-  const [saveError, setSaveError] = useState(false);
-
-  async function toggleSave() {
-    setSaveError(false);
-    try {
-      await membership.setSaved(!saved);
-      setSaved(!saved);
-    } catch {
-      setSaveError(true);
-    }
-  }
-
   return (
     <div className="discover-details-content">
       <DiscoverCover book={book} eager />
@@ -33,16 +19,11 @@ function DetailContent({ book, onRead }: { book: DiscoverBookDetails; onRead: (i
         <BookMetadata book={book} />
         {book.summary && <p className="discover-details-summary">{book.summary}</p>}
         <div className="discover-actions">
-          <button type="button" className="discover-primary" onClick={() => onRead(book.id)}>
+          <button type="button" className="discover-primary app-action-primary" onClick={() => onRead(book.id)}>
             <Play size={16} aria-hidden="true" /> Read now
           </button>
-          {book.canSave && (
-            <button type="button" className="discover-text-button" disabled={membership.busy} onClick={() => void toggleSave()}>
-              <Bookmark size={16} aria-hidden="true" /> {saved ? 'Remove from My Library' : 'Save to My Library'}
-            </button>
-          )}
+          <DiscoverSaveButton book={book} />
         </div>
-        {saveError && <p role="alert">Could not update My Library. Please try again.</p>}
       </div>
     </div>
   );

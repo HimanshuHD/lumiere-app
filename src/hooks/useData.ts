@@ -88,15 +88,22 @@ export function usePersonalMembership(document: MembershipDocument) {
 }
 
 /** Discover receives viewer-specific eligibility without exposing the uploader identity. */
-export function useDiscoverMembership(document: { id: string; canSave: boolean }) {
+export function useDiscoverMembership(
+  document: { id: string; canSave: boolean },
+  checkEligibility: (id: string) => Promise<boolean>,
+) {
   const { busy, change } = useMembershipMutation(document.id);
   return {
     busy,
     setSaved(next: boolean) {
       if (!document.canSave) return Promise.reject(new Error('This book cannot be saved.'));
-      return change(userId => next
-        ? supabaseCatalogCollectionStore.addMembership(userId, document.id)
-        : supabaseCatalogCollectionStore.removeMembership(userId, document.id));
+      return change(async userId => {
+        if (!next) return supabaseCatalogCollectionStore.removeMembership(userId, document.id);
+        if (!(await checkEligibility(document.id)) || !isActiveAccount(userId)) {
+          throw new Error('This book is unavailable in Discover.');
+        }
+        return supabaseCatalogCollectionStore.addMembership(userId, document.id);
+      });
     },
   };
 }

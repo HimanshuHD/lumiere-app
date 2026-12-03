@@ -50,9 +50,17 @@ test('Discover filters and paginates eligible metadata, even for an administrato
       )).rows;
     }
 
+    const rails = () => db.query<{ rail_key: string; id: string; origin: string }>('SELECT * FROM public.list_discover_home_rails()');
+    const saveStates = (ids: string[]) => db.query<{ id: string; can_save: boolean; is_saved: boolean }>(
+      'SELECT * FROM public.get_discover_save_states($1)', [ids],
+    );
+
     await db.exec('SET ROLE anon');
     await assert.rejects(list('', '', '', ''), { code: '42501' });
     await assert.rejects(details(id(4)), { code: '42501' });
+
+    await assert.rejects(rails(), { code: '42501' });
+    await assert.rejects(saveStates([id(4)]), { code: '42501' });
 
     await signIn(reader);
     const before = await details(id(2));
@@ -68,6 +76,16 @@ test('Discover filters and paginates eligible metadata, even for an administrato
       assert.deepEqual(await details(id(2)), []);
       assert.deepEqual(await details(id(3)), []);
       assert.deepEqual(await details(id(5)), []);
+      const { rows } = await rails();
+      const demo = rows.filter(row => row.rail_key === 'demo');
+      assert.ok(demo.length > 0 && demo.every(row => row.origin === 'demo'));
+      assert.equal(new Set(rows.map(row => row.rail_key)).size, 3);
+      const science = rows.filter(row => row.rail_key === 'category-science');
+      assert.deepEqual(science.map(row => row.id), Array.from({ length: 12 }, (_, index) => id(24 - index)));
+      const hidden = new Set([id(2), id(3), id(5)]);
+      assert.ok(rows.every(row => !hidden.has(row.id)));
+      const states = (await saveStates([id(2), id(3), id(4), id(5)])).rows;
+      assert.deepEqual(states, [{ id: id(4), can_save: account !== owner, is_saved: false }]);
       assert.ok((await list('', '', 'demo', 'txt')).length > 0);
       assert.deepEqual(await list('Galaxy atlas 2', 'history', '', ''), []);
       assert.deepEqual(await list('', 'science', 'catalog_import', 'pdf'), []);
@@ -94,6 +112,7 @@ test('Discover filters and paginates eligible metadata, even for an administrato
     assert.equal(book.is_saved, false);
     await db.query('INSERT INTO public.document_library_memberships (user_id, document_id) VALUES ($1, $2)', [reader, id(4)]);
     assert.equal((await details(id(4)))[0].is_saved, true);
+    assert.equal((await saveStates([id(4)])).rows[0].is_saved, true);
     await signIn(owner);
     const [owned] = await details(id(4));
     assert.equal(owned.can_save, false);

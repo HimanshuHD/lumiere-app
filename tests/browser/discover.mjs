@@ -66,7 +66,18 @@ try {
     if (path.endsWith('/profiles')) response = { full_name: 'Discover reader', avatar_url: null };
     if (path.endsWith('/rpc/current_catalog_role')) response = 'user';
     if (path.endsWith('/rpc/list_book_categories')) response = categories;
-    if (path.endsWith('/rpc/list_discover_featured_picks')) response = picks;
+    if (path.endsWith('/rpc/list_discover_featured_picks')) response = picks.map((book, index) => index === 3 ? shared : book);
+    if (path.endsWith('/rpc/list_discover_home_rails')) {
+      response = [
+        { ...demo, rail_key: 'demo', rail_title: 'Demo Stories' },
+        { ...shared, rail_key: 'category-science', rail_title: 'Science' },
+        { ...demo, rail_key: 'category-fiction', rail_title: 'Fiction' },
+      ];
+    }
+    if (path.endsWith('/rpc/get_discover_save_states')) {
+      response = body.p_ids.filter(id => id !== shared.id || !unavailable)
+        .map(id => ({ id, can_save: id === shared.id, is_saved: id === shared.id && saved }));
+    }
     if (path.endsWith('/rpc/list_discover_books')) {
       reads.push(body);
       if (failNextList) {
@@ -118,19 +129,71 @@ try {
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  await page.getByRole('heading', { name: 'Demo Stories', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Science', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
+  const recent = page.getByRole('region', { name: 'Recently added' });
+  const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
+  const saveButton = scope => scope.getByRole('button', { name: 'Save to My Library: Shared Astronomy' });
+  const removeButton = scope => scope.getByRole('button', { name: 'Remove from My Library: Shared Astronomy' });
+  await saveButton(recent).click();
+  await removeButton(scienceRail).waitFor();
+  await removeButton(scienceRail).click();
+  await saveButton(recent).waitFor();
+
   await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
   const themeToggle = page.getByRole('button', { name: 'Dark theme' });
+  const importTrigger = page.getByRole('button', { name: 'Import Books', exact: true });
+  const accountTrigger = page.getByRole('button', { name: 'Discover reader', exact: true });
+  const controlStyle = trigger => trigger.evaluate(async element => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { backgroundColor, borderColor, color } = getComputedStyle(element);
+    return [backgroundColor, borderColor, color];
+  });
   for (const theme of ['light', 'dark']) {
     await page.waitForFunction(value => document.documentElement.dataset.appTheme === value, theme);
     await page.waitForFunction(value => {
       const node = document.querySelector('.discover-text-button');
-      const expected = value === 'dark' ? 'rgb(18, 47, 34)' : 'rgb(255, 252, 243)';
+      const expected = value === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
       return node && getComputedStyle(node).backgroundColor === expected;
     }, theme);
     const violations = await page.evaluate(async () =>
       (await window.axe.run('.discover-page')).violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, detail: node.failureSummary })) })),
     );
     assert.deepEqual(violations, [], `Discover accessibility in ${theme} theme`);
+    const palette = await page.evaluate(() => {
+      const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+      return [color('.app-header'), color('.app-footer'), color('.discover-primary')];
+    });
+    assert.deepEqual(palette, theme === 'dark'
+      ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
+      : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
+    const [chrome, , primary] = palette;
+    const [border, ink, hover, activeInk] = theme === 'dark'
+      ? ['rgb(54, 82, 65)', 'rgb(209, 211, 187)', 'rgb(18, 47, 34)', 'rgb(35, 25, 15)']
+      : ['rgb(215, 204, 175)', 'rgb(36, 44, 33)', 'rgb(248, 244, 233)', 'rgb(255, 255, 255)'];
+    for (const trigger of [themeToggle, importTrigger, accountTrigger]) {
+      await page.mouse.move(4, 4);
+      assert.deepEqual(await controlStyle(trigger), [chrome, border, ink]);
+      await trigger.hover();
+      assert.deepEqual(await controlStyle(trigger), [hover, border, ink]);
+      if (trigger === themeToggle) continue;
+      await trigger.click();
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+      assert.deepEqual(await controlStyle(trigger), [primary, primary, activeInk]);
+      await page.keyboard.press('Escape');
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+      assert.deepEqual(await controlStyle(trigger), [hover, border, ink]);
+    }
+    const caption = coverTrack.locator('[data-position="0"] .discover-pick-caption');
+    const captionStyle = await caption.evaluate(element => {
+      const { position, backgroundImage, boxShadow } = getComputedStyle(element);
+      return { position, backgroundImage, boxShadow };
+    });
+    assert.equal(captionStyle.position, 'absolute');
+    assert.ok(captionStyle.backgroundImage.includes(chrome));
+    assert.ok(captionStyle.boxShadow.includes(chrome));
+    assert.equal(await page.locator('#discover-categories').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
     await themeToggle.click();
   }
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).focus();
@@ -138,6 +201,99 @@ try {
   await page.keyboard.press('ArrowRight');
   await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
   assert.equal(await coverTrack.getByRole('button', {name: picks[1].title}).evaluate(element => element === document.activeElement), true);
+  await page.keyboard.press('Home');
+
+  await page.getByRole('button', { name: 'Play Featured Picks autoplay' }).waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  const farRightCover = coverTrack.getByRole('button', { name: picks[2].title });
+  await page.evaluate(() => {
+    const track = document.querySelector('.discover-feature-track');
+    window.featuredTurn = new Promise(resolve => {
+      const selected = new Set();
+      let widest = 0;
+      const sample = () => {
+        selected.add(track.querySelector('[aria-pressed="true"]').dataset.pick);
+        widest = Math.max(widest, document.documentElement.scrollWidth);
+        if (!selected.has('2') || track.getAnimations({ subtree: true }).length) requestAnimationFrame(sample);
+        else resolve({ selected: [...selected], widest });
+      };
+      requestAnimationFrame(sample);
+    });
+  });
+  await farRightCover.click();
+  await coverTrack.getByRole('button', { name: picks[2].title, pressed: true }).waitFor();
+  const turn = await page.evaluate(() => window.featuredTurn);
+  assert.ok(turn.selected.every(index => index === '0' || index === '2'), 'A two-place selection takes one turn');
+  assert.ok(turn.widest <= 1360, 'Moving cards do not create horizontal page overflow');
+  const geometry = await coverTrack.evaluate(track => {
+    const card = track.querySelector('[data-position="0"]');
+    const neighbor = track.querySelector('[data-position="1"]');
+    const outer = track.querySelector('[data-position="2"]');
+    const centered = card.getBoundingClientRect();
+    const adjacent = neighbor.getBoundingClientRect();
+    const far = outer.getBoundingClientRect();
+    const stage = track.getBoundingClientRect();
+    return {
+      width: card.offsetWidth,
+      height: card.offsetHeight,
+      topSpace: centered.top - stage.top,
+      bottomSpace: stage.bottom - centered.bottom,
+      gutter: innerWidth - stage.right,
+      adjacentHeight: adjacent.height,
+      farHeight: far.height,
+      adjacentVisibleWidth: adjacent.right - centered.right,
+      farVisibleWidth: far.right - adjacent.right,
+    };
+  });
+  assert.ok(geometry.width < 308 && geometry.height < 425, 'The featured card is smaller at desktop width');
+  assert.ok(geometry.topSpace >= 24 && geometry.bottomSpace >= 24);
+  assert.ok(Math.abs(geometry.topSpace - geometry.bottomSpace) <= 1, 'The selected cover is vertically centered');
+  assert.ok(geometry.adjacentHeight < geometry.height && geometry.farHeight < geometry.adjacentHeight);
+  assert.ok(geometry.adjacentVisibleWidth > 110 && geometry.farVisibleWidth > 110, 'Side covers expose enough artwork');
+  assert.ok(geometry.gutter >= 40, 'The carousel retains the Discover page gutter');
+  await coverTrack.locator('[data-position="0"]').focus();
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
+
+  const rightCover = coverTrack.getByRole('button', { name: picks[1].title });
+  await rightCover.click();
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-pick]')).some(card => card.getAnimations().length));
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
+
+  const playAutoplay = page.getByRole('button', { name: 'Play Featured Picks autoplay' });
+  const pauseAutoplay = page.getByRole('button', { name: 'Pause Featured Picks autoplay' });
+  await playAutoplay.click();
+  await rightCover.hover();
+  await page.waitForTimeout(4300);
+  assert.equal(await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).count(), 1);
+  await page.mouse.move(4, 4);
+  const resumedAt = Date.now();
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor({ timeout: 6500 });
+  assert.ok(Date.now() - resumedAt >= 3800, 'Autoplay should give each featured book four seconds');
+  await pauseAutoplay.click();
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(4300);
+  assert.equal(await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).count(), 1);
+
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).focus();
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-pick]')).some(card =>
+    card.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.transform?.includes('-355px'))),
+  ));
+  await page.keyboard.press('ArrowLeft');
+  const featured = page.getByRole('region', { name: 'Featured Picks' });
+  await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).waitFor();
+  await saveButton(featured).click();
+  await removeButton(recent).waitFor();
+  await removeButton(featured).click();
+  await saveButton(recent).waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).focus();
   await page.keyboard.press('Home');
 
   const science = page.getByRole('button', { name: 'Science', exact: true });
@@ -148,8 +304,9 @@ try {
   await page.getByRole('searchbox').fill('Astronomy');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL('**/discover?q=Astronomy&category=science&origin=user_upload&format=txt');
-  const sharedCard = page.getByRole('button', { name: /Shared Astronomy/ });
+  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: /^Shared Astronomy/ });
   await sharedCard.waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Demo Stories', exact: true }).count(), 0);
   const beforeReload = libraryReads;
   await page.reload();
   await page.getByRole('searchbox').waitFor();
@@ -186,6 +343,10 @@ try {
   await page.keyboard.press('Escape');
 
   unavailable = true;
+  const filtered = page.getByRole('region', { name: 'Discover results' });
+  await saveButton(filtered).click();
+  await filtered.getByRole('alert').getByText('Could not update My Library. Please try again.').waitFor();
+  assert.equal(saved, false);
   await sharedCard.click();
   await dialog.getByText('This book is unavailable in Discover.').waitFor();
   assert.equal(await dialog.getByText(shared.title, { exact: true }).count(), 0);
@@ -209,7 +370,7 @@ try {
   await page.getByRole('button', { name: 'Next all categories' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await context.close();
-  console.log('PASS: Discover routing, filtering, keyboard and mobile scrolling, save, open, and recovery states.');
+  console.log('PASS: Discover palette, carousel clicks and autoplay, filtering, keyboard and mobile scrolling, save, open, and recovery states.');
 } finally {
   await browser.close();
   await server?.close();

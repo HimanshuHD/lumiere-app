@@ -46,7 +46,9 @@ export function discoverQuery(filters?: DiscoverFilters): string {
   return params.size ? '?' + params.toString() : '';
 }
 
-export type DiscoverBook = {
+export type DiscoverSaveState = { canSave: boolean; isSaved: boolean };
+
+export type DiscoverBook = DiscoverSaveState & {
   id: string;
   title: string;
   author: string;
@@ -57,5 +59,6 @@ export type DiscoverBook = {
   format: string | null;
 };
 export type FeaturedBook = DiscoverBook & { summary: string };
-export type DiscoverBookDetails = FeaturedBook & { canSave: boolean; isSaved: boolean };
+export type DiscoverBookDetails = FeaturedBook;
+export type DiscoverHomeRail = { key: string; title: string; books: DiscoverBook[] };
 export type DiscoverCursor = { createdAt: string; id: string };

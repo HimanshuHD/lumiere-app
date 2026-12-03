@@ -113,11 +113,7 @@ function AppContent() {
                   key={key}
                   onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    view === key && !activeDoc
-                      ? 'bg-stone-900 text-white'
-                      : 'text-stone-600 hover:text-stone-800 hover:bg-stone-100'
-                  }`}
+                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
                 >
                   <Icon className="w-4 h-4" />
                   {label}
@@ -151,9 +147,7 @@ function AppContent() {
               key={key}
               onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-              className={`shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                view === key && !activeDoc ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
-              }`}
+              className="app-nav-link shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
             >
               <Icon className="w-3.5 h-3.5" />
               {label}
@@ -230,7 +224,7 @@ function AppContent() {
 
       {/* Footer (hidden in reader view) */}
       {!activeDoc && (
-        <footer className="theme-scope border-t border-stone-200 mt-8">
+        <footer className="app-footer theme-scope border-t border-stone-200 mt-8">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between">
             <div className="flex items-center gap-2 text-stone-600 text-xs">
               <BrandLogo className="w-6 h-5" />

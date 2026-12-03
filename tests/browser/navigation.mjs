@@ -194,7 +194,7 @@ try{
   await startup.page.getByPlaceholder('you@example.com').waitFor();
   await startup.page.locator('#startup-screen').waitFor({ state: 'detached' });
   assert.equal(await startup.page.locator('.theme-toggle').getAttribute('aria-pressed'), 'true');
-  assert.equal(await startup.page.evaluate(() => getComputedStyle(document.querySelector('.auth-screen')).backgroundColor), 'rgb(23, 35, 31)');
+  assert.equal(await startup.page.evaluate(() => getComputedStyle(document.querySelector('.auth-screen')).backgroundColor), 'rgb(10, 34, 24)');
   await startup.page.getByRole('button', { name: 'Dark theme', exact: true }).click();
   assert.equal(await startup.page.evaluate(() => document.documentElement.dataset.appTheme), 'light');
   assert.equal(await startup.page.locator('#startup-screen, #root[inert]').count(), 0);

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="alternate icon" href="%BASE_URL%favicon.ico" />
-    <meta name="theme-color" content="#f7f5ef" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Lumiere is a reading space for organizing your library and getting back to your books." />
     <title>Lumiere · Your reading space</title>
     <script>
@@ -17,27 +17,37 @@
     </script>
     <style>
 :root {
-  --app-bg: #f7f5ef;
-  --app-ink: #273b36;
-  --app-muted: #647268;
-  --app-accent: #a46a45;
-  --app-border: #e7e2d8;
-  --app-surface: #fffdf8;
-  --app-soft: #eeeae1;
-  --app-on-accent: #ffffff;
-  --app-button: #a06843;
+  --app-bg: #f8f4e9;
+  --app-ink: #242c21;
+  --app-muted: #55594b;
+  --app-accent: #805019;
+  --app-border: #d7ccaf;
+  --app-surface: #fffcf3;
+  --app-soft: #eae6d7;
+  --app-chrome: #ffffff;
+  --app-primary-bg: #805019;
+  --app-primary-hover: #693f11;
+  --app-primary-ink: #ffffff;
+  --app-secondary-bg: #ffffff;
+  --app-header-control-ink: var(--app-ink);
+  --app-control-hover: var(--app-bg);
   color-scheme: light;
 }
 :root[data-app-theme="dark"] {
-  --app-bg: #17231f;
-  --app-ink: #f1eee5;
-  --app-muted: #b7c0b7;
-  --app-accent: #d19a70;
-  --app-border: #2d3b33;
-  --app-surface: #1e2c26;
-  --app-soft: #293a31;
-  --app-on-accent: #17231f;
-  --app-button: #d19a70;
+  --app-bg: #0a2218;
+  --app-ink: #fff4df;
+  --app-muted: #d1d3bb;
+  --app-accent: #f0bd73;
+  --app-border: #365241;
+  --app-surface: #122f22;
+  --app-soft: #1b392a;
+  --app-chrome: #000000;
+  --app-primary-bg: #ebb476;
+  --app-primary-hover: #ffd198;
+  --app-primary-ink: #23190f;
+  --app-secondary-bg: var(--app-chrome);
+  --app-header-control-ink: var(--app-muted);
+  --app-control-hover: var(--app-surface);
   color-scheme: dark;
 }
 html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
@@ -52,12 +62,13 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   padding: 4px;
   border: 1px solid var(--app-border);
   border-radius: 24px;
-  background: var(--app-surface);
-  color: var(--app-muted);
+  background: var(--app-chrome);
+  color: var(--app-header-control-ink);
   cursor: pointer;
   isolation: isolate;
   transition: background-color 300ms, border-color 300ms;
 }
+.theme-toggle:hover { background: var(--app-control-hover); }
 .theme-toggle::before {
   content: '';
   position: absolute;
@@ -66,8 +77,8 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--app-accent);
-  box-shadow: 0 2px 6px #17231f18;
+  background: var(--app-primary-bg);
+  box-shadow: 0 2px 6px #0a221818;
   transition: transform 360ms cubic-bezier(.22, 1, .36, 1), background-color 300ms;
 }
 [data-app-theme="dark"] .theme-toggle::before { transform: translateX(36px); }
@@ -78,9 +89,9 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   flex-shrink: 0;
   transition: transform 360ms, color 300ms;
 }
-.theme-toggle .theme-sun { color: var(--app-on-accent); }
-[data-app-theme="dark"] .theme-toggle .theme-sun { color: var(--app-muted); transform: rotate(90deg); }
-[data-app-theme="dark"] .theme-toggle .theme-moon { color: var(--app-on-accent); transform: rotate(-12deg); }
+.theme-toggle .theme-sun { color: var(--app-primary-ink); }
+[data-app-theme="dark"] .theme-toggle .theme-sun { color: var(--app-header-control-ink); transform: rotate(90deg); }
+[data-app-theme="dark"] .theme-toggle .theme-moon { color: var(--app-primary-ink); transform: rotate(-12deg); }
 .theme-toggle:focus-visible, #startup-retry:focus-visible {
   outline: 2px solid var(--app-accent);
   outline-offset: 4px;
@@ -196,7 +207,7 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   function applyTheme(theme, save = false) {
     const next = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.appTheme = next;
-    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#17231f' : '#f7f5ef';
+    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#000000' : '#ffffff';
     toggle.setAttribute('aria-pressed', String(next === 'dark'));
     if (save) {
       preference = next;
