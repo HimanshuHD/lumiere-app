@@ -429,6 +429,10 @@
     transform: var(--pick-pose);
   }
 
+  .discover-pick[data-position^="-"] .discover-pick-caption { padding-inline-end: 1.15rem; }
+  .discover-pick[data-position="1"] .discover-pick-caption,
+  .discover-pick[data-position="2"] .discover-pick-caption { padding-inline-start: 1.15rem; }
+
   .discover-pick:not([data-position="-2"], [data-position="-1"], [data-position="0"], [data-position="1"], [data-position="2"]) {
     opacity: 0;
     visibility: hidden;
