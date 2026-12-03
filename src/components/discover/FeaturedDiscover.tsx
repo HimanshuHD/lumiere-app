@@ -28,7 +28,7 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 function pose(position: number) {
   const slot = Math.min(3, Math.abs(position));
   const side = Math.sign(position);
-  const x = [0, 76, 166, 190][slot] * side;
+  const x = [0, 62, 116, 146][slot] * side;
   const depth = [18, -105, -164, -290][slot];
   const tilt = [0, -35, -46, -55][slot] * side;
   const scale = [1, 0.95, 0.86, 0.6][slot];
@@ -40,13 +40,13 @@ function frame(position: number): Keyframe {
   return { transform: pose(position), opacity: visible ? 1 : 0, visibility: visible ? 'visible' : 'hidden' };
 }
 
-function turnFrames(from: number, to: number): Keyframe[] {
-  const crossesBack = Math.sign(from) !== Math.sign(to) && Math.abs(from) + Math.abs(to) >= 4;
+function turnFrames(start: Keyframe, from: number, to: number, distance: number): Keyframe[] {
+  const crossesBack = Math.sign(from) !== Math.sign(to) && Math.abs(to - from) > distance;
   return crossesBack ? [
-    frame(from),
+    start,
     { transform: 'translate3d(-50%, -50%, -355px) rotateY(0deg) scale(0.64)', opacity: 0.75, visibility: 'visible', offset: 0.5 },
     frame(to),
-  ] : [frame(from), frame(to)];
+  ] : [start, frame(to)];
 }
 
 export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: {
@@ -63,9 +63,8 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const track = useRef<HTMLDivElement>(null);
   const selectedIndex = useRef(0);
-  const targetIndex = useRef(0);
   const previousIndex = useRef(0);
-  const turnTimer = useRef<ReturnType<typeof setTimeout>>();
+  const interruptedFrames = useRef(new Map<HTMLButtonElement, Keyframe>());
   const focusAfterTurn = useRef(false);
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>();
   const current = books[selected] ?? books[0];
@@ -77,13 +76,20 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
     previousIndex.current = selected;
     const cards = Array.from(track.current!.querySelectorAll<HTMLButtonElement>('[data-pick]'));
     const animations: Animation[] = [];
+    const starts = interruptedFrames.current;
+    interruptedFrames.current = new Map();
 
     if (desktop() && !reducedMotion() && previous !== selected) {
+      const distance = Math.abs(relativePosition(selected, previous, books.length));
       for (const [index, card] of cards.entries()) {
         const from = relativePosition(index, previous, books.length);
         const to = relativePosition(index, selected, books.length);
-        if (Math.abs(from) > 2 && Math.abs(to) > 2) continue;
-        animations.push(card.animate(turnFrames(from, to), { duration: turnDuration, easing: 'cubic-bezier(.32, .12, .24, 1)' }));
+        const start = starts.get(card);
+        if (!start && Math.abs(from) > 2 && Math.abs(to) > 2) continue;
+        animations.push(card.animate(turnFrames(start ?? frame(from), from, to, distance), {
+          duration: turnDuration,
+          easing: 'cubic-bezier(.32, .12, .24, 1)',
+        }));
       }
     }
     if (focusAfterTurn.current && track.current?.contains(document.activeElement)) {
@@ -92,10 +98,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
     return () => animations.forEach(animation => animation.cancel());
   }, [selected, books.length]);
 
-  useEffect(() => () => {
-    clearTimeout(scrollTimer.current);
-    clearTimeout(turnTimer.current);
-  }, []);
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
 
   useEffect(() => {
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -123,29 +126,19 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
     setSelected(index);
   }, []);
 
-  const advance = useCallback(function turnToTarget() {
-    const currentIndex = selectedIndex.current;
-    const distance = relativePosition(targetIndex.current, currentIndex, books.length);
-    if (!distance) return;
-    select((currentIndex + Math.sign(distance) + books.length) % books.length);
-    turnTimer.current = setTimeout(() => {
-      turnTimer.current = undefined;
-      turnToTarget();
-    }, turnDuration);
-  }, [books.length, select]);
-
   const choose = useCallback((index: number, focus = false) => {
     focusAfterTurn.current = focus;
-    targetIndex.current = index;
-    if (!desktop() || reducedMotion()) {
-      clearTimeout(turnTimer.current);
-      turnTimer.current = undefined;
-      select(index);
-      center(index);
-      return;
+    if (desktop() && !reducedMotion() && index !== selectedIndex.current) {
+      // Retarget from the on-screen pose if the user interrupts a turn.
+      for (const card of track.current!.querySelectorAll<HTMLButtonElement>('[data-pick]')) {
+        if (!card.getAnimations().some(animation => animation.playState === 'running')) continue;
+        const { transform, opacity, visibility } = getComputedStyle(card);
+        interruptedFrames.current.set(card, { transform, opacity, visibility });
+      }
     }
-    if (!turnTimer.current) advance();
-  }, [advance, center, select]);
+    select(index);
+    center(index);
+  }, [center, select]);
 
   useEffect(() => {
     if (!autoplay) return;
@@ -155,7 +148,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     let index: number;
-    const intended = targetIndex.current;
+    const intended = selectedIndex.current;
     switch (event.key) {
       case 'ArrowRight': index = (intended + 1) % books.length; break;
       case 'ArrowLeft': index = (intended - 1 + books.length) % books.length; break;
@@ -183,7 +176,6 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
         if (offset < distance) { distance = offset; closest = index; }
       }
       if (focusAfterTurn.current && !viewport.contains(document.activeElement)) focusAfterTurn.current = false;
-      targetIndex.current = closest;
       select(closest);
     }, 120);
   }
@@ -216,29 +208,31 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
         </div>
       </div>
 
-      <div ref={track} className="discover-feature-track" role="group" aria-label="Featured book covers"
-        onFocus={event => { if (event.target.matches(':focus-visible')) setKeyboardFocus(true); }}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false); }}
-        onKeyDown={onKeyDown} onScroll={onScroll}>
-        {books.map((book, index) => {
-          const position = relativePosition(index, selected, books.length);
-          return (
-            <button type="button" key={book.id} data-pick={index} data-position={position}
-              className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}
-              tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
-              onClick={() => choose(index, true)}>
-              <DiscoverCover book={book} eager={index === selected} />
-              <span className="discover-pick-caption">
-                <strong>{book.title}</strong>
-                {book.author && <span>{book.author}</span>}
-                <span className="discover-pick-meta">
-                  {book.category && <span>{book.category}</span>}
-                  {!!book.readingTime && <span>{book.readingTime} min read</span>}
+      <div className="discover-feature-viewport">
+        <div ref={track} className="discover-feature-track" role="group" aria-label="Featured book covers"
+          onFocus={event => { if (event.target.matches(':focus-visible')) setKeyboardFocus(true); }}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false); }}
+          onKeyDown={onKeyDown} onScroll={onScroll}>
+          {books.map((book, index) => {
+            const position = relativePosition(index, selected, books.length);
+            return (
+              <button type="button" key={book.id} data-pick={index} data-position={position}
+                className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}
+                tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
+                onClick={() => choose(index, true)}>
+                <DiscoverCover book={book} eager={index === selected} />
+                <span className="discover-pick-caption">
+                  <strong>{book.title}</strong>
+                  {book.author && <span>{book.author}</span>}
+                  <span className="discover-pick-meta">
+                    {book.category && <span>{book.category}</span>}
+                    {!!book.readingTime && <span>{book.readingTime} min read</span>}
+                  </span>
                 </span>
-              </span>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

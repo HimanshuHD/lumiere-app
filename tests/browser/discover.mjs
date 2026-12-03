@@ -143,11 +143,18 @@ try {
 
   await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
   const themeToggle = page.getByRole('button', { name: 'Dark theme' });
+  const importTrigger = page.getByRole('button', { name: 'Import Books', exact: true });
+  const accountTrigger = page.getByRole('button', { name: 'Discover reader', exact: true });
+  const controlStyle = trigger => trigger.evaluate(async element => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { backgroundColor, borderColor, color } = getComputedStyle(element);
+    return [backgroundColor, borderColor, color];
+  });
   for (const theme of ['light', 'dark']) {
     await page.waitForFunction(value => document.documentElement.dataset.appTheme === value, theme);
     await page.waitForFunction(value => {
       const node = document.querySelector('.discover-text-button');
-      const expected = value === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 252, 243)';
+      const expected = value === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
       return node && getComputedStyle(node).backgroundColor === expected;
     }, theme);
     const violations = await page.evaluate(async () =>
@@ -161,6 +168,31 @@ try {
     assert.deepEqual(palette, theme === 'dark'
       ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
       : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
+    const [chrome, , primary] = palette;
+    const [border, ink, hover, activeInk] = theme === 'dark'
+      ? ['rgb(54, 82, 65)', 'rgb(209, 211, 187)', 'rgb(18, 47, 34)', 'rgb(35, 25, 15)']
+      : ['rgb(215, 204, 175)', 'rgb(36, 44, 33)', 'rgb(248, 244, 233)', 'rgb(255, 255, 255)'];
+    for (const trigger of [themeToggle, importTrigger, accountTrigger]) {
+      await page.mouse.move(4, 4);
+      assert.deepEqual(await controlStyle(trigger), [chrome, border, ink]);
+      await trigger.hover();
+      assert.deepEqual(await controlStyle(trigger), [hover, border, ink]);
+      if (trigger === themeToggle) continue;
+      await trigger.click();
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+      assert.deepEqual(await controlStyle(trigger), [primary, primary, activeInk]);
+      await page.keyboard.press('Escape');
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+      assert.deepEqual(await controlStyle(trigger), [hover, border, ink]);
+    }
+    const caption = coverTrack.locator('[data-position="0"] .discover-pick-caption');
+    const captionStyle = await caption.evaluate(element => {
+      const { position, backgroundImage, boxShadow } = getComputedStyle(element);
+      return { position, backgroundImage, boxShadow };
+    });
+    assert.equal(captionStyle.position, 'absolute');
+    assert.ok(captionStyle.backgroundImage.includes(chrome));
+    assert.ok(captionStyle.boxShadow.includes(chrome));
     assert.equal(await page.locator('#discover-categories').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
     await themeToggle.click();
   }
@@ -173,6 +205,37 @@ try {
 
   await page.getByRole('button', { name: 'Play Featured Picks autoplay' }).waitFor();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  const farRightCover = coverTrack.getByRole('button', { name: picks[2].title });
+  await page.evaluate(() => {
+    const track = document.querySelector('.discover-feature-track');
+    window.featuredTurn = new Promise(resolve => {
+      const selected = new Set();
+      let widest = 0;
+      const sample = () => {
+        selected.add(track.querySelector('[aria-pressed="true"]').dataset.pick);
+        widest = Math.max(widest, document.documentElement.scrollWidth);
+        if (!selected.has('2') || track.getAnimations({ subtree: true }).length) requestAnimationFrame(sample);
+        else resolve({ selected: [...selected], widest });
+      };
+      requestAnimationFrame(sample);
+    });
+  });
+  await farRightCover.click();
+  await coverTrack.getByRole('button', { name: picks[2].title, pressed: true }).waitFor();
+  const turn = await page.evaluate(() => window.featuredTurn);
+  assert.ok(turn.selected.every(index => index === '0' || index === '2'), 'A two-place selection takes one turn');
+  assert.ok(turn.widest <= 1360, 'Moving cards do not create horizontal page overflow');
+  const geometry = await coverTrack.evaluate(track => {
+    const card = track.querySelector('[data-position="0"]');
+    return [card.offsetWidth / track.offsetWidth, card.offsetHeight, innerWidth - track.getBoundingClientRect().right];
+  });
+  assert.ok(geometry[0] > 0.32, 'The wider cards fit in the existing stage');
+  assert.ok(Math.abs(geometry[1] - 425) <= 1, 'The featured card retains its previous desktop height');
+  assert.ok(geometry[2] >= 40, 'The carousel retains the Discover page gutter');
+  await coverTrack.locator('[data-position="0"]').focus();
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
 
   const rightCover = coverTrack.getByRole('button', { name: picks[1].title });
   await rightCover.click();
