@@ -66,7 +66,18 @@ try {
     if (path.endsWith('/profiles')) response = { full_name: 'Discover reader', avatar_url: null };
     if (path.endsWith('/rpc/current_catalog_role')) response = 'user';
     if (path.endsWith('/rpc/list_book_categories')) response = categories;
-    if (path.endsWith('/rpc/list_discover_featured_picks')) response = picks;
+    if (path.endsWith('/rpc/list_discover_featured_picks')) response = picks.map((book, index) => index === 3 ? shared : book);
+    if (path.endsWith('/rpc/list_discover_home_rails')) {
+      response = [
+        { ...demo, rail_key: 'demo', rail_title: 'Demo Stories' },
+        { ...shared, rail_key: 'category-science', rail_title: 'Science' },
+        { ...demo, rail_key: 'category-fiction', rail_title: 'Fiction' },
+      ];
+    }
+    if (path.endsWith('/rpc/get_discover_save_states')) {
+      response = body.p_ids.filter(id => id !== shared.id || !unavailable)
+        .map(id => ({ id, can_save: id === shared.id, is_saved: id === shared.id && saved }));
+    }
     if (path.endsWith('/rpc/list_discover_books')) {
       reads.push(body);
       if (failNextList) {
@@ -118,6 +129,18 @@ try {
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  await page.getByRole('heading', { name: 'Demo Stories', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Science', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
+  const recent = page.getByRole('region', { name: 'Recently added' });
+  const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
+  const saveButton = scope => scope.getByRole('button', { name: 'Save to My Library: Shared Astronomy' });
+  const removeButton = scope => scope.getByRole('button', { name: 'Remove from My Library: Shared Astronomy' });
+  await saveButton(recent).click();
+  await removeButton(scienceRail).waitFor();
+  await removeButton(scienceRail).click();
+  await saveButton(recent).waitFor();
+
   await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
   const themeToggle = page.getByRole('button', { name: 'Dark theme' });
   for (const theme of ['light', 'dark']) {
@@ -131,6 +154,11 @@ try {
       (await window.axe.run('.discover-page')).violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, detail: node.failureSummary })) })),
     );
     assert.deepEqual(violations, [], `Discover accessibility in ${theme} theme`);
+    assert.equal(await page.evaluate(() => {
+      const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+      return color('.app-header') === color('.app-footer') && color('.app-header') !== color('.discover-page');
+    }), true);
+    assert.equal(await page.locator('#discover-categories').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
     await themeToggle.click();
   }
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).focus();
@@ -138,6 +166,22 @@ try {
   await page.keyboard.press('ArrowRight');
   await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
   assert.equal(await coverTrack.getByRole('button', {name: picks[1].title}).evaluate(element => element === document.activeElement), true);
+  await page.keyboard.press('Home');
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-pick]')).some(card =>
+    card.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.transform?.includes('-355px'))),
+  ));
+  await page.keyboard.press('ArrowLeft');
+  const featured = page.getByRole('region', { name: 'Featured Picks' });
+  await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).waitFor();
+  await saveButton(featured).click();
+  await removeButton(recent).waitFor();
+  await removeButton(featured).click();
+  await saveButton(recent).waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).focus();
   await page.keyboard.press('Home');
 
   const science = page.getByRole('button', { name: 'Science', exact: true });
@@ -148,8 +192,9 @@ try {
   await page.getByRole('searchbox').fill('Astronomy');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL('**/discover?q=Astronomy&category=science&origin=user_upload&format=txt');
-  const sharedCard = page.getByRole('button', { name: /Shared Astronomy/ });
+  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: /^Shared Astronomy/ });
   await sharedCard.waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Demo Stories', exact: true }).count(), 0);
   const beforeReload = libraryReads;
   await page.reload();
   await page.getByRole('searchbox').waitFor();
@@ -186,6 +231,10 @@ try {
   await page.keyboard.press('Escape');
 
   unavailable = true;
+  const filtered = page.getByRole('region', { name: 'Discover results' });
+  await saveButton(filtered).click();
+  await filtered.getByRole('alert').getByText('Could not update My Library. Please try again.').waitFor();
+  assert.equal(saved, false);
   await sharedCard.click();
   await dialog.getByText('This book is unavailable in Discover.').waitFor();
   assert.equal(await dialog.getByText(shared.title, { exact: true }).count(), 0);
