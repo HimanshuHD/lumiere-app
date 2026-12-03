@@ -147,17 +147,20 @@ try {
     await page.waitForFunction(value => document.documentElement.dataset.appTheme === value, theme);
     await page.waitForFunction(value => {
       const node = document.querySelector('.discover-text-button');
-      const expected = value === 'dark' ? 'rgb(18, 47, 34)' : 'rgb(255, 252, 243)';
+      const expected = value === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 252, 243)';
       return node && getComputedStyle(node).backgroundColor === expected;
     }, theme);
     const violations = await page.evaluate(async () =>
       (await window.axe.run('.discover-page')).violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, detail: node.failureSummary })) })),
     );
     assert.deepEqual(violations, [], `Discover accessibility in ${theme} theme`);
-    assert.equal(await page.evaluate(() => {
+    const palette = await page.evaluate(() => {
       const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
-      return color('.app-header') === color('.app-footer') && color('.app-header') !== color('.discover-page');
-    }), true);
+      return [color('.app-header'), color('.app-footer'), color('.discover-primary')];
+    });
+    assert.deepEqual(palette, theme === 'dark'
+      ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
+      : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
     assert.equal(await page.locator('#discover-categories').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
     await themeToggle.click();
   }
@@ -168,7 +171,34 @@ try {
   assert.equal(await coverTrack.getByRole('button', {name: picks[1].title}).evaluate(element => element === document.activeElement), true);
   await page.keyboard.press('Home');
 
+  await page.getByRole('button', { name: 'Play Featured Picks autoplay' }).waitFor();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  const rightCover = coverTrack.getByRole('button', { name: picks[1].title });
+  await rightCover.click();
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-pick]')).some(card => card.getAnimations().length));
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
+
+  const playAutoplay = page.getByRole('button', { name: 'Play Featured Picks autoplay' });
+  const pauseAutoplay = page.getByRole('button', { name: 'Pause Featured Picks autoplay' });
+  await playAutoplay.click();
+  await rightCover.hover();
+  await page.waitForTimeout(4300);
+  assert.equal(await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).count(), 1);
+  await page.mouse.move(4, 4);
+  const resumedAt = Date.now();
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor({ timeout: 6500 });
+  assert.ok(Date.now() - resumedAt >= 3800, 'Autoplay should give each featured book four seconds');
+  await pauseAutoplay.click();
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(4300);
+  assert.equal(await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).count(), 1);
+
+  await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).focus();
+  await page.keyboard.press('Home');
+  await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
   await page.keyboard.press('ArrowLeft');
   await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-pick]')).some(card =>
     card.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.transform?.includes('-355px'))),
@@ -258,7 +288,7 @@ try {
   await page.getByRole('button', { name: 'Next all categories' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await context.close();
-  console.log('PASS: Discover routing, filtering, keyboard and mobile scrolling, save, open, and recovery states.');
+  console.log('PASS: Discover palette, carousel clicks and autoplay, filtering, keyboard and mobile scrolling, save, open, and recovery states.');
 } finally {
   await browser.close();
   await server?.close();
