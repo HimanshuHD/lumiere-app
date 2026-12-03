@@ -85,24 +85,29 @@ body {
 .brand-logo g { stroke: var(--app-accent); stroke-width: 7.2; }
 .brand-logo path[fill] { fill: var(--app-accent); }
 .app-header, .app-footer { background: var(--app-chrome); }
-.app-nav-link, .app-import-trigger, .app-account-trigger {
+.app-nav-link, .app-header-trigger {
   border: 1px solid transparent;
-  color: var(--app-ink);
+  color: var(--app-header-control-ink);
   transition: background-color 180ms, border-color 180ms, color 180ms;
 }
 
-.app-nav-link:hover, .app-import-trigger:hover, .app-import-trigger[aria-expanded="true"] {
+.app-header-trigger {
+  background: var(--app-chrome);
+  border-color: var(--app-border);
+}
+
+.app-nav-link:hover, .app-header-trigger:hover {
   background: var(--app-control-hover);
   border-color: var(--app-border);
 }
 
-.app-action-primary, .app-nav-link[aria-current="page"], .app-account-trigger {
+.app-action-primary, .app-nav-link[aria-current="page"], .app-header-trigger[aria-expanded="true"] {
   background: var(--app-primary-bg);
   border-color: var(--app-primary-bg);
   color: var(--app-primary-ink);
 }
 
-.app-action-primary:enabled:hover, .app-account-trigger:hover, .app-account-trigger[aria-expanded="true"] {
+.app-action-primary:enabled:hover {
   background: var(--app-primary-hover);
 }
 
@@ -117,9 +122,14 @@ body {
   border-color: var(--app-accent);
 }
 
-.app-account-avatar {
+.app-header-trigger-icon {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+}
+
+.app-header-trigger[aria-expanded="true"] .app-header-trigger-icon {
   background: var(--app-chrome);
-  color: var(--app-ink);
+  color: var(--app-header-control-ink);
 }
 
 .auth-logo { width: 110px; height: 84px; margin-bottom: 10px; }

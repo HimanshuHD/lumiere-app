@@ -18,11 +18,11 @@ export function UserMenu({ onProfile, onMyUploads, onAdminCatalog, onSignOut }: 
 
   return (
     <div className="relative" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button ref={triggerRef} aria-label={displayName} aria-expanded={open} aria-controls={open ? id : undefined}
+      <button type="button" ref={triggerRef} aria-label={displayName} aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
-        className="app-account-trigger flex items-center gap-2 p-1 pr-2 rounded-full"
+        className="app-header-trigger flex items-center gap-2 p-1 pr-2 rounded-full"
       >
-        <div className="app-account-avatar w-8 h-8 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0">
+        <div className="app-header-trigger-icon w-8 h-8 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0">
           {profile.avatarUrl ? (
             <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
           ) : (
