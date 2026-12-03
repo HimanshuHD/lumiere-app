@@ -46,7 +46,7 @@ try {
   server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript(initial => {
     if (location.origin !== 'null') localStorage.setItem('sb-127-auth-token', JSON.stringify(initial));
   }, session);
@@ -117,6 +117,22 @@ try {
   await discover.click();
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
+  await coverTrack.waitFor();
+  await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
+  const themeToggle = page.getByRole('button', { name: 'Dark theme' });
+  for (const theme of ['light', 'dark']) {
+    await page.waitForFunction(value => document.documentElement.dataset.appTheme === value, theme);
+    await page.waitForFunction(value => {
+      const node = document.querySelector('.discover-text-button');
+      const expected = value === 'dark' ? 'rgb(18, 47, 34)' : 'rgb(255, 252, 243)';
+      return node && getComputedStyle(node).backgroundColor === expected;
+    }, theme);
+    const violations = await page.evaluate(async () =>
+      (await window.axe.run('.discover-page')).violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, detail: node.failureSummary })) })),
+    );
+    assert.deepEqual(violations, [], `Discover accessibility in ${theme} theme`);
+    await themeToggle.click();
+  }
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).focus();
   assert.equal(await coverTrack.getByRole('button').count(), 5);
   await page.keyboard.press('ArrowRight');
