@@ -84,7 +84,7 @@ body {
 .brand-logo svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .brand-logo g { stroke: var(--app-accent); stroke-width: 7.2; }
 .brand-logo path[fill] { fill: var(--app-accent); }
-.app-header { background: var(--app-bg); }
+.app-header, .app-footer { background: var(--app-chrome); }
 .auth-logo { width: 110px; height: 84px; margin-bottom: 10px; }
 .auth-theme-toggle { position: fixed; z-index: 50; top: 32px; right: 44px; }
 .theme-scope .lucide { stroke-width: 1.65px; }
@@ -140,8 +140,7 @@ body {
 :where(.theme-scope, .theme-scope *)[class~="border-stone-700"] { border-color: var(--app-border); }
 :where(.theme-scope, .theme-scope *)[class~="hover:border-stone-700"]:hover { border-color: var(--app-border); }
 
-:root { --app-accent-ink: #8b5738; }
-:root[data-app-theme="dark"] { --app-accent-ink: #d19a70; }
+:root { --app-accent-ink: var(--app-accent); }
 :where(.theme-scope, .theme-scope *)[class~="bg-amber-700"][class~="text-white"] { color: var(--app-on-accent); }
 :where(.theme-scope, .theme-scope *)[class~="bg-stone-900"][class~="text-white"] { color: var(--app-bg); }
 :where(.theme-scope, .theme-scope *)[class~="placeholder-stone-400"]::placeholder,

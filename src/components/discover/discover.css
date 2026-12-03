@@ -1,26 +1,14 @@
 :is(.discover-page, .discover-dialog) {
-  --discover-surface: #f8f4e9;
-  --discover-card: #fffcf3;
-  --discover-border: #d7ccaf;
-  --discover-ink: #242c21;
-  --discover-muted: #55594b;
-  --discover-gold: #805019;
-  --discover-button: #edbf81;
-  --discover-button-hover: #f6d6a5;
-  --discover-tint: #eae6d7;
+  --discover-surface: var(--app-bg);
+  --discover-card: var(--app-surface);
+  --discover-border: var(--app-border);
+  --discover-ink: var(--app-ink);
+  --discover-muted: var(--app-muted);
+  --discover-gold: var(--app-accent);
+  --discover-button: var(--app-gold-fill);
+  --discover-button-hover: var(--app-gold-hover);
+  --discover-tint: var(--app-soft);
   color: var(--discover-ink);
-}
-
-:root[data-app-theme="dark"] :is(.discover-page, .discover-dialog) {
-  --discover-surface: #0a2218;
-  --discover-card: #122f22;
-  --discover-border: #365241;
-  --discover-ink: #fff4df;
-  --discover-muted: #d1d3bb;
-  --discover-gold: #f0bd73;
-  --discover-button: #ebb476;
-  --discover-button-hover: #ffd198;
-  --discover-tint: #1b392a;
 }
 
 .discover-page {

@@ -230,7 +230,7 @@ function AppContent() {
 
       {/* Footer (hidden in reader view) */}
       {!activeDoc && (
-        <footer className="theme-scope border-t border-stone-200 mt-8">
+        <footer className="app-footer theme-scope border-t border-stone-200 mt-8">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between">
             <div className="flex items-center gap-2 text-stone-600 text-xs">
               <BrandLogo className="w-6 h-5" />
