@@ -338,7 +338,7 @@
   display: grid;
   justify-items: center;
   gap: 0.3rem;
-  font: 700 clamp(0.85rem, 1.4vw, 1.2rem)/1.15 var(--font-serif);
+  font: 700 clamp(0.8rem, 1.15vw, 1.02rem)/1.15 var(--font-serif);
 }
 
 .discover-category .discover-art { z-index: -2; }
@@ -363,7 +363,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: clamp(14rem, 19vw, 19rem);
+  width: clamp(12.25rem, 16.5vw, 16.5rem);
   border: 1px solid #e7d4a1;
   border-radius: 0.85rem;
   background: #08271b;
@@ -379,7 +379,7 @@
 }
 .discover-book-open .discover-cover {
   height: auto;
-  aspect-ratio: 1.1;
+  aspect-ratio: 1.18;
   border-radius: 0.8rem 0.8rem 0 0;
 }
 .discover-book-open .discover-cover::after {
@@ -394,14 +394,14 @@
   gap: 0.35rem;
   width: 100%;
   margin-top: -2rem;
-  padding: 0 0.95rem 0.6rem;
+  padding: 0 0.8rem 0.5rem;
 }
 .discover-book-copy strong {
   min-block-size: 2lh;
-  font-size: clamp(1.2rem, 1.6vw, 1.65rem);
+  font-size: clamp(1rem, 1.25vw, 1.3rem);
 }
-.discover-book-copy .discover-book-author { color: #fff4df; font-size: 0.9rem; }
-.discover-book-meta { font-size: 0.83rem; }
+.discover-book-copy .discover-book-author { color: #fff4df; font-size: 0.82rem; }
+.discover-book-meta { font-size: 0.76rem; }
 .discover-book-meta b { color: #ffd173; }
 .discover-book-read {
   display: flex;
@@ -413,7 +413,7 @@
   border-radius: 2rem;
   background: linear-gradient(90deg, #ffc960 var(--reading-progress), #f8ead0 var(--reading-progress));
   color: #09271a;
-  font: 700 1rem/1.4 var(--font-serif);
+  font: 700 0.92rem/1.4 var(--font-serif);
 }
 .discover-card-membership { position: absolute; inset: 0.5rem 0.5rem auto auto; z-index: 1; }
 .discover-card-save {
@@ -429,7 +429,7 @@
   border-radius: 0.55rem;
   background: #08271b;
   color: #fff4df;
-  font: 700 0.86rem/1.25 var(--font-serif);
+  font: 700 0.8rem/1.25 var(--font-serif);
 }
 .discover-card-save-label, .discover-card-save .discover-remove-icon { display: none; }
 .discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) { border-radius: 2rem; padding-inline: 0.7rem; }
