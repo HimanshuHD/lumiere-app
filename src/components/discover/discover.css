@@ -52,6 +52,32 @@
   overflow-wrap: anywhere;
 }
 
+.discover-feature-title { position: relative; }
+
+.discover-feature-title h3 {
+  display: -webkit-box;
+  min-block-size: 2lh;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.discover-feature-title > span {
+  position: absolute;
+  inset-block-start: 100%;
+  z-index: 3;
+  display: none;
+  max-inline-size: 100%;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.4rem;
+  background: var(--app-chrome);
+  color: var(--discover-text);
+  box-shadow: 0 2px 10px #0003;
+  overflow-wrap: anywhere;
+}
+
+.discover-feature-title:is(:hover, :focus-within) > span { display: block; }
+
 .discover-feature-author {
   margin-top: 0.5rem;
   color: var(--discover-muted);
