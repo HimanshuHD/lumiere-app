@@ -1,7 +1,7 @@
 import type { ReadingProgress } from '../domain/documents.ts';
 import type {  DocumentSummary  } from '../domain/document-summary.ts';
 import { fraction, parsePosition } from '../domain/reading-position.ts';
-export function readingProgressPercent(document: DocumentSummary, progress?: ReadingProgress): number {
+export function readingProgressPercent(document: Pick<DocumentSummary, 'chapter_count' | 'file_format'>, progress?: ReadingProgress): number {
   if (!progress) return 0;
   const position = parsePosition(progress.position);
   const ratio = position?.format === 'txt'

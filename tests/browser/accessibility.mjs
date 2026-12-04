@@ -30,6 +30,7 @@ try{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
   if(path.endsWith('/logout'))return route.fulfill({status:204});
   if(path.endsWith('/profiles'))data={full_name:'Accessibility QA',avatar_url:null};
+  else if(path.endsWith('/document_library_memberships'))data=docs.map(doc=>({document_id:doc.id}));
   else if(path.endsWith('/documents')){const id=url.searchParams.get('id')?.replace('eq.','');data=url.searchParams.get('select')==='*'?docs.filter(d=>d.id===id):docs.map(({chapters,...d})=>d);}
   else if(path.endsWith('/bookmarks')){if(req.method()==='POST'){data={id:'bookmark',document_id:body.document_id,user_id:userId,created_at:'2026-11-04'};bookmarks=[data];}else data=bookmarks.map(row=>({...row,document:docs.find(d=>d.id===row.document_id)}));}
   else if(path.endsWith('/functions/v1/opds-fetch'))data={title:'Test catalog',books:[],count:0};

@@ -7,17 +7,17 @@ import { addDocumentToCollection, removeDocumentFromCollection } from '../src/se
 import { updateUserDocument } from '../src/services/userDocumentVisibility.ts';
 
 const demo = { id: 'demo', origin: 'demo', visibility: 'shared' } as Document;
-test('shared demo stories appear for existing and new users without catalog membership', () => {
+test('demo stories use personal library membership', () => {
   const catalog = { ...demo, id: 'catalog', origin: 'catalog_import' } as Document;
   const upload = { ...demo, id: 'upload', origin: 'user_upload', uploaded_by: 'reader' } as Document;
   const privateDemo = { ...demo, id: 'invalid-demo', visibility: 'private' } as Document;
-  assert.deepEqual(selectLibraryDocuments([demo, catalog, upload, privateDemo], new Set(), 'reader').map(d => d.id), ['demo', 'upload']);
-  assert.deepEqual(selectLibraryDocuments([demo, catalog], new Set(['catalog']), 'reader').map(d => d.id), ['demo', 'catalog']);
+  assert.deepEqual(selectLibraryDocuments([demo, catalog, upload, privateDemo], new Set(), 'reader').map(d => d.id), ['upload']);
+  assert.deepEqual(selectLibraryDocuments([demo, catalog], new Set(['demo', 'catalog']), 'reader').map(d => d.id), ['demo', 'catalog']);
 });
-test('demo stories cannot use personal catalog add/remove or upload visibility operations', async () => {
-  const store = { async addMembership() { throw Error('must not call'); }, async removeMembership() { throw Error('must not call'); } };
-  await assert.rejects(addDocumentToCollection(store, 'user', demo), /Only accessible shared books/);
-  await assert.rejects(removeDocumentFromCollection(store, 'user', demo), /Only personal saves/);
+test('demo stories support personal saves and retain owner-only visibility controls', async () => {
+  const store = { async addMembership() {}, async removeMembership() {} };
+  await addDocumentToCollection(store, 'user', demo);
+  await removeDocumentFromCollection(store, 'user', demo);
   await assert.rejects(updateUserDocument({ async updateOwnedDocument() { throw Error('must not call'); } }, 'user', demo, { title: 'Forged', author: 'QA', category: 'Tests', summary: '', visibility: 'private' }), /Only the owner/);
 });
 test('seed includes exactly eight stable generated stories and no historical PDF or personal records', () => {

@@ -170,7 +170,6 @@ export function detectSupportedBookFormat(bytes: Uint8Array): SupportedBookForma
   if (
     compressionMethod !== 0 ||
     fileNameLength !== 8 ||
-    extraFieldLength !== 0 ||
     compressedSize !== epubMimetype.length ||
     uncompressedSize !== epubMimetype.length ||
     fileContentStart + epubMimetype.length > bytes.length

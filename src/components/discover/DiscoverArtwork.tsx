@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { getDiscoverCover } from '@/app/discover-reads';
 import { BookCoverImage } from '@/components/DocumentCover';
 import type { DiscoverBook } from '@/domain/discover';
 
@@ -14,12 +16,27 @@ export function Artwork({ panel }: { panel: number }) {
 }
 
 export function DiscoverCover({ book, eager = false }: { book: DiscoverBook; eager?: boolean }) {
+  const [storedCover, setStoredCover] = useState<{ id: string; url: string }>();
+  useEffect(() => {
+    if (book.origin !== 'user_upload' || book.coverUrl) return;
+    let active = true;
+    let url: string | undefined;
+    void getDiscoverCover(book.id).then(blob => {
+      if (!active || !blob) return;
+      url = URL.createObjectURL(blob);
+      setStoredCover({ id: book.id, url });
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [book.id, book.origin, book.coverUrl]);
   const panel = book.origin === 'demo' ? demoArt[book.id] : undefined;
   return (
     <span className="discover-cover">
       {!book.coverUrl && panel !== undefined
         ? <Artwork panel={panel} />
-        : <BookCoverImage url={book.coverUrl} title={book.title} alt="" loading={eager ? 'eager' : 'lazy'} />}
+        : <BookCoverImage url={book.coverUrl ?? (storedCover?.id === book.id ? storedCover.url : null)} title={book.title} alt="" loading={eager ? 'eager' : 'lazy'} />}
     </span>
   );
 }

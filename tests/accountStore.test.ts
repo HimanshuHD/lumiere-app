@@ -7,7 +7,7 @@ const document = {id:'doc',title:'Demo',origin:'demo',visibility:'shared',chapte
 function fixture() {
  let rows: BookmarkSummary[]=[];let fail=false;let removed=0,listed=0;
  const repository: UserDataRepository={
-  async listDocuments(){listed++;return [document];},async listCatalog(){return [];},async listLocked(){return [];},async listMembershipIds(){return [];},async listReferences(){return rows;},
+  async listDocuments(){listed++;return [document];},async listCatalog(){return [];},async listLocked(){return [];},async listMembershipIds(){return ['doc'];},async listReferences(){return rows;},
   async getDocument(){throw Error('not used');},async getSummary(){return document;},
   async saveReference(){if(fail)throw Error('offline');const row={id:'ref',user_id:'user',document_id:'doc',created_at:''};rows=[{...row,document}];return row;},
   async deleteReferences(){if(fail)throw Error('offline');removed++;rows=[];return 1;},

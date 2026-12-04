@@ -6,7 +6,7 @@ export function selectLibraryDocuments<T extends LibraryMetadata>(
   documents: T[], membershipIds: ReadonlySet<string>, userId: string,
 ): T[] {
   return documents.filter(document => {
-    if (document.origin === 'demo') return document.visibility === 'shared';
+    if (document.origin === 'demo') return document.visibility === 'shared' && membershipIds.has(document.id);
     return document.uploaded_by === userId || membershipIds.has(document.id);
   });
 }

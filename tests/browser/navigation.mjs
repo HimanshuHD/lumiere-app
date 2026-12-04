@@ -36,6 +36,7 @@ async function pageFor(server,base,account=a) {
       data=state.catalogRole;
     }
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
+    else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
       if(url.searchParams.get('select')==='*'){
