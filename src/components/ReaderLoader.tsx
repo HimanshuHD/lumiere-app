@@ -3,13 +3,13 @@ import { Reader } from './Reader';
 import { useLayoutEffect } from 'react';
 import { pageReady } from '@/shared/transitions';
 
-export function ReaderLoader({ documentId, onBack }: { documentId: string; onBack: () => void }) {
-  return <ContentLoader key={documentId} id={documentId} onBack={onBack} />;
+export function ReaderLoader({ documentId, onBack, backDestination }: { documentId: string; onBack: () => void; backDestination: string }) {
+  return <ContentLoader key={documentId} id={documentId} onBack={onBack} backDestination={backDestination} />;
 }
-function ContentLoader({ id, onBack }: { id: string; onBack: () => void }) {
+function ContentLoader({ id, onBack, backDestination }: { id: string; onBack: () => void; backDestination: string }) {
   const state = useDocumentContent(id);
   useLayoutEffect(() => { if (!state.loading) pageReady(); }, [state.loading]);
-  if (state.data) return <Reader key={id} document={state.data} onBack={onBack} />;
+  if (state.data) return <Reader key={id} document={state.data} onBack={onBack} backDestination={backDestination} />;
   const error = state.error ? {category: state.errorCategory} : null;
   const title = error?.category === 'permission' ? 'Document access denied'
     : error ? 'Could not open document' : state.loading ? 'Opening document…' : 'Document unavailable';
@@ -19,6 +19,6 @@ function ContentLoader({ id, onBack }: { id: string; onBack: () => void }) {
       ? error.category === 'permission' ? 'Your current account cannot open this document.' : 'Please check your connection and try again.'
       : 'This document may have been removed or may not be available to your account.'}</p>}
     {error && error.category !== 'permission' && <button className="mt-6 mr-6 underline" onClick={state.refetch}>Retry</button>}
-    <button className="mt-6 underline" onClick={onBack}>Return to library</button>
+    <button className="mt-6 underline" onClick={onBack}>Return to {backDestination}</button>
   </section>;
 }

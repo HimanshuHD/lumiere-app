@@ -8,7 +8,7 @@ export interface CatalogCollectionStore {
 export type MembershipDocument = Pick<Document, 'id' | 'origin' | 'visibility' | 'uploaded_by' | 'catalogBlocked'>;
 
 export function supportsPersonalMembership(document: MembershipDocument, userId: string): boolean {
-  return document.origin === 'catalog_import'
+  return document.origin === 'demo' || document.origin === 'catalog_import'
     || (document.origin === 'user_upload' && !!document.uploaded_by && document.uploaded_by !== userId);
 }
 

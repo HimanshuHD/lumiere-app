@@ -70,9 +70,9 @@ const unglue: CatalogImportPolicy = {
     [...url.searchParams].length === 4,
   allowsBookRedirect: (url) => {
     if (!validateOutboundUrl(url).ok || url.search || url.hash) return false;
-    const file = "[a-z0-9_.-]+/[a-z0-9_.%-]+\\.epub";
+    const file = "[a-z0-9_.-]+/(?:[a-z0-9_.%-]+/)*[a-z0-9_.%-]+\\.epub";
     return (url.hostname === "archive.org" && new RegExp(`^/download/${file}$`, "i").test(url.pathname)) ||
-      (/^(?:dn|ia)\d+(?:\.(?:ca|eu))?\.archive\.org$/.test(url.hostname) &&
+      (/^(?:dn|ia)\d+(?:\.(?:ca|eu|us))?\.archive\.org$/.test(url.hostname) &&
         new RegExp(`^/\\d+/items/${file}$`, "i").test(url.pathname));
   },
 };

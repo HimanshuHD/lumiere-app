@@ -20,7 +20,13 @@ export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options:
   const path = browserRoutePath(route, appBase, hashRoutes);
   if (snapshot() !== path) {
     if (options.transition !== false) beginPageTransition();
-    window.history[options.replace ? 'replaceState' : 'pushState'](null, '', path);
+    const current = parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
+    const fromDiscover = !options.replace && route.kind === 'reader' && current.kind === 'view' && current.view === 'discover';
+    window.history[options.replace ? 'replaceState' : 'pushState'](fromDiscover ? { fromDiscover: true } : null, '', path);
     window.dispatchEvent(new Event(changed));
   }
+}
+
+export function readerReturnDestination() {
+  return window.history.state?.fromDiscover === true ? 'Discover' : 'library';
 }

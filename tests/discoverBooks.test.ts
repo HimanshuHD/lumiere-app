@@ -110,7 +110,9 @@ test('Discover filters and paginates eligible metadata, even for an administrato
     ].sort());
     assert.equal(book.can_save, true);
     assert.equal(book.is_saved, false);
-    await db.query('INSERT INTO public.document_library_memberships (user_id, document_id) VALUES ($1, $2)', [reader, id(4)]);
+    for (let i = 0; i < 2; i++) await db.query('SELECT public.start_discover_read($1)', [id(4)]);
+    assert.equal((await db.query('SELECT document_id FROM public.reading_progress WHERE user_id=$1 AND document_id=$2', [reader, id(4)])).rows.length, 1);
+    await assert.rejects(db.query('SELECT public.start_discover_read($1)', [id(5)]), { code: '42501' });
     assert.equal((await details(id(4)))[0].is_saved, true);
     assert.equal((await saveStates([id(4)])).rows[0].is_saved, true);
     await signIn(owner);
