@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Atom, BookOpen, Compass, Cpu, Grid2X2, Landmark, Lightbulb, Mountain, Search, Text } from 'lucide-react';
-import { getDiscoverBook, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
+import { useDocuments, useReadingProgress } from '@/hooks/useData';
+import { startDiscoverRead, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
 import { DISCOVER_ORIGINS, discoverQuery, emptyDiscoverFilters, parseDiscoverFilters, type DiscoverFilters } from '@/domain/discover';
 import { DOCUMENT_FORMATS } from '@/domain/documents';
 import { Artwork } from './DiscoverArtwork';
@@ -93,6 +94,9 @@ export function DiscoverPage({ filters, onChange, onRead }: {
   onChange: (filters: DiscoverFilters) => void;
   onRead: (id: string) => void;
 }) {
+  const { refetch: refreshDocuments } = useDocuments(false);
+  const { refetch: refreshProgress, progress } = useReadingProgress();
+  const [readError, setReadError] = useState(false);
   const filterKey = discoverQuery(filters);
   const stableFilters = useMemo(() => parseDiscoverFilters(filterKey), [filterKey]);
   const featured = useDiscoverRead(listDiscoverFeatured);
@@ -109,18 +113,19 @@ export function DiscoverPage({ filters, onChange, onRead }: {
     setDetailId(id);
   }
 
-  async function openFeatured(id: string) {
+  async function openBook(id: string) {
     if (openRequest.current) return;
     const controller = new AbortController();
     openRequest.current = controller;
     setOpening(true);
+    setReadError(false);
     try {
-      const book = await getDiscoverBook(id, controller.signal);
+      await startDiscoverRead(id, controller.signal);
       if (controller.signal.aborted) return;
-      if (book) onRead(book.id);
-      else showDetails(id);
+      await Promise.all([refreshDocuments(), refreshProgress()]);
+      if (!controller.signal.aborted) onRead(id);
     } catch {
-      if (!controller.signal.aborted) showDetails(id);
+      if (!controller.signal.aborted) setReadError(true);
     } finally {
       if (openRequest.current === controller) {
         openRequest.current = undefined;
@@ -131,13 +136,15 @@ export function DiscoverPage({ filters, onChange, onRead }: {
 
   return (
     <DiscoverMembershipState.Provider value={{
+      started: new Set(progress.map(row => row.document_id)),
       saved,
       record: (id, value) => setSaved(current => new Map(current).set(id, value)),
     }}>
       <div className="discover-page">
+        {readError && <p role="alert">Could not open this book. Please try again.</p>}
         <h1 className="sr-only">Discover</h1>
         {featured.state.status === 'success' && featured.state.data.length ? (
-          <FeaturedDiscover books={featured.state.data} opening={opening} paused={Boolean(detailId)} onRead={id => void openFeatured(id)} onDetails={showDetails} />
+          <FeaturedDiscover books={featured.state.data} opening={opening} paused={Boolean(detailId)} onDetails={showDetails} onRead={openBook} />
         ) : (
           <section className="discover-feature discover-feature-status" aria-labelledby="featured-heading">
             <h2 id="featured-heading">Featured Picks</h2>
@@ -148,9 +155,9 @@ export function DiscoverPage({ filters, onChange, onRead }: {
         )}
         <CategoryBand selected={stableFilters.category} onSelect={category => onChange({ ...stableFilters, category })} />
         <DiscoverFilterForm filters={stableFilters} onChange={onChange} />
-        <DiscoverResults key={filterKey} filters={stableFilters} onDetails={showDetails} />
-        {!filterKey && <DiscoverHomeRails onDetails={showDetails} />}
-        {detailId && <DiscoverDetails key={detailId} id={detailId} onClose={() => setDetailId(undefined)} onRead={onRead} />}
+        <DiscoverResults key={filterKey} filters={stableFilters} onDetails={showDetails} onRead={openBook} />
+        {!filterKey && <DiscoverHomeRails onDetails={showDetails} onRead={openBook} />}
+        {detailId && <DiscoverDetails key={detailId} id={detailId} onClose={() => setDetailId(undefined)} onRead={openBook} />}
       </div>
     </DiscoverMembershipState.Provider>
   );

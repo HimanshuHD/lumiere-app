@@ -11,7 +11,7 @@ export function DiscoverSaveButton({ book }: { book: Pick<DiscoverBook, 'id' | '
   const [error, setError] = useState(false);
   if (!book.canSave) return null;
   const isSaved = saved.get(book.id) ?? book.isSaved;
-  const label = isSaved ? 'Remove from My Library' : 'Save to My Library';
+  const label = isSaved ? 'Remove from My Library' : 'Add to My Library';
   const Icon = isSaved ? Check : Bookmark;
 
   async function toggle() {

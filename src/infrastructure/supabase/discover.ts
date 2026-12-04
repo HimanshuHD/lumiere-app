@@ -89,3 +89,13 @@ export async function getDiscoverBook(id: string, signal: AbortSignal): Promise<
     ...book, summary: row.summary ?? '', canSave: row.can_save === true, isSaved: row.is_saved === true,
   } : null;
 }
+
+export async function startDiscoverRead(id: string, signal: AbortSignal) {
+  const { error } = await supabase.rpc('start_discover_read', { p_id: id }).abortSignal(signal);
+  if (error) throw error;
+}
+
+export async function getDiscoverCover(id: string): Promise<Blob | null> {
+  const { data } = await supabase.functions.invoke('discover-cover', { body: { id } });
+  return data instanceof Blob && data.size ? data : null;
+}

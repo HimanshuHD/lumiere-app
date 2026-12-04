@@ -18,9 +18,9 @@ const picks = [
   ['5f85fae3-360a-45d9-a9cb-513c302e079e', 'Beyond the Horizon'],
   ['77123519-4519-4883-9e24-b728caec341a', 'Echoes of Empire'],
   ['666d33ce-a9a8-4d2c-9d63-483188180020', 'The Mountain Within'],
-].map(([id, title]) => ({
+].map(([id, title], index) => ({
   id, title, origin: 'demo', author: 'QA Author',
-  category: 'Fiction', cover_url: null, summary: 'A short synopsis.', reading_time: 2, file_format: 'txt',
+  category: 'Fiction', cover_url: null, summary: index === 0 ? 'A long synopsis. '.repeat(160) : 'A short synopsis.', reading_time: 2, file_format: 'txt',
 }));
 const demo = {
   ...picks[0], visibility: 'shared', is_featured: false, created_at: '2026-12-01T00:00:00Z',
@@ -129,12 +129,20 @@ try {
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  const summary = page.locator('.discover-feature-summary');
+  const layout = await summary.evaluate(node => ({
+    clamp: getComputedStyle(node).webkitLineClamp,
+    lines: node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+    clipped: node.scrollHeight > node.clientHeight,
+  }));
+  assert.equal(layout.clamp, '4');
+  assert.ok(layout.clipped && Math.abs(layout.lines - 4) < 0.1);
   await page.getByRole('heading', { name: 'Demo Stories', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Science', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
   const recent = page.getByRole('region', { name: 'Recently added' });
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
-  const saveButton = scope => scope.getByRole('button', { name: 'Save to My Library: Shared Astronomy' });
+  const saveButton = scope => scope.getByRole('button', { name: 'Add to My Library: Shared Astronomy' });
   const removeButton = scope => scope.getByRole('button', { name: 'Remove from My Library: Shared Astronomy' });
   await saveButton(recent).click();
   await removeButton(scienceRail).waitFor();
@@ -197,7 +205,7 @@ try {
     await themeToggle.click();
   }
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).focus();
-  assert.equal(await coverTrack.getByRole('button').count(), 5);
+  assert.equal(await coverTrack.locator('.discover-pick-select').count(), 5);
   await page.keyboard.press('ArrowRight');
   await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
   assert.equal(await coverTrack.getByRole('button', {name: picks[1].title}).evaluate(element => element === document.activeElement), true);
@@ -213,7 +221,7 @@ try {
       const selected = new Set();
       let widest = 0;
       const sample = () => {
-        selected.add(track.querySelector('[aria-pressed="true"]').dataset.pick);
+        selected.add(track.querySelector('[aria-pressed="true"]').closest('[data-pick]').dataset.pick);
         widest = Math.max(widest, document.documentElement.scrollWidth);
         if (!selected.has('2') || track.getAnimations({ subtree: true }).length) requestAnimationFrame(sample);
         else resolve({ selected: [...selected], widest });
@@ -252,7 +260,7 @@ try {
   assert.ok(geometry.adjacentHeight < geometry.height && geometry.farHeight < geometry.adjacentHeight);
   assert.ok(geometry.adjacentVisibleWidth > 110 && geometry.farVisibleWidth > 110, 'Side covers expose enough artwork');
   assert.ok(geometry.gutter >= 40, 'The carousel retains the Discover page gutter');
-  await coverTrack.locator('[data-position="0"]').focus();
+  await coverTrack.locator('[data-position="0"] .discover-pick-select').focus();
   await page.keyboard.press('Home');
   await coverTrack.getByRole('button', { name: picks[0].title, pressed: true }).waitFor();
 
@@ -288,9 +296,9 @@ try {
   await page.keyboard.press('ArrowLeft');
   const featured = page.getByRole('region', { name: 'Featured Picks' });
   await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).waitFor();
-  await saveButton(featured).click();
+  await saveButton(featured).first().click();
   await removeButton(recent).waitFor();
-  await removeButton(featured).click();
+  await removeButton(featured).first().click();
   await saveButton(recent).waitFor();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await coverTrack.getByRole('button', { name: /Shared Astronomy/, pressed: true }).focus();
@@ -304,7 +312,7 @@ try {
   await page.getByRole('searchbox').fill('Astronomy');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL('**/discover?q=Astronomy&category=science&origin=user_upload&format=txt');
-  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: /^Shared Astronomy/ });
+  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: 'Book details: Shared Astronomy', exact: true });
   await sharedCard.waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Demo Stories', exact: true }).count(), 0);
   const beforeReload = libraryReads;
@@ -326,7 +334,7 @@ try {
   await dialog.getByText('Loading book details…').waitFor();
   unblock();
   releaseDetails = undefined;
-  await dialog.getByRole('button', { name: 'Save to My Library' }).click();
+  await dialog.getByRole('button', { name: 'Add to My Library' }).click();
   await dialog.getByRole('button', { name: 'Remove from My Library' }).waitFor();
   assert.equal(saved, true);
   await page.keyboard.press('Escape');
@@ -338,7 +346,7 @@ try {
   await page.goBack();
   await sharedCard.click();
   await dialog.getByRole('button', { name: 'Remove from My Library' }).click();
-  await dialog.getByRole('button', { name: 'Save to My Library' }).waitFor();
+  await dialog.getByRole('button', { name: 'Add to My Library' }).waitFor();
   assert.equal(saved, false);
   await page.keyboard.press('Escape');
 
@@ -358,7 +366,7 @@ try {
   await page.getByText('Could not load Discover books.').waitFor();
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByText('No shared books match these filters.').waitFor();
-  await page.getByRole('button', { name: 'Read now' }).click();
+  await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
   await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
 

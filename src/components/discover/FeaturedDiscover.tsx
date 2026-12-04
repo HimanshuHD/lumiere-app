@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { DiscoverMembershipState } from './discover-membership-state';
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { DISCOVER_ORIGINS, type FeaturedBook } from '@/domain/discover';
 import { DiscoverSaveButton } from './DiscoverSaveButton';
@@ -56,6 +57,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   onRead: (id: string) => void;
   onDetails: (id: string) => void;
 }) {
+  const { started } = useContext(DiscoverMembershipState);
   const [selected, setSelected] = useState(0);
   const [playing, setPlaying] = useState(() => !reducedMotion());
   const [hovered, setHovered] = useState(false);
@@ -64,7 +66,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   const track = useRef<HTMLDivElement>(null);
   const selectedIndex = useRef(0);
   const previousIndex = useRef(0);
-  const interruptedFrames = useRef(new Map<HTMLButtonElement, Keyframe>());
+  const interruptedFrames = useRef(new Map<HTMLElement, Keyframe>());
   const focusAfterTurn = useRef(false);
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>();
   const current = books[selected] ?? books[0];
@@ -74,7 +76,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   useLayoutEffect(() => {
     const previous = previousIndex.current;
     previousIndex.current = selected;
-    const cards = Array.from(track.current!.querySelectorAll<HTMLButtonElement>('[data-pick]'));
+    const cards = Array.from(track.current!.querySelectorAll<HTMLElement>('[data-pick]'));
     const animations: Animation[] = [];
     const starts = interruptedFrames.current;
     interruptedFrames.current = new Map();
@@ -93,7 +95,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
       }
     }
     if (focusAfterTurn.current && track.current?.contains(document.activeElement)) {
-      cards[selected]?.focus({ preventScroll: true });
+      cards[selected]?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     }
     return () => animations.forEach(animation => animation.cancel());
   }, [selected, books.length]);
@@ -130,7 +132,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
     focusAfterTurn.current = focus;
     if (desktop() && !reducedMotion() && index !== selectedIndex.current) {
       // Retarget from the on-screen pose if the user interrupts a turn.
-      for (const card of track.current!.querySelectorAll<HTMLButtonElement>('[data-pick]')) {
+      for (const card of track.current!.querySelectorAll<HTMLElement>('[data-pick]')) {
         if (!card.getAnimations().some(animation => animation.playState === 'running')) continue;
         const { transform, opacity, visibility } = getComputedStyle(card);
         interruptedFrames.current.set(card, { transform, opacity, visibility });
@@ -170,7 +172,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
       const center = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
       let closest = 0;
       let distance = Infinity;
-      for (const [index, card] of Array.from(viewport.querySelectorAll('button')).entries()) {
+      for (const [index, card] of Array.from(viewport.querySelectorAll('[data-pick]')).entries()) {
         const rect = card.getBoundingClientRect();
         const offset = Math.abs(rect.left + rect.width / 2 - center);
         if (offset < distance) { distance = offset; closest = index; }
@@ -204,7 +206,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
         </div>
         <div className="discover-actions">
           <button type="button" className="discover-primary app-action-primary" disabled={opening} onClick={() => onRead(current.id)}>
-            <Play size={16} aria-hidden="true" /> Read now
+            <Play size={16} aria-hidden="true" /> {started.has(current.id) ? 'Continue Reading' : 'Read now'}
           </button>
           <DiscoverSaveButton key={current.id} book={current} />
           <button type="button" className="discover-text-button app-action-secondary" onClick={() => onDetails(current.id)}>Book details</button>
@@ -219,9 +221,9 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
           {books.map((book, index) => {
             const position = relativePosition(index, selected, books.length);
             return (
-              <button type="button" key={book.id} data-pick={index} data-position={position}
-                className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}
-                tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
+              <div key={book.id} data-pick={index} data-position={position}
+                className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}>
+                <button type="button" className="discover-pick-select" aria-label={book.title} tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
                 onClick={() => choose(index, true)}>
                 <DiscoverCover book={book} eager={index === selected} />
                 <span className="discover-pick-caption">
@@ -232,7 +234,14 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
                     {!!book.readingTime && <span>{book.readingTime} min read</span>}
                   </span>
                 </span>
-              </button>
+                </button>
+                {index === selected && <div className="discover-pick-actions">
+                  <button type="button" className="discover-primary app-action-primary" disabled={opening} onClick={() => onRead(book.id)}>
+                    {started.has(book.id) ? 'Continue Reading' : 'Read now'}
+                  </button>
+                  <DiscoverSaveButton book={book} />
+                </div>}
+              </div>
             );
           })}
         </div>
