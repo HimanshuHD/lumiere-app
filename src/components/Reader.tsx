@@ -8,12 +8,12 @@ import { PdfViewer } from '@/components/PdfViewer';
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { useReaderController } from '@/features/reader/session';
-interface ReaderProps { document: Document; onBack: () => void }
+interface ReaderProps { document: Document; onBack: () => void; backDestination?: string }
 export function Reader(props: ReaderProps) {
   const { user } = useAuth();
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
-function ReaderSession({ document: doc, onBack }: ReaderProps) {
+function ReaderSession({ document: doc, onBack, backDestination = 'library' }: ReaderProps) {
   const { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark } = useReaderController(doc);
 
   if (locked) {
@@ -23,7 +23,7 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
           onClick={onBack}
           className="mb-8 inline-flex w-fit items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
         >
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to your library
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to {backDestination}
         </button>
         <DocumentAccessNotice />
       </div>
@@ -34,7 +34,7 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
     return <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3" role="status">
       <p>{progressError ? 'Could not load your reading position.' : 'Restoring your reading position…'}</p>
       {progressError && <button className="text-amber-700 underline" onClick={() => void retryLoadProgress()}>Retry loading position</button>}
-      <button className="text-sm underline" onClick={onBack}>Back to library</button>
+      <button className="text-sm underline" onClick={onBack}>Back to {backDestination}</button>
     </div>;
   }
 
@@ -55,7 +55,7 @@ function ReaderSession({ document: doc, onBack }: ReaderProps) {
           <div className="flex items-center gap-2">
             <button
               onClick={onBack}
-              aria-label="Back to library"
+              aria-label={`Back to ${backDestination}`}
               className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text} transition-colors`}
             >
               <ArrowLeft aria-hidden="true" className="w-4 h-4" />

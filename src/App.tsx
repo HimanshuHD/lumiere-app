@@ -22,7 +22,7 @@ import type { Document } from '@/domain/documents';
 
 import type { View } from '@/domain/navigation';
 import { emptyDiscoverFilters } from '@/domain/discover';
-import { navigate, useAppRoute } from '@/app/navigation';
+import { navigate, readerReturnDestination, useAppRoute } from '@/app/navigation';
 import { DeferredContent } from '@/app/DeferredContent';
 import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
@@ -45,6 +45,7 @@ function AppContent() {
   const view = route.kind === 'view' ? route.view : null;
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
+  const readerDestination = activeDoc ? readerReturnDestination() : 'library';
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
   const [hasOpenedOnlineLibrary, setHasOpenedOnlineLibrary] = useState(false);
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
@@ -186,7 +187,8 @@ function AppContent() {
               </div>
             )
           ) : activeDoc ? (
-            <ReaderLoader key={activeDoc} documentId={activeDoc} onBack={() => navigateToView('library')} />
+            <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination}
+              onBack={() => readerDestination === 'Discover' ? window.history.back() : navigateToView('library')} />
           ) : (
             <>
               {view === 'library' && !(docsError && documents.length === 0) && (
