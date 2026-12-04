@@ -194,7 +194,10 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
       <div className="discover-feature-copy">
         <h2 id="featured-heading">Featured Picks</h2>
         <div aria-live={autoplay ? 'off' : 'polite'}>
-          <h3>{current.title}</h3>
+          <div className="discover-feature-title">
+            <h3 tabIndex={0}>{current.title}</h3>
+            <span aria-hidden="true">{current.title}</span>
+          </div>
           {current.author && <p className="discover-feature-author">{current.author}</p>}
           {current.summary && <p className="discover-feature-summary">{current.summary}</p>}
           <BookMetadata book={current} />
