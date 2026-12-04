@@ -477,6 +477,10 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Could not check legacy catalog records.", 500);
   }
 
+  // Verify the exact feed enclosure above, then request its canonical file URL.
+  if (downloadUrl.origin === "https://standardebooks.org" && downloadUrl.search === "?source=feed") {
+    downloadUrl.search = "";
+  }
   let fileResult;
   try {
     fileResult = await fetchWithValidatedRedirects(downloadUrl, {
@@ -491,6 +495,7 @@ async function importCatalogBook(req: Request): Promise<Response> {
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
       return fail(`The ${policy.name} book download timed out.`, 504);
     }
+    logInternalError(`verified ${policy.name} book download`, error);
     return fail(`Could not safely fetch the ${policy.name} book.`, 502);
   }
   downloadUrl = fileResult.url;

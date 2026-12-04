@@ -373,6 +373,16 @@ describe('supported book file validation', () => {
     assert.equal(detectSupportedBookFormat(pdfWithPreamble), 'pdf');
   });
 
+  it('locates the EPUB mimetype after a bounded ZIP extra field', () => {
+    const original = makeEpub();
+    const extended = new Uint8Array(original.length + 4);
+    extended.set(original.subarray(0, 38));
+    extended.set(original.subarray(38), 42);
+    new DataView(extended.buffer).setUint16(28, 4, true);
+    assert.equal(detectSupportedBookFormat(extended), 'epub');
+    assert.equal(detectSupportedBookFormat(extended.subarray(0, 43)), null);
+  });
+
   it('rejects MIME-type- or extension-only matches and malformed file headers', () => {
     assert.equal(detectSupportedBookFormat(new TextEncoder().encode('<html>not a PDF</html>')), null);
     assert.equal(detectSupportedBookFormat(new Uint8Array([0x50, 0x4b, 0x03, 0x04])), null);
