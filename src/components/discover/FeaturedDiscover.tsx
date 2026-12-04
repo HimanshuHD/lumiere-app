@@ -223,7 +223,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
             return (
               <div key={book.id} data-pick={index} data-position={position}
                 className="discover-pick" style={{ '--pick-pose': pose(position) } as CSSProperties}>
-                <button type="button" className="discover-pick-select" aria-label={book.title} tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
+                <button type="button" className="discover-pick-select" tabIndex={index === selected ? 0 : -1} aria-pressed={index === selected}
                 onClick={() => choose(index, true)}>
                 <DiscoverCover book={book} eager={index === selected} />
                 <span className="discover-pick-caption">
