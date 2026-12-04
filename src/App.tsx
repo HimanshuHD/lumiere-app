@@ -4,7 +4,7 @@ import { integrations } from '@/app/integrations';
 import { lazy, useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { SessionNavigationBoundary } from '@/app/SessionNavigationBoundary';
 import { OAuthCallback } from '@/app/OAuthCallback';
-import { BookMarked, Library as LibraryIcon, Loader2, ListTodo } from 'lucide-react';
+import { BookMarked, Compass, Library as LibraryIcon, Loader2, ListTodo } from 'lucide-react';
 import { AuthProvider } from '@/context/AuthContext';
 import { useAuth } from '@/features/auth';
 import { ToastProvider, useToast } from '@/shared/ui';
@@ -21,6 +21,7 @@ import { useDocuments } from '@/hooks/useData';
 import type { Document } from '@/domain/documents';
 
 import type { View } from '@/domain/navigation';
+import { emptyDiscoverFilters } from '@/domain/discover';
 import { navigate, useAppRoute } from '@/app/navigation';
 import { DeferredContent } from '@/app/DeferredContent';
 import { PageArrival } from '@/app/transitions/PageArrival';
@@ -33,15 +34,16 @@ const UploadPanel = lazy(() => import('@/components/UploadPanel').then(module =>
 const Profile = lazy(() => import('@/components/Profile').then(module => ({ default: module.Profile })));
 const MyUploads = lazy(() => import('@/components/MyUploads').then(module => ({ default: module.MyUploads })));
 const OnlineLibraryModal = lazy(() => import('@/components/OnlineLibraryModal').then(module => ({ default: module.OnlineLibraryModal })));
+const DiscoverPage = lazy(() => import('@/components/discover/DiscoverPage').then(module => ({ default: module.DiscoverPage })));
 const CatalogAdmin = lazy(() => import('@/components/CatalogAdmin').then(module => ({ default: module.CatalogAdmin })));
 
 function AppContent() {
   const { catalogRole, refreshCatalogRole, user, loading, signOut } = useAuth();
   const { showToast } = useToast();
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
-  const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments();
   const route = useAppRoute();
   const view = route.kind === 'view' ? route.view : null;
+  const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
   const [hasOpenedOnlineLibrary, setHasOpenedOnlineLibrary] = useState(false);
@@ -84,13 +86,14 @@ function AppContent() {
   }
 
   const navItems: { key: View; label: string; icon: typeof LibraryIcon }[] = [
+    { key: 'discover', label: 'Discover', icon: Compass },
     { key: 'library', label: 'Library', icon: LibraryIcon },
     { key: 'bookmarks', label: 'Bookmarks', icon: BookMarked },
     { key: 'reading-list', label: 'Reading List', icon: ListTodo },
   ];
 
   return (
-    <div className="app-frame min-h-screen">
+    <div className="app-frame flex min-h-dvh flex-col">
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
       <nav className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
@@ -110,11 +113,7 @@ function AppContent() {
                   key={key}
                   onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    view === key && !activeDoc
-                      ? 'bg-stone-900 text-white'
-                      : 'text-stone-600 hover:text-stone-800 hover:bg-stone-100'
-                  }`}
+                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
                 >
                   <Icon className="w-4 h-4" />
                   {label}
@@ -142,15 +141,13 @@ function AppContent() {
         </div>
 
         {/* Mobile nav */}
-        <div className="lg:hidden flex items-center gap-1 px-4 pb-2">
+        <div className="lg:hidden flex items-center gap-1 px-4 pb-2 overflow-x-auto">
           {navItems.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
               onClick={() => navigateToView(key)}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                view === key && !activeDoc ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
-              }`}
+              className="app-nav-link shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
             >
               <Icon className="w-3.5 h-3.5" />
               {label}
@@ -161,7 +158,7 @@ function AppContent() {
 
       {/* Main content */}
       {!activeDoc && (view === 'library' || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}
-      <main id="main-content" tabIndex={-1} className={activeDoc ? undefined : "theme-scope"}>
+      <main id="main-content" tabIndex={-1} className={activeDoc ? "grow" : "theme-scope grow"}>
         <DeferredContent key={routeIdentity}>
           <PageArrival ready={!activeDoc && view !== 'profile' && (!(view === 'library' || view === 'all-documents') || !docsLoading)} />
           {route.kind === 'not-found' ? (
@@ -200,6 +197,13 @@ function AppContent() {
                   onViewAll={() => navigateToView('all-documents')}
                 />
               )}
+              {route.kind === 'view' && route.view === 'discover' && (
+                <DiscoverPage
+                  filters={route.filters ?? emptyDiscoverFilters}
+                  onChange={filters => navigate({ kind: 'view', view: 'discover', filters }, { transition: false })}
+                  onRead={documentId => navigate({ kind: 'reader', documentId })}
+                />
+              )}
               {view === 'bookmarks' && <BookmarksView onOpenDoc={openDocument} />}
               {view === 'reading-list' && <ReadingListView onOpenDoc={openDocument} />}
               {view === 'upload' && <UploadPanel onUploaded={handleUploaded} />}
@@ -220,7 +224,7 @@ function AppContent() {
 
       {/* Footer (hidden in reader view) */}
       {!activeDoc && (
-        <footer className="theme-scope border-t border-stone-200 mt-8">
+        <footer className="app-footer theme-scope border-t border-stone-200 mt-8">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between">
             <div className="flex items-center gap-2 text-stone-600 text-xs">
               <BrandLogo className="w-6 h-5" />

@@ -11,14 +11,14 @@ function subscribe(listener: () => void) {
   window.addEventListener('popstate', listener); window.addEventListener(changed, listener);
   return () => { window.removeEventListener('hashchange', listener); window.removeEventListener('popstate', listener); window.removeEventListener(changed, listener); };
 }
-const snapshot = () => window.location.pathname + window.location.hash;
+const snapshot = () => window.location.pathname + window.location.search + window.location.hash;
 export function useAppRoute() {
   useSyncExternalStore(subscribe, snapshot);
-  return parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes);
+  return parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
 }
 export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options: {replace?: boolean; transition?: boolean} = {}) {
   const path = browserRoutePath(route, appBase, hashRoutes);
-  if (snapshot() !== path || window.location.search) {
+  if (snapshot() !== path) {
     if (options.transition !== false) beginPageTransition();
     window.history[options.replace ? 'replaceState' : 'pushState'](null, '', path);
     window.dispatchEvent(new Event(changed));

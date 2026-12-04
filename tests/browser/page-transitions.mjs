@@ -69,11 +69,17 @@ try {
   }
   await resume();
   await idle();
-  assert.equal(await page.locator('.app-header').evaluate(element => getComputedStyle(element).backgroundColor), loaderBackground);
+  const surfaces = await page.evaluate(() => {
+    const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+    return { page: background('.app-frame'), header: background('.app-header'), footer: background('.app-footer') };
+  });
+  assert.equal(surfaces.page, loaderBackground);
+  assert.equal(surfaces.header, surfaces.footer);
+  assert.notEqual(surfaces.header, surfaces.page);
   assert.equal(await page.locator('.header-brand-logo svg').count(), 1);
   assert.equal(await page.locator('.header-brand-logo img').count(), 0);
   assert(Number(await page.locator('.header-brand-logo g').first().evaluate(element => getComputedStyle(element).strokeWidth.replace('px', ''))) > 5.5);
-  console.log('PASS: both startup screens stay attached mid-slide; header logo uses inline SVG and loader background.');
+  console.log('PASS: both startup screens stay attached mid-slide; inline brand logo and distinct header and footer surfaces.');
 
   await page.getByRole('button', { name: 'Transition QA', exact: true }).click();
   await page.getByRole('button', { name: 'Profile', exact: true }).click();

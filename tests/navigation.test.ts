@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseRoute, routePath, safeReturnPath, normalizeBase, viewPaths } from '../src/domain/navigation.ts';
+import { browserRoutePath, parseBrowserRoute, parseRoute, routePath, safeReturnPath, normalizeBase, viewPaths } from '../src/domain/navigation.ts';
 const id = '81000000-0000-4000-8000-000000000001';
 test('every view and document identity round trips at root and subdirectory bases', () => {
   for (const base of ['/', '/lumiere/']) {
@@ -23,4 +23,17 @@ test('OAuth return paths accept only known same-app paths', () => {
     assert.equal(safeReturnPath(p,'/lumiere/'),null);
   }
   for (const base of ['https://site.test/','//site/','/a/../','/a?b','/a%2f']) assert.throws(()=>normalizeBase(base));
+});
+
+test('Discover links round trip supported filters on Pages and in local development', () => {
+  const filters = { search: '50% & astronomy', category: 'non-fiction', origin: 'demo', format: 'txt' } as const;
+  const route = { kind: 'view', view: 'discover', filters } as const;
+  const pages = browserRoutePath(route, '/preview/', true);
+  assert.equal(pages, '/preview/#/discover?q=50%25+%26+astronomy&category=non-fiction&origin=demo&format=txt');
+  assert.deepEqual(parseBrowserRoute('/preview/', pages.slice(pages.indexOf('#')), '/preview/', true), route);
+  const local = new URL(browserRoutePath(route, '/', false), 'https://example.test');
+  assert.deepEqual(parseBrowserRoute(local.pathname, local.hash, '/', false, local.search), route);
+  assert.equal(safeReturnPath('/preview/discover?origin=demo&next=https://example.test', '/preview/'), '/preview/discover?origin=demo');
+  assert.equal(safeReturnPath('/preview/discover?origin=private&format=zip&category=..%2Fprofile', '/preview/'), '/preview/discover');
+  assert.equal(parseBrowserRoute('/preview/', '#/profile?category=science', '/preview/', true).kind, 'not-found');
 });
