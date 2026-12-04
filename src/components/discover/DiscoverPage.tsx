@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Atom, BookOpen, Compass, Cpu, Grid2X2, Landmark, Lightbulb, Mountain, Search, Text } from 'lucide-react';
 import { useDocuments, useReadingProgress } from '@/hooks/useData';
-import { startDiscoverRead, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
+import { getDiscoverChapterCounts, startDiscoverRead, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
 import { DISCOVER_ORIGINS, discoverQuery, emptyDiscoverFilters, parseDiscoverFilters, type DiscoverFilters } from '@/domain/discover';
+import { readingProgressPercent } from '@/lib/readingProgressPercent';
 import { DOCUMENT_FORMATS } from '@/domain/documents';
 import { Artwork } from './DiscoverArtwork';
 import { DiscoverDetails } from './DiscoverDetails';
@@ -96,6 +97,13 @@ export function DiscoverPage({ filters, onChange, onRead }: {
 }) {
   const { refetch: refreshDocuments } = useDocuments(false);
   const { refetch: refreshProgress, progress } = useReadingProgress();
+  const progressById = new Map(progress.map(row => [row.document_id, row]));
+  const progressIds = [...progressById.keys()].sort().join(',');
+  const readCounts = useCallback(
+    (signal: AbortSignal) => getDiscoverChapterCounts(progressIds ? progressIds.split(',') : [], signal),
+    [progressIds],
+  );
+  const chapterCounts = useDiscoverRead(readCounts).state;
   const [readError, setReadError] = useState(false);
   const filterKey = discoverQuery(filters);
   const stableFilters = useMemo(() => parseDiscoverFilters(filterKey), [filterKey]);
@@ -136,7 +144,14 @@ export function DiscoverPage({ filters, onChange, onRead }: {
 
   return (
     <DiscoverMembershipState.Provider value={{
-      started: new Set(progress.map(row => row.document_id)),
+      started: new Set(progressById.keys()),
+      percent: book => {
+        const row = progressById.get(book.id);
+        if (!row) return undefined;
+        const chapter_count = chapterCounts.status === 'success' ? chapterCounts.data.get(book.id) : undefined;
+        if (!chapter_count && book.format !== 'epub' && book.format !== 'pdf') return undefined;
+        return readingProgressPercent({ chapter_count: chapter_count ?? 1, file_format: book.format }, row);
+      },
       saved,
       record: (id, value) => setSaved(current => new Map(current).set(id, value)),
     }}>

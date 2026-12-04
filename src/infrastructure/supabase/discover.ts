@@ -99,3 +99,14 @@ export async function getDiscoverCover(id: string): Promise<Blob | null> {
   const { data } = await supabase.functions.invoke('discover-cover', { body: { id } });
   return data instanceof Blob && data.size ? data : null;
 }
+
+export async function getDiscoverChapterCounts(ids: string[], signal: AbortSignal) {
+  const counts = new Map<string, number>();
+  for (let start = 0; start < ids.length; start += 40) {
+    const { data, error } = await supabase.from('documents').select('id,chapter_count')
+      .in('id', ids.slice(start, start + 40)).abortSignal(signal);
+    if (error) throw error;
+    for (const row of data) if (row.chapter_count) counts.set(row.id, row.chapter_count);
+  }
+  return counts;
+}

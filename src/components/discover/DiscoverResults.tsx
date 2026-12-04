@@ -1,11 +1,11 @@
 import { DiscoverMembershipState } from './discover-membership-state';
-import { useContext, useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { listDiscoverBooks, listDiscoverHomeRails } from '@/app/discover-reads';
 import { discoverQuery, type DiscoverBook, type DiscoverCursor, type DiscoverFilters } from '@/domain/discover';
 import { DiscoverCover } from './DiscoverArtwork';
 import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverRail } from './DiscoverRail';
-import { BookMetadata } from './FeaturedDiscover';
+import { useDiscoverTooltip } from './useDiscoverTooltip';
 import { useDiscoverRead } from './useDiscoverRead';
 
 export function DiscoverNotice({ children, retry }: { children: string; retry?: () => void }) {
@@ -18,21 +18,32 @@ export function DiscoverNotice({ children, retry }: { children: string; retry?: 
 }
 
 function BookCard({ book, onDetails, onRead }: { book: DiscoverBook; onRead: (id: string) => void; onDetails: (id: string) => void }) {
-  const { started } = useContext(DiscoverMembershipState);
+  const { started, percent } = useContext(DiscoverMembershipState);
+  const progress = percent(book);
+  const details = useDiscoverTooltip('Show details');
   return (
     <article className="discover-book-card">
-      <button type="button" className="discover-book-open" onClick={() => onRead(book.id)}>
-        <span className="discover-tile-hint">Click to read</span>
+      <button type="button" className="discover-book-open" {...details.trigger}
+        onClick={() => { details.trigger.onClick(); onDetails(book.id); }}>
         <DiscoverCover book={book} />
         <span className="discover-book-copy">
           <strong>{book.title}</strong>
-          {started.has(book.id) && <span>Continue Reading</span>}
           {book.author && <span className="discover-book-author">{book.author}</span>}
-          <BookMetadata book={book} />
+          <span className="discover-book-meta">
+            {book.category && <b>{book.category}</b>}
+            {book.category && !!book.readingTime && <span aria-hidden="true"> · </span>}
+            {!!book.readingTime && <span>{book.readingTime} min</span>}
+          </span>
         </span>
       </button>
-      <DiscoverSaveButton book={book} />
-      <button type="button" className="discover-text-button app-action-secondary" aria-label={`Book details: ${book.title}`} onClick={() => onDetails(book.id)}>Book details</button>
+      {details.tooltip}
+      <DiscoverSaveButton book={book} compact />
+      <button type="button" className="discover-book-read"
+        style={{ '--reading-progress': `${progress ?? 0}%` } as CSSProperties}
+        onClick={() => onRead(book.id)}>
+        {started.has(book.id) ? 'Continue Reading' : 'Read Now'}
+        {progress !== undefined && <span>{progress}%</span>}
+      </button>
     </article>
   );
 }

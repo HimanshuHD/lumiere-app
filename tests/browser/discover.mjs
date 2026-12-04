@@ -142,9 +142,20 @@ try {
   await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
   const recent = page.getByRole('region', { name: 'Recently added' });
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
-  const saveButton = scope => scope.getByRole('button', { name: 'Add to My Library: Shared Astronomy' });
-  const removeButton = scope => scope.getByRole('button', { name: 'Remove from My Library: Shared Astronomy' });
+  const saveButton = scope => scope.getByRole('button', { name: /Add to (?:My )?Library: Shared Astronomy/i });
+  const removeButton = scope => scope.getByRole('button', { name: /Remove from (?:My )?Library: Shared Astronomy/i });
+  const detailsTarget = recent.getByRole('button', { name: /^Shared Astronomy/ });
+  await detailsTarget.hover();
+  const cardTooltip = page.getByRole('tooltip', { name: 'Show details' });
+  await cardTooltip.waitFor();
+  await saveButton(recent).hover();
+  await cardTooltip.waitFor({ state: 'hidden' });
   await saveButton(recent).click();
+  const undo = recent.getByRole('button', { name: 'Added to library Undo: Shared Astronomy' });
+  await undo.click();
+  await saveButton(recent).click();
+  await undo.waitFor();
+  await removeButton(recent).waitFor();
   await removeButton(scienceRail).waitFor();
   await removeButton(scienceRail).click();
   await saveButton(recent).waitFor();
@@ -312,7 +323,7 @@ try {
   await page.getByRole('searchbox').fill('Astronomy');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL('**/discover?q=Astronomy&category=science&origin=user_upload&format=txt');
-  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: 'Book details: Shared Astronomy', exact: true });
+  const sharedCard = page.getByRole('region', { name: 'Discover results' }).getByRole('button', { name: /^Shared Astronomy/ });
   await sharedCard.waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Demo Stories', exact: true }).count(), 0);
   const beforeReload = libraryReads;
@@ -370,8 +381,13 @@ try {
   await page.waitForURL(`**/read/${demo.id}`);
   await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
 
-  await page.setViewportSize({ width: 375, height: 800 });
+  await page.getByRole('button', { name: 'Back to Discover', exact: true }).click();
+  await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
+  await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
+  await page.waitForURL(`**/read/${demo.id}`);
   await page.goBack();
+  await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
+  await page.setViewportSize({ width: 375, height: 800 });
   await coverTrack.waitFor();
   await coverTrack.evaluate(element => element.scrollBy({ left: 180 }));
   await coverTrack.getByRole('button', { name: picks[1].title, pressed: true }).waitFor();
