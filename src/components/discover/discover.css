@@ -62,21 +62,19 @@
   -webkit-line-clamp: 2;
 }
 
-.discover-feature-title > span {
-  position: absolute;
-  inset-block-start: 100%;
-  z-index: 3;
-  display: none;
-  max-inline-size: 100%;
+.discover-cursor-tooltip {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  max-inline-size: min(24rem, calc(100vw - 16px));
   padding: 0.4rem 0.65rem;
   border-radius: 0.4rem;
-  background: var(--app-chrome);
-  color: var(--discover-ink);
+  background: #09271a;
+  color: #fff4df;
   box-shadow: 0 2px 10px #0003;
   overflow-wrap: anywhere;
+  pointer-events: none;
 }
-
-.discover-feature-title:is(:hover, :focus-within) > span { display: block; }
 
 .discover-feature-author {
   margin-top: 0.5rem;
@@ -552,3 +550,8 @@
   .discover-feature:not(.discover-feature-status) { block-size: auto; }
   .discover-feature-copy { block-size: 26rem; }
 }
+
+.discover-pick-actions > button,
+.discover-pick-actions .discover-save,
+.discover-pick-actions .discover-save button { width: min(11rem, calc(100% - 1rem)); }
+.discover-pick-actions .discover-save button { width: 100%; }

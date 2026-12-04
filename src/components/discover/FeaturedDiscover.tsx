@@ -1,3 +1,4 @@
+import { useDiscoverTooltip } from './useDiscoverTooltip';
 import { DiscoverMembershipState } from './discover-membership-state';
 import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Pause, Play } from 'lucide-react';
@@ -70,6 +71,21 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   const focusAfterTurn = useRef(false);
   const scrollTimer = useRef<ReturnType<typeof setTimeout>>();
   const current = books[selected] ?? books[0];
+  const title = useRef<HTMLHeadingElement>(null);
+  const [titleClipped, setTitleClipped] = useState(false);
+  const titleTooltip = useDiscoverTooltip(current.title, titleClipped);
+  useLayoutEffect(() => {
+    const node = title.current!;
+    const measure = () => setTitleClipped(node.scrollHeight > node.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    document.fonts.addEventListener('loadingdone', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', measure);
+    };
+  }, [current.title]);
   const canRotate = books.length > 1;
   const autoplay = canRotate && playing && !hovered && !keyboardFocus && pageVisible && !paused && !opening;
 
@@ -197,8 +213,8 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
         <h2 id="featured-heading">Featured Picks</h2>
         <div aria-live={autoplay ? 'off' : 'polite'}>
           <div className="discover-feature-title">
-            <h3 tabIndex={0}>{current.title}</h3>
-            <span aria-hidden="true">{current.title}</span>
+            <h3 ref={title} tabIndex={titleClipped ? 0 : undefined} {...titleTooltip.trigger}>{current.title}</h3>
+            {titleTooltip.tooltip}
           </div>
           {current.author && <p className="discover-feature-author">{current.author}</p>}
           {current.summary && <p className="discover-feature-summary">{current.summary}</p>}
