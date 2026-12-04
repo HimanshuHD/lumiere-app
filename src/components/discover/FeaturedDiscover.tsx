@@ -76,7 +76,16 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
   const titleTooltip = useDiscoverTooltip(current.title, titleClipped);
   useLayoutEffect(() => {
     const node = title.current!;
-    const measure = () => setTitleClipped(node.scrollHeight > node.clientHeight + 1);
+    const measure = () => {
+      // Measure the unclamped line boxes. Glyphs can overflow a tight line height
+      // even when the entire title fits.
+      const display = node.style.display;
+      node.style.display = 'block';
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      const clipped = node.getBoundingClientRect().height > 2 * lineHeight + 0.5;
+      node.style.display = display;
+      setTitleClipped(clipped);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     document.fonts.addEventListener('loadingdone', measure);

@@ -15,7 +15,7 @@ const session = {
 const picks = [
   ['4350bfc7-cd8c-4725-9d1b-9051c7a32866', 'The Silent Observer'],
   ['e488bba3-8393-4b5b-8070-be2ac30da5ae', 'Into the Wild Green'],
-  ['5f85fae3-360a-45d9-a9cb-513c302e079e', 'Beyond the Horizon'],
+  ['5f85fae3-360a-45d9-a9cb-513c302e079e', 'Beyond the Horizon and Across the Endless Sea to the Distant Mountains'],
   ['77123519-4519-4883-9e24-b728caec341a', 'Echoes of Empire'],
   ['666d33ce-a9a8-4d2c-9d63-483188180020', 'The Mountain Within'],
 ].map(([id, title], index) => ({
@@ -30,6 +30,7 @@ const shared = {
   ...demo, id: '53000000-0000-4000-8000-000000000008', title: 'Shared Astronomy',
   category: 'Science', origin: 'user_upload', uploaded_by: uploader,
 };
+const ownUpload = { ...shared, id: '53000000-0000-4000-8000-000000000009', title: 'My Astronomy Notes', uploaded_by: account };
 const categories = [
   { id: 'fiction', slug: 'fiction', label: 'Fiction', sort_order: 10, active: true },
   { id: 'science', slug: 'science', label: 'Science', sort_order: 20, active: true },
@@ -71,6 +72,7 @@ try {
       response = [
         { ...demo, rail_key: 'demo', rail_title: 'Demo Stories' },
         { ...shared, rail_key: 'category-science', rail_title: 'Science' },
+        { ...ownUpload, rail_key: 'category-science', rail_title: 'Science' },
         { ...demo, rail_key: 'category-fiction', rail_title: 'Fiction' },
       ];
     }
@@ -129,6 +131,14 @@ try {
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  const featureTitle = page.locator('.discover-feature-title h3');
+  await featureTitle.hover();
+  assert.equal(await page.getByRole('tooltip').count(), 0, 'A title that fits does not show a tooltip');
+  const longTitle = coverTrack.getByRole('button', { name: picks[2].title });
+  await longTitle.click();
+  await featureTitle.hover();
+  await page.getByRole('tooltip', { name: picks[2].title }).waitFor();
+  await coverTrack.getByRole('button', { name: picks[0].title }).click();
   const summary = page.locator('.discover-feature-summary');
   const layout = await summary.evaluate(node => ({
     clamp: getComputedStyle(node).webkitLineClamp,
@@ -142,14 +152,14 @@ try {
   await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
   const recent = page.getByRole('region', { name: 'Recently added' });
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
+  const ownedCard = scienceRail.locator('article').filter({ hasText: ownUpload.title });
+  await ownedCard.getByText('My Upload', { exact: true }).waitFor();
+  assert.equal(await ownedCard.locator('.discover-card-save').count(), 0);
   const saveButton = scope => scope.getByRole('button', { name: /Add to (?:My )?Library: Shared Astronomy/i });
   const removeButton = scope => scope.getByRole('button', { name: /Remove from (?:My )?Library: Shared Astronomy/i });
   const detailsTarget = recent.getByRole('button', { name: /^Shared Astronomy/ });
   await detailsTarget.hover();
-  const cardTooltip = page.getByRole('tooltip', { name: 'Show details' });
-  await cardTooltip.waitFor();
-  await saveButton(recent).hover();
-  await cardTooltip.waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('tooltip').count(), 0, 'Rail cards have no hover tooltip');
   await saveButton(recent).click();
   const undo = recent.getByRole('button', { name: 'Added to library Undo: Shared Astronomy' });
   await undo.click();

@@ -5,7 +5,6 @@ import { discoverQuery, type DiscoverBook, type DiscoverCursor, type DiscoverFil
 import { DiscoverCover } from './DiscoverArtwork';
 import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverRail } from './DiscoverRail';
-import { useDiscoverTooltip } from './useDiscoverTooltip';
 import { useDiscoverRead } from './useDiscoverRead';
 
 export function DiscoverNotice({ children, retry }: { children: string; retry?: () => void }) {
@@ -20,11 +19,9 @@ export function DiscoverNotice({ children, retry }: { children: string; retry?: 
 function BookCard({ book, onDetails, onRead }: { book: DiscoverBook; onRead: (id: string) => void; onDetails: (id: string) => void }) {
   const { started, percent } = useContext(DiscoverMembershipState);
   const progress = percent(book);
-  const details = useDiscoverTooltip('Show details');
   return (
     <article className="discover-book-card">
-      <button type="button" className="discover-book-open" {...details.trigger}
-        onClick={() => { details.trigger.onClick(); onDetails(book.id); }}>
+      <button type="button" className="discover-book-open" onClick={() => onDetails(book.id)}>
         <DiscoverCover book={book} />
         <span className="discover-book-copy">
           <strong>{book.title}</strong>
@@ -36,8 +33,9 @@ function BookCard({ book, onDetails, onRead }: { book: DiscoverBook; onRead: (id
           </span>
         </span>
       </button>
-      {details.tooltip}
-      <DiscoverSaveButton book={book} compact />
+      {book.origin === 'user_upload' && !book.canSave
+        ? <span className="discover-card-membership discover-own-upload">My Upload</span>
+        : <DiscoverSaveButton book={book} compact />}
       <button type="button" className="discover-book-read"
         style={{ '--reading-progress': `${progress ?? 0}%` } as CSSProperties}
         onClick={() => onRead(book.id)}>

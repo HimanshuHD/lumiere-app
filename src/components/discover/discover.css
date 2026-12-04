@@ -6,7 +6,12 @@
   --discover-muted: var(--app-muted);
   --discover-gold: var(--app-accent);
   --discover-tint: var(--app-soft);
+  --discover-pick-shadow: color-mix(in srgb, var(--app-accent) 24%, transparent);
   color: var(--discover-ink);
+}
+
+:root[data-app-theme="dark"] .discover-page {
+  --discover-pick-shadow: rgb(0 0 0 / 34%);
 }
 
 .discover-page {
@@ -173,13 +178,13 @@
   background: var(--discover-card);
   color: var(--discover-ink);
   text-align: left;
-  box-shadow: 0 1rem 1.6rem rgb(0 0 0 / 34%), inset 0 1px rgb(255 255 255 / 17%);
+  box-shadow: 0 1rem 1.6rem var(--discover-pick-shadow), inset 0 1px rgb(255 255 255 / 17%);
   backface-visibility: hidden;
 }
 
 .discover-pick[data-position="0"] {
   border-color: var(--discover-gold);
-  box-shadow: 0 0 0 1px var(--discover-gold), 0 0 1.6rem color-mix(in srgb, var(--discover-gold) 55%, transparent), 0 1rem 2rem rgb(0 0 0 / 30%);
+  box-shadow: 0 0 0 1px var(--discover-gold), 0 0 1.6rem color-mix(in srgb, var(--discover-gold) 55%, transparent), 0 1rem 2rem var(--discover-pick-shadow);
 }
 
 .discover-pick:hover { border-color: var(--discover-gold); }
@@ -363,7 +368,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: clamp(12.25rem, 16.5vw, 16.5rem);
+  width: clamp(11.5rem, 15.5vw, 15.5rem);
   border: 1px solid #e7d4a1;
   border-radius: 0.85rem;
   background: #08271b;
@@ -379,7 +384,7 @@
 }
 .discover-book-open .discover-cover {
   height: auto;
-  aspect-ratio: 1.18;
+  aspect-ratio: 1.24;
   border-radius: 0.8rem 0.8rem 0 0;
 }
 .discover-book-open .discover-cover::after {
@@ -405,6 +410,7 @@
 .discover-book-meta b { color: #ffd173; }
 .discover-book-read {
   display: flex;
+  align-items: center;
   justify-content: center;
   gap: 0.55rem;
   min-height: 2.4rem;
@@ -420,7 +426,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
   min-width: 2.1rem;
   min-height: 2.1rem;
   margin-inline-start: auto;
@@ -431,11 +436,41 @@
   color: #fff4df;
   font: 700 0.8rem/1.25 var(--font-serif);
 }
-.discover-card-save-label, .discover-card-save .discover-remove-icon { display: none; }
-.discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) { border-radius: 2rem; padding-inline: 0.7rem; }
-.discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) .discover-card-save-label,
+.discover-own-upload {
+  border: 1px solid #f8ead0;
+  border-radius: 2rem;
+  padding: 0.3rem 0.65rem;
+  background: #08271b;
+  color: #fff4df;
+  font: 700 0.8rem/1.25 var(--font-serif);
+  pointer-events: none;
+}
+
+.discover-card-save { transition: border-radius 180ms ease, padding 180ms ease; }
+.discover-card-save-label {
+  max-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: max-inline-size 220ms ease, margin 220ms ease, opacity 180ms ease;
+}
+.discover-card-save .discover-remove-icon { display: none; }
+.discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) {
+  border-radius: 2rem;
+  padding-inline: 0.7rem;
+}
+.discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) .discover-card-save-label {
+  max-inline-size: 9rem;
+  margin-inline-end: 0.35rem;
+  opacity: 1;
+}
+.discover-card-save[data-undo="true"] .discover-card-save-label { margin-inline-end: 0; }
 .discover-card-save:is(:hover, :focus-visible) .discover-remove-icon { display: inline; }
 .discover-card-save:is(:hover, :focus-visible) .discover-saved-icon { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .discover-card-save, .discover-card-save-label { transition: none; }
+}
 .discover-card-save-label u { margin-inline-start: 0.3rem; }
 .discover-card-membership > p { max-width: 11rem; padding: 0.3rem; background: #08271b; font-size: 0.8rem; }
 .discover-save > p { padding-block: 0.25rem; color: var(--discover-ink); font-size: 0.8rem; }
@@ -581,6 +616,11 @@
 }
 
 .discover-pick-actions > button,
-.discover-pick-actions .discover-save,
-.discover-pick-actions .discover-save button { width: min(11rem, calc(100% - 1rem)); }
+.discover-pick-actions .discover-save { width: min(12rem, calc(100% - 0.5rem)); }
 .discover-pick-actions .discover-save button { width: 100%; }
+.discover-pick-actions button {
+  padding-inline: 0.35rem;
+  font-size: clamp(0.66rem, 1.2vw, 0.75rem);
+  white-space: nowrap;
+}
+.discover-pick-actions button svg { flex: none; width: 0.85rem; }
