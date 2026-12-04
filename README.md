@@ -50,3 +50,7 @@ React, TypeScript, and Vite power the app. Supabase provides Auth, PostgreSQL, S
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issue reports, pull requests, and validation commands.
+
+## License
+
+Lumiere’s source code is available under the [MIT License](LICENSE). Third-party dependencies and imported books are governed by their own terms.
