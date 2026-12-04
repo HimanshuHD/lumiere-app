@@ -19,7 +19,7 @@ let standardPages = 0;
 let gutenbergPages = 0;
 const { promise: gutenbergPageReady, resolve: releaseGutenbergPage } = Promise.withResolvers();
 let membershipWrites = 0;
-const memberships = new Set();
+const memberships = new Set(seeds.map(story => story.id));
 const catalogDoc = {...docs[0],id:'82000000-0000-4000-8000-000000000099',title:'Deterministic import',origin:'catalog_import',source_identity:'project-gutenberg:999:pdf',file_format:'pdf',file_storage_path:'catalog/qa.pdf',chapters:[]};
 const errors = [];
 const server = await createServer({server:{host:'127.0.0.1',port:0},plugins:[{name:'architecture-fixtures',configureServer:fixtures}]});
@@ -264,7 +264,7 @@ try {
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
+  assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
