@@ -1,5 +1,5 @@
 {
-  "name": "vite-react-typescript-starter",
+  "name": "lumiere-app",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -54,5 +54,21 @@
     "epubjs": {
       "@xmldom/xmldom": "0.9.12"
     }
-  }
+  },
+  "description": "A web library and reader for EPUB, PDF, and plain-text books.",
+  "homepage": "https://himanshuhd.github.io/lumiere-app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HimanshuHD/lumiere-app.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HimanshuHD/lumiere-app/issues"
+  },
+  "keywords": [
+    "ebook-reader",
+    "personal-library",
+    "epub",
+    "pdf",
+    "opds"
+  ]
 }
