@@ -1,6 +1,7 @@
 import { useProfileController } from '@/features/profile';
 import { useState, useLayoutEffect } from 'react';
 import { pageReady } from '@/shared/transitions';
+import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { TransitionSettingsPanel } from './TransitionSettingsPanel';
 import { BookCategoryRequests } from './BookCategoryRequests';
 import { User, Camera, Loader2, Save, Lock, Mail, CheckCircle2, Eye, EyeOff } from 'lucide-react';
@@ -31,6 +32,9 @@ export function Profile() {
         </div>
       </div>
 
+      <section className="mb-6 rounded-2xl border border-stone-200 bg-white p-6" aria-label="Appearance">
+        <ThemePreference />
+      </section>
       <TransitionSettingsPanel />
       <section className="mb-6 rounded-2xl border border-stone-200 bg-white p-6" aria-label="Book categories">
         <button type="button" className="text-sm font-semibold text-stone-800 underline"
