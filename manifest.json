@@ -1,11 +1,13 @@
 {
   "preview": {
     "base": "eda8523d8b18cb38fda0146b24d4f88fec113c7b",
-    "digest": "aa034fee251504884a71f43b610d6fed2e7c2e11db6168fc1d24e23b8eabe4df",
+    "digest": "54f365df96c2e42af6791183c8d1a56baaa3a273d1fbb8730434bff07b5fcd96",
+    "expiredBy": "186e43200e6c8598794a9cea733a2a8fb6272248",
     "head": "925ee268e11b555301279fd1b2b8628d01780a88",
     "pr": 186,
-    "run": "47482144985",
-    "sha": "0be21974e1f450f5cb3d2e6e867e9894e93b8d07"
+    "run": "47482993947",
+    "sha": "0be21974e1f450f5cb3d2e6e867e9894e93b8d07",
+    "status": "expired"
   },
   "production": {
     "backendBaseline": "0b58f72c3a57f26d234208351d4fe3e14ac5ebaa",
@@ -15,7 +17,7 @@
   },
   "staging": {
     "digest": "35304e9b1849afc393ea1e587d02a13996aa7ef614834bf6fef19fb75b299c78",
-    "run": "47391149648",
-    "sha": "eda8523d8b18cb38fda0146b24d4f88fec113c7b"
+    "run": "47482993947",
+    "sha": "186e43200e6c8598794a9cea733a2a8fb6272248"
   }
 }
