@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { CollectionNotice } from '@/shared/ui/collection-notice';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Atom, BookOpen, Compass, Cpu, Grid2X2, Landmark, Lightbulb, Mountain, Search, Text } from 'lucide-react';
-import { useDocuments, useReadingProgress } from '@/hooks/useData';
-import { getDiscoverChapterCounts, startDiscoverRead, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
+import { useReadingProgress } from '@/hooks/useData';
+import { getDiscoverChapterCounts, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
 import { DISCOVER_ORIGINS, discoverQuery, emptyDiscoverFilters, parseDiscoverFilters, type DiscoverFilters } from '@/domain/discover';
 import { readingProgressPercent } from '@/lib/readingProgressPercent';
 import { DOCUMENT_FORMATS } from '@/domain/documents';
@@ -9,7 +10,7 @@ import { Artwork } from './DiscoverArtwork';
 import { DiscoverDetails } from './DiscoverDetails';
 import { DiscoverRail } from './DiscoverRail';
 import { DiscoverMembershipState } from './discover-membership-state';
-import { DiscoverHomeRails, DiscoverNotice, DiscoverResults } from './DiscoverResults';
+import { DiscoverHomeRails, DiscoverResults } from './DiscoverResults';
 import { FeaturedDiscover } from './FeaturedDiscover';
 import { useDiscoverRead } from './useDiscoverRead';
 import './discover.css';
@@ -43,8 +44,8 @@ function CategoryBand({ selected, onSelect }: { selected: string; onSelect: (slu
           );
         })}
       </DiscoverRail>
-      {state.status === 'loading' && <DiscoverNotice>Loading book categories…</DiscoverNotice>}
-      {state.status === 'error' && <DiscoverNotice retry={retry}>Could not load book categories.</DiscoverNotice>}
+      {state.status === 'loading' && <CollectionNotice>Loading book categories…</CollectionNotice>}
+      {state.status === 'error' && <CollectionNotice retry={retry}>Could not load book categories.</CollectionNotice>}
     </>
   );
 }
@@ -63,19 +64,19 @@ function DiscoverFilterForm({ filters, onChange }: { filters: DiscoverFilters; o
     <form className="discover-filters" aria-label="Filter Discover books" onSubmit={submit}>
       <label>
         <span className="sr-only">Search title or author</span>
-        <input type="search" value={search} maxLength={100} placeholder="Search title or author" onChange={event => setSearch(event.target.value)} />
+        <input className="collection-filter-control" type="search" value={search} maxLength={100} placeholder="Search title or author" onChange={event => setSearch(event.target.value)} />
       </label>
       <button type="submit" className="discover-text-button app-action-secondary"><Search size={16} aria-hidden="true" /> Search</button>
       <label>
         <span className="sr-only">Book origin</span>
-        <select value={filters.origin} onChange={event => onChange({ ...filters, origin: event.target.value as DiscoverFilters['origin'] })}>
+        <select className="collection-filter-control" value={filters.origin} onChange={event => onChange({ ...filters, origin: event.target.value as DiscoverFilters['origin'] })}>
           <option value="">All origins</option>
           {Object.entries(DISCOVER_ORIGINS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label>
         <span className="sr-only">Book format</span>
-        <select value={filters.format} onChange={event => onChange({ ...filters, format: event.target.value as DiscoverFilters['format'] })}>
+        <select className="collection-filter-control" value={filters.format} onChange={event => onChange({ ...filters, format: event.target.value as DiscoverFilters['format'] })}>
           <option value="">All formats</option>
           {DOCUMENT_FORMATS.map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
         </select>
@@ -95,8 +96,7 @@ export function DiscoverPage({ filters, onChange, onRead }: {
   onChange: (filters: DiscoverFilters) => void;
   onRead: (id: string) => void;
 }) {
-  const { refetch: refreshDocuments } = useDocuments(false);
-  const { refetch: refreshProgress, progress } = useReadingProgress();
+  const { progress } = useReadingProgress();
   const progressById = new Map(progress.map(row => [row.document_id, row]));
   const progressIds = [...progressById.keys()].sort().join(',');
   const readCounts = useCallback(
@@ -104,44 +104,11 @@ export function DiscoverPage({ filters, onChange, onRead }: {
     [progressIds],
   );
   const chapterCounts = useDiscoverRead(readCounts).state;
-  const [readError, setReadError] = useState(false);
   const filterKey = discoverQuery(filters);
   const stableFilters = useMemo(() => parseDiscoverFilters(filterKey), [filterKey]);
   const featured = useDiscoverRead(listDiscoverFeatured);
   const [saved, setSaved] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [detailId, setDetailId] = useState<string>();
-  const [opening, setOpening] = useState(false);
-  const openRequest = useRef<AbortController>();
-  useEffect(() => () => openRequest.current?.abort(), []);
-
-  function showDetails(id: string) {
-    openRequest.current?.abort();
-    openRequest.current = undefined;
-    setOpening(false);
-    setDetailId(id);
-  }
-
-  async function openBook(id: string) {
-    if (openRequest.current) return;
-    const controller = new AbortController();
-    openRequest.current = controller;
-    setOpening(true);
-    setReadError(false);
-    try {
-      await startDiscoverRead(id, controller.signal);
-      if (controller.signal.aborted) return;
-      await Promise.all([refreshDocuments(), refreshProgress()]);
-      if (!controller.signal.aborted) onRead(id);
-    } catch {
-      if (!controller.signal.aborted) setReadError(true);
-    } finally {
-      if (openRequest.current === controller) {
-        openRequest.current = undefined;
-        setOpening(false);
-      }
-    }
-  }
-
   return (
     <DiscoverMembershipState.Provider value={{
       started: new Set(progressById.keys()),
@@ -155,24 +122,23 @@ export function DiscoverPage({ filters, onChange, onRead }: {
       saved,
       record: (id, value) => setSaved(current => new Map(current).set(id, value)),
     }}>
-      <div className="discover-page">
-        {readError && <p role="alert">Could not open this book. Please try again.</p>}
+      <div className="collection-shell discover-page">
         <h1 className="sr-only">Discover</h1>
         {featured.state.status === 'success' && featured.state.data.length ? (
-          <FeaturedDiscover books={featured.state.data} opening={opening} paused={Boolean(detailId)} onDetails={showDetails} onRead={openBook} />
+          <FeaturedDiscover books={featured.state.data} paused={Boolean(detailId)} onDetails={setDetailId} onRead={onRead} />
         ) : (
           <section className="discover-feature discover-feature-status" aria-labelledby="featured-heading">
             <h2 id="featured-heading">Featured Picks</h2>
-            {featured.state.status === 'loading' && <DiscoverNotice>Loading featured picks…</DiscoverNotice>}
-            {featured.state.status === 'error' && <DiscoverNotice retry={featured.retry}>Could not load featured picks.</DiscoverNotice>}
-            {featured.state.status === 'success' && <DiscoverNotice>No featured picks are available.</DiscoverNotice>}
+            {featured.state.status === 'loading' && <CollectionNotice>Loading featured picks…</CollectionNotice>}
+            {featured.state.status === 'error' && <CollectionNotice retry={featured.retry}>Could not load featured picks.</CollectionNotice>}
+            {featured.state.status === 'success' && <CollectionNotice>No featured picks are available.</CollectionNotice>}
           </section>
         )}
         <CategoryBand selected={stableFilters.category} onSelect={category => onChange({ ...stableFilters, category })} />
         <DiscoverFilterForm filters={stableFilters} onChange={onChange} />
-        <DiscoverResults key={filterKey} filters={stableFilters} onDetails={showDetails} onRead={openBook} />
-        {!filterKey && <DiscoverHomeRails onDetails={showDetails} onRead={openBook} />}
-        {detailId && <DiscoverDetails key={detailId} id={detailId} onClose={() => setDetailId(undefined)} onRead={openBook} />}
+        <DiscoverResults key={filterKey} filters={stableFilters} onDetails={setDetailId} onRead={onRead} />
+        {!filterKey && <DiscoverHomeRails onDetails={setDetailId} onRead={onRead} />}
+        {detailId && <DiscoverDetails key={detailId} id={detailId} onClose={() => setDetailId(undefined)} onRead={onRead} />}
       </div>
     </DiscoverMembershipState.Provider>
   );

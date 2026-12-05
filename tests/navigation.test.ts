@@ -37,3 +37,12 @@ test('Discover links round trip supported filters on Pages and in local developm
   assert.equal(safeReturnPath('/preview/discover?origin=private&format=zip&category=..%2Fprofile', '/preview/'), '/preview/discover');
   assert.equal(parseBrowserRoute('/preview/', '#/profile?category=science', '/preview/', true).kind, 'not-found');
 });
+
+test('My Library status filters survive Pages and development URLs', () => {
+  const route = { kind: 'view', view: 'library', status: 'to_read' } as const;
+  assert.equal(browserRoutePath(route, '/preview/', true), '/preview/#/?status=to_read');
+  assert.deepEqual(parseBrowserRoute('/preview/', '#/?status=to_read', '/preview/', true), route);
+  assert.deepEqual(parseBrowserRoute('/', '', '/', false, '?status=to_read'), route);
+  assert.deepEqual(parseRoute('/?status=invalid'), { kind: 'view', view: 'library' });
+  assert.deepEqual(parseRoute('/reading-list'), { kind: 'view', view: 'reading-list' });
+});

@@ -15,14 +15,13 @@ import { QueryNotice } from '@/shared/ui';
 import type {  DocumentSummary  } from '@/domain/document-summary';
 import { UserMenu } from '@/components/UserMenu';
 import { AllDocuments } from '@/components/AllDocuments';
-import { ReadingListView } from '@/components/ReadingListView';
 import { ImportMenu } from '@/components/ImportMenu';
 import { useDocuments } from '@/hooks/useData';
 import type { Document } from '@/domain/documents';
 
 import type { View } from '@/domain/navigation';
 import { emptyDiscoverFilters } from '@/domain/discover';
-import { navigate, readerReturnDestination, useAppRoute } from '@/app/navigation';
+import { navigate, readerReturnDestination, readerReturnsByHistory, useAppRoute } from '@/app/navigation';
 import { DeferredContent } from '@/app/DeferredContent';
 import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
@@ -43,6 +42,9 @@ function AppContent() {
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const route = useAppRoute();
   const view = route.kind === 'view' ? route.view : null;
+  const libraryFilter = route.kind === 'view' && route.view === 'library' ? route.status ?? 'all'
+    : view === 'reading-list' ? 'to_read' : 'all';
+  const isLibraryView = view === 'library' || view === 'reading-list';
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const readerDestination = activeDoc ? readerReturnDestination() : 'library';
@@ -158,10 +160,10 @@ function AppContent() {
       </nav>
 
       {/* Main content */}
-      {!activeDoc && (view === 'library' || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}
+      {!activeDoc && (isLibraryView || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}
       <main id="main-content" tabIndex={-1} className={activeDoc ? "grow" : "theme-scope grow"}>
         <DeferredContent key={routeIdentity}>
-          <PageArrival ready={!activeDoc && view !== 'profile' && (!(view === 'library' || view === 'all-documents') || !docsLoading)} />
+          <PageArrival ready={!activeDoc && view !== 'profile' && (!(isLibraryView || view === 'all-documents') || !docsLoading)} />
           {route.kind === 'not-found' ? (
             <div className="max-w-3xl mx-auto px-4 py-24 text-center">
               <h1 className="text-2xl font-serif font-bold">Page unavailable</h1>
@@ -188,11 +190,13 @@ function AppContent() {
             )
           ) : activeDoc ? (
             <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination}
-              onBack={() => readerDestination === 'Discover' ? window.history.back() : navigateToView('library')} />
+              onBack={() => readerReturnsByHistory() ? window.history.back() : navigateToView('library')} />
           ) : (
             <>
-              {view === 'library' && !(docsError && documents.length === 0) && (
+              {isLibraryView && !(docsError && documents.length === 0) && (
                 <Library
+                  statusFilter={libraryFilter}
+                  onStatusFilter={status => navigate({kind: 'view', view: 'library', status}, { transition: false })}
                   documents={documents}
                   loading={docsLoading && documents.length === 0}
                   onOpenDoc={openDocument}
@@ -207,7 +211,6 @@ function AppContent() {
                 />
               )}
               {view === 'bookmarks' && <BookmarksView onOpenDoc={openDocument} />}
-              {view === 'reading-list' && <ReadingListView onOpenDoc={openDocument} />}
               {view === 'upload' && <UploadPanel onUploaded={handleUploaded} />}
               {view === 'profile' && <Profile />}
               {view === 'my-uploads' && <MyUploads />}

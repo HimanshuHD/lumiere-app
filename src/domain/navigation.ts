@@ -1,3 +1,4 @@
+import { isReadingStatus, type ReadingStatusFilter } from './reading-status.ts';
 import { discoverQuery, parseDiscoverFilters, type DiscoverFilters } from './discover.ts';
 
 export const viewPaths = {
@@ -5,7 +6,8 @@ export const viewPaths = {
   profile: '/profile', 'my-uploads': '/my-uploads', 'all-documents': '/documents', 'admin-catalog': '/admin/catalog',
 } as const;
 export type View = keyof typeof viewPaths;
-export type AppRoute = { kind: 'view'; view: Exclude<View, 'discover'> }
+export type AppRoute = { kind: 'view'; view: Exclude<View, 'discover' | 'library'> }
+  | { kind: 'view'; view: 'library'; status?: ReadingStatusFilter }
   | { kind: 'view'; view: 'discover'; filters?: DiscoverFilters } | { kind: 'reader'; documentId: string }
   | { kind: 'callback' } | { kind: 'not-found' };
 const documentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,6 +23,9 @@ export function routePath(route: Exclude<AppRoute, {kind: 'not-found'}>, base = 
   const root = normalizeBase(base);
   const path = route.kind === 'view' ? viewPaths[route.view] : route.kind === 'callback' ? '/auth/callback' : `/read/${route.documentId}`;
   if (route.kind === 'reader' && !isDocumentId(route.documentId)) throw new Error('Invalid document identity.');
+  if (route.kind === 'view' && route.view === 'library' && route.status && route.status !== 'all') {
+    return root + '?status=' + route.status;
+  }
   return root + path.slice(1) + (route.kind === 'view' && route.view === 'discover' ? discoverQuery(route.filters) : '');
 }
 export function parseRoute(location: string, base = '/'): AppRoute {
@@ -29,7 +34,10 @@ export function parseRoute(location: string, base = '/'): AppRoute {
   const root = normalizeBase(base);
   if (!pathname.startsWith(root) && pathname !== root.slice(0, -1)) return {kind: 'not-found'};
   const path = '/' + pathname.slice(root.length).replace(/\/+$/, '');
-  if (pathname === root.slice(0, -1) || path === '/') return {kind: 'view', view: 'library'};
+  if (pathname === root.slice(0, -1) || path === '/') {
+    const status = queryStart === -1 ? null : new URLSearchParams(location.slice(queryStart + 1)).get('status');
+    return isReadingStatus(status) ? {kind: 'view', view: 'library', status} : {kind: 'view', view: 'library'};
+  }
   if (path === '/auth/callback') return {kind: 'callback'};
   if (path === '/discover' && queryStart !== -1) {
     return {kind: 'view', view: 'discover', filters: parseDiscoverFilters(location.slice(queryStart + 1))};
@@ -38,11 +46,11 @@ export function parseRoute(location: string, base = '/'): AppRoute {
   const match = /^\/read\/([^/]+)$/.exec(path);
   return match && isDocumentId(match[1]) ? {kind: 'reader', documentId: match[1]} : {kind: 'not-found'};
 }
-/** Only Discover's typed filters are carried through sign-in. */
+/** Carry only typed Discover and Library filters through sign-in. */
 export function safeReturnPath(value: unknown, base = '/'): string | null {
   if (typeof value !== 'string' || /[#\\]/.test(value) || !value.startsWith('/') || value.startsWith('//')) return null;
   const route = parseRoute(value, base);
-  if (value.includes('?') && !(route.kind === 'view' && route.view === 'discover')) return null;
+  if (value.includes('?') && !(route.kind === 'view' && (route.view === 'discover' || route.view === 'library'))) return null;
   return route.kind === 'view' || route.kind === 'reader' ? routePath(route, base) : null;
 }
 
@@ -54,7 +62,7 @@ export function browserRoutePath(route: Exclude<AppRoute, {kind: 'not-found'}>, 
 
 export function parseBrowserRoute(pathname: string, hash: string, base: string, hashRoutes: boolean, search = ''): AppRoute {
   const route = parseRoute(pathname, base);
-  if (!hashRoutes) return route.kind === 'view' && route.view === 'discover' ? parseRoute(pathname + search, base) : route;
+  if (!hashRoutes) return route.kind === 'view' && (route.view === 'discover' || route.view === 'library') ? parseRoute(pathname + search, base) : route;
   if (route.kind === 'callback') return route;
   const root = normalizeBase(base);
   if (pathname !== root && pathname !== root.slice(0, -1)) return {kind: 'not-found'};

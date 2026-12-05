@@ -3,7 +3,7 @@ import { useIntegrations } from '@/shared/integrations';
 import type { Document } from '@/domain/documents';
 import type { ReaderPosition } from '@/domain/reading-position';
 import { legacyPosition, textPosition } from '@/domain/reading-position';
-import { useBookmarks, useReadingProgress, useReadingList } from '@/hooks/useData';
+import { useBookmarks, useReadingProgress } from '@/hooks/useData';
 import { useDocumentStorageUrl } from '@/hooks/useDocumentStorageUrl';
 import { useAuth } from '@/features/auth';
 import { useToast } from '@/shared/ui';
@@ -31,7 +31,6 @@ export function useReaderController(doc: Document) {
   const { toggleBookmark, isBookmarked, isBookmarkPending } = useBookmarks();
   const { savePosition, getProgress, loading: progressLoading, error: progressError,
     refetch: retryLoadProgress, flushProgress, getSaveState, retryProgress } = useReadingProgress();
-  const { removeFromReadingList } = useReadingList();
   const { user } = useAuth();
   const { showToast } = useToast();
   const locked = isDocumentLockedForUser(doc, user?.id);
@@ -62,10 +61,9 @@ export function useReaderController(doc: Document) {
     textRestoreRef.current = text;
     setChapterIndex(text.chapterIndex);
     setScrollPercent(text.chapterProgress);
-    if (!row && !pending) void removeFromReadingList(doc.id).catch(error => showToast(error instanceof Error ? error.message : 'Could not update the reading list.', 'error'));
     setPositionReady(true);
   }, [doc.id, doc.file_format, doc.chapters.length, getProgress, getSaveState, locked,
-    progressLoading, progressError, positionReady, removeFromReadingList, showToast, setChapterIndex, setScrollPercent]);
+    progressLoading, progressError, positionReady, setChapterIndex, setScrollPercent]);
 
   useEffect(() => () => { void flushProgress(doc.id); }, [doc.id, flushProgress]);
 
@@ -79,7 +77,7 @@ export function useReaderController(doc: Document) {
   const onEpubPosition = useCallback((position: Extract<ReaderPosition, { format: 'epub' }>) => {
     savePosition(doc.id, position, 0, position.approximateProgress);
   }, [doc.id, savePosition]);
-  const { epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+  const { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
     epubViewerRef, epubPositionWarning, turnEpubPage } = useEpubController(fileUrl,
       !locked && positionReady && !progressLoading && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition);
 
@@ -90,5 +88,5 @@ export function useReaderController(doc: Document) {
   };
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark };
+  return { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark };
 }

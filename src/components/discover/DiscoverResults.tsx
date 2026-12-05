@@ -1,3 +1,4 @@
+import { CollectionNotice } from '@/shared/ui/collection-notice';
 import { DiscoverMembershipState } from './discover-membership-state';
 import { useContext, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { listDiscoverBooks, listDiscoverHomeRails } from '@/app/discover-reads';
@@ -7,20 +8,11 @@ import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverRail } from './DiscoverRail';
 import { useDiscoverRead } from './useDiscoverRead';
 
-export function DiscoverNotice({ children, retry }: { children: string; retry?: () => void }) {
-  return (
-    <div className="discover-notice" role={retry ? 'alert' : 'status'}>
-      <span>{children}</span>
-      {retry && <button type="button" className="discover-text-button app-action-secondary" onClick={retry}>Try again</button>}
-    </div>
-  );
-}
-
 function BookCard({ book, onDetails, onRead }: { book: DiscoverBook; onRead: (id: string) => void; onDetails: (id: string) => void }) {
   const { started, percent } = useContext(DiscoverMembershipState);
   const progress = percent(book);
   return (
-    <article className="discover-book-card">
+    <article className="collection-card discover-book-card">
       <button type="button" className="discover-book-open" onClick={() => onDetails(book.id)}>
         <DiscoverCover book={book} />
         <span className="discover-book-copy">
@@ -48,8 +40,8 @@ function BookCard({ book, onDetails, onRead }: { book: DiscoverBook; onRead: (id
 
 export function DiscoverHomeRails({ onDetails, onRead }: { onRead: (id: string) => void; onDetails: (id: string) => void }) {
   const { state, retry } = useDiscoverRead(listDiscoverHomeRails);
-  if (state.status === 'loading') return <DiscoverNotice>Loading more Discover collections…</DiscoverNotice>;
-  if (state.status === 'error') return <DiscoverNotice retry={retry}>Could not load Discover collections.</DiscoverNotice>;
+  if (state.status === 'loading') return <CollectionNotice>Loading more Discover collections…</CollectionNotice>;
+  if (state.status === 'error') return <CollectionNotice retry={retry}>Could not load Discover collections.</CollectionNotice>;
   return state.data.map(rail => (
     <DiscoverRail key={rail.key} id={`discover-rail-${rail.key}`} title={rail.title}>
       {rail.books.map(book => <BookCard key={book.id} book={book} onRead={onRead} onDetails={onDetails} />)}
@@ -110,8 +102,8 @@ export function DiscoverResults({ filters, onDetails, onRead }: { filters: Disco
   }
   return <section className="discover-band" aria-labelledby="discover-books-heading">
     <h2 id="discover-books-heading">{title}</h2>
-    {state.status === 'loading' && <DiscoverNotice>Finding books…</DiscoverNotice>}
-    {state.status === 'error' && <DiscoverNotice retry={retry}>Could not load Discover books.</DiscoverNotice>}
-    {state.status === 'success' && <DiscoverNotice>No shared books match these filters.</DiscoverNotice>}
+    {state.status === 'loading' && <CollectionNotice>Finding books…</CollectionNotice>}
+    {state.status === 'error' && <CollectionNotice retry={retry}>Could not load Discover books.</CollectionNotice>}
+    {state.status === 'success' && <CollectionNotice>No shared books match these filters.</CollectionNotice>}
   </section>;
 }

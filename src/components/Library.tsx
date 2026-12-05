@@ -1,4 +1,6 @@
+import { readingStatusLabels, type ReadingStatusFilter } from '@/domain/reading-status';
 import { Modal } from '@/shared/ui';
+import { CollectionNotice } from '@/shared/ui/collection-notice';
 import { DOCUMENT_CATEGORIES } from '@/domain/documents';
 import { readingProgressPercent as getProgressPercent } from '@/lib/readingProgressPercent';
 import { DemoBadge } from '@/components/DemoBadge';
@@ -6,8 +8,8 @@ import { useState, useMemo } from 'react';
 import { Search, Clock, BookMarked, Play, Star, Sparkles, User, FileText, Hash, X, Download, ChevronRight } from 'lucide-react';
 import type { ReadingProgress } from '@/domain/documents';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
-import { useBookmarks, useReadingProgress } from '@/hooks/useData';
-import { ReadLaterButton } from '@/components/ReadLaterButton';
+import { useBookmarks, useReadingProgress, useReadingStatuses } from '@/hooks/useData';
+import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { DocumentCover } from '@/components/DocumentCover';
 import { DocumentFileLink } from '@/components/DocumentFileLink';
 import { useAuth } from '@/features/auth';
@@ -15,6 +17,8 @@ import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { isDocumentLockedForUser } from '@/lib/documentAccess';
 
 interface LibraryProps {
+  statusFilter: ReadingStatusFilter;
+  onStatusFilter: (status: ReadingStatusFilter) => void;
   documents: Document[];
   loading: boolean;
   onOpenDoc: (doc: Document) => void;
@@ -23,7 +27,7 @@ interface LibraryProps {
 
 const categories = ['All', ...DOCUMENT_CATEGORIES];
 
-export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryProps) {
+export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter, onStatusFilter }: LibraryProps) {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
@@ -31,15 +35,19 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
   const { isBookmarked } = useBookmarks();
   const { progress, loading: progressLoading, getProgress } = useReadingProgress();
 
+  const statuses = useReadingStatuses();
+  const statusById = useMemo(() => new Map(statuses.data.map(row => [row.documentId, row.status])), [statuses.data]);
+  const statusFilters = ['all', ...Object.keys(readingStatusLabels)] as ReadingStatusFilter[];
   const filtered = useMemo(() => {
     return documents.filter((doc) => {
       const matchesSearch =
         doc.title.toLowerCase().includes(search.toLowerCase()) ||
         doc.author.toLowerCase().includes(search.toLowerCase());
       const matchesCategory = activeCategory === 'All' || doc.category === activeCategory;
-      return matchesSearch && matchesCategory;
+      const matchesStatus = statusFilter === 'all' || statusById.get(doc.id) === statusFilter;
+      return matchesSearch && matchesCategory && matchesStatus;
     });
-  }, [documents, search, activeCategory]);
+  }, [documents, search, activeCategory, statusById, statusFilter]);
 
   const featured = useMemo(
     () => documents.find((document) => document.is_featured && !isDocumentLockedForUser(document, user?.id)),
@@ -74,16 +82,18 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
 
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
+      <div className="collection-shell library-shell min-h-[60vh]">
+        <h1 className="collection-heading">My Library</h1>
+        <CollectionNotice>Loading your library…</CollectionNotice>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="collection-shell library-shell">
+      <h1 className="collection-heading mb-6">My Library</h1>
       {/* Hero / Featured */}
-      {featured && (
+      {statusFilter === 'all' && featured && (
         <div
           className="relative rounded-3xl overflow-hidden mb-10 group cursor-pointer"
           onClick={() => onOpenDoc(featured)}
@@ -97,9 +107,9 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
               <Star aria-hidden="true" className="w-4 h-4 text-amber-400 fill-amber-400" />
               <span className="text-amber-400 text-xs font-medium uppercase tracking-widest">Featured Read</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold text-white tracking-tight mb-3 max-w-2xl">
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold text-white tracking-tight mb-3 max-w-2xl">
               {featured.title}
-            </h1>
+            </h2>
             <DemoBadge document={featured} />
             <p className="text-stone-300 text-sm sm:text-base max-w-xl mb-4 leading-relaxed">
               {featured.summary}
@@ -121,10 +131,10 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
       )}
 
       {/* Continue Reading */}
-      <div className="mb-10">
+      {statusFilter === 'all' && <div className="mb-10">
         <h2 className="text-lg font-serif font-bold text-stone-800 mb-4">Continue Reading</h2>
         {progressLoading ? (
-          <p className="text-sm text-stone-600">Loading your reading progress...</p>
+          <CollectionNotice>Loading your reading progress…</CollectionNotice>
         ) : continueReading.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {continueReading.map(({ doc, progress }) => {
@@ -153,12 +163,12 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
             })}
           </div>
         ) : (
-          <p className="text-sm text-stone-600">Books you start reading will appear here with your progress.</p>
+          <CollectionNotice>Books you start reading will appear here with your progress.</CollectionNotice>
         )}
-      </div>
+      </div>}
 
       {/* Recent Additions */}
-      {recentAdditions.length > 0 && (
+      {statusFilter === 'all' && recentAdditions.length > 0 && (
         <div className="mb-10">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -324,7 +334,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                   )}
                   {!isDocumentLockedForUser(selectedDoc, user?.id) && (
                     <>
-                      {!selectedProgress && <ReadLaterButton doc={selectedDoc} />}
+                      <ReadingStatusControl book={selectedDoc} />
                       <button
                         onClick={() => { onOpenDoc(selectedDoc); setSelectedDoc(null); }}
                         className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium rounded-lg transition-all shadow-lg shadow-amber-600/20"
@@ -345,30 +355,41 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
         </Modal>
       )}
 
+      <div role="group" aria-label="Filter by reading status" className="mb-4 flex flex-wrap gap-2">
+        {statusFilters.map(status => (
+          <button type="button" key={status} aria-pressed={statusFilter === status}
+            className={`collection-filter-button ${statusFilter === status ? 'app-action-primary' : 'app-action-secondary'}`}
+            onClick={() => onStatusFilter(status)}>
+            {status === 'all' ? 'All' : readingStatusLabels[status]}
+          </button>
+        ))}
+      </div>
+      {statuses.loading && statusFilter !== 'all' && <CollectionNotice>Loading reading statuses…</CollectionNotice>}
+      {statuses.error && statusFilter !== 'all' && (
+        <CollectionNotice retry={() => void statuses.refetch()}>Could not load reading statuses.</CollectionNotice>
+      )}
+
       {/* Search and Filters */}
       <div className="mb-6 space-y-4">
         <div className="relative">
           <Search aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-600" />
           <input
-            type="text"
+            type="search"
             aria-label="Search library" value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by title or author..."
-            className="w-full pl-11 pr-4 py-3 bg-white border border-stone-200 rounded-xl text-stone-800 placeholder-stone-600 text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-600/40 transition-all"
+            className="collection-filter-control library-search"
           />
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by category">
           {categories.map((cat) => (
             <button
               key={cat}
+              type="button"
               onClick={() => setActiveCategory(cat)}
               aria-pressed={activeCategory === cat}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-all ${
-                activeCategory === cat
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-white text-stone-600 border border-stone-200 hover:border-stone-300 hover:bg-stone-50'
-              }`}
+              className={`collection-filter-button ${activeCategory === cat ? 'app-action-primary' : 'app-action-secondary'}`}
             >
               {cat}
             </button>
@@ -377,7 +398,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
       </div>
 
       {/* Document Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
         {filtered.map((doc) => {
           const bookmarked = isBookmarked(doc.id);
           const prog = getProgress(doc.id);
@@ -388,9 +409,9 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
               key={doc.id}
               onClick={() => !locked && onOpenDoc(doc)}
               aria-disabled={locked}
-              className={`group ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+              className={`collection-card group ${locked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
             >
-              <div className="relative aspect-[3/4] rounded-xl overflow-hidden mb-3 shadow-md group-hover:shadow-xl transition-all">
+              <div className="library-book-cover relative aspect-[3/4] overflow-hidden">
                 <DocumentCover
                   document={doc}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -398,13 +419,13 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                 {locked && <DocumentAccessNotice overlay catalogBlocked={doc.catalogBlocked} />}
                 {bookmarked && (
-                  <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 flex items-center justify-center shadow-md">
+                  <div className="collection-marker absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center shadow-md">
                     <BookMarked aria-hidden="true" className="w-3.5 h-3.5 text-amber-700" />
                   </div>
                 )}
                 {totalPercent > 0 && (
                   <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/20">
-                    <div className="h-full bg-amber-500" style={{ width: `${totalPercent}%` }} />
+                    <div className="collection-progress h-full" style={{ width: `${totalPercent}%` }} />
                   </div>
                 )}
                 {!locked && <div className="absolute bottom-3 left-3 right-3 opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all">
@@ -414,27 +435,28 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                   </span>
                 </div>}
               </div>
-              <h3 className="font-serif font-semibold text-stone-800 text-sm leading-snug line-clamp-2 group-hover:text-amber-700 transition-colors"><button type="button" className="text-left rounded" disabled={isDocumentLockedForUser(doc, user?.id)} aria-label={`Open ${doc.title}`} onClick={(event) => { event.stopPropagation(); onOpenDoc(doc); }}>{doc.title}</button></h3>
-              <DemoBadge document={doc} />
-              <p className="text-xs text-stone-600 mt-0.5">{doc.author}</p>
-              <div className="flex items-center gap-2 mt-1.5">
-                <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600 rounded font-medium">
-                  {doc.category}
-                </span>
-                <span className="flex items-center gap-0.5 text-[10px] text-stone-600">
-                  <Clock aria-hidden="true" className="w-2.5 h-2.5" />
-                  {doc.reading_time}m
-                </span>
+              <div className="library-book-copy">
+                <h3 className="font-serif font-semibold text-sm leading-snug">
+                  <button type="button" className="text-left rounded line-clamp-2" disabled={locked} aria-label={`Open ${doc.title}`}
+                    onClick={(event) => { event.stopPropagation(); onOpenDoc(doc); }}>{doc.title}</button>
+                </h3>
+                <DemoBadge document={doc} />
+                <p className="text-xs text-stone-600">{doc.author}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs px-1.5 py-0.5 bg-stone-100 text-stone-600 rounded font-medium">{doc.category}</span>
+                  <span className="flex items-center gap-0.5 text-xs text-stone-600">
+                    <Clock aria-hidden="true" className="w-3 h-3" /> {doc.reading_time}m
+                  </span>
+                </div>
+                {!locked && <ReadingStatusControl book={doc} />}
               </div>
             </div>
           );
         })}
       </div>
 
-      {filtered.length === 0 && (
-        <div className="text-center py-20">
-          <p className="text-stone-600 text-sm">No documents found matching your search.</p>
-        </div>
+      {filtered.length === 0 && (statusFilter === 'all' || (!statuses.loading && !statuses.error)) && (
+        <CollectionNotice>{statusFilter === 'all' ? 'No documents found matching your search.' : 'No books match this reading status.'}</CollectionNotice>
       )}
     </div>
   );

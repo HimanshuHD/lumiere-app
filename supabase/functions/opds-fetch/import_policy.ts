@@ -3,7 +3,7 @@ import { validateOutboundUrl } from "./security.ts";
 const gutenbergHosts = new Set([
   "gutenberg.org", "www.gutenberg.org", "m.gutenberg.org", "aleph.gutenberg.org",
 ]);
-const standardEbooksOrigin = "https://standardebooks.org";
+export const standardEbooksOrigin = "https://standardebooks.org";
 const standardEbooksFeed = standardEbooksOrigin + "/feeds/atom/new-releases";
 
 interface CatalogImportPolicy {
@@ -70,6 +70,9 @@ const unglue: CatalogImportPolicy = {
     [...url.searchParams].length === 4,
   allowsBookRedirect: (url) => {
     if (!validateOutboundUrl(url).ok || url.search || url.hash) return false;
+    if (url.origin === "https://files.unglue.it") {
+      return /^\/ebf\/[a-f0-9]{32}\.epub$/i.test(url.pathname);
+    }
     const file = "[a-z0-9_.-]+/(?:[a-z0-9_.%-]+/)*[a-z0-9_.%-]+\\.epub";
     return (url.hostname === "archive.org" && new RegExp(`^/download/${file}$`, "i").test(url.pathname)) ||
       (/^(?:dn|ia)\d+(?:\.(?:ca|eu|us))?\.archive\.org$/.test(url.hostname) &&
