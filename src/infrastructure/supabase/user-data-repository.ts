@@ -2,6 +2,7 @@ import { mapSummary, mapDocument, mapReference } from './mappers';
 import { supabase } from './client';
 import { DOCUMENT_SUMMARY_FIELDS } from './document-fields';
 import type { UserDataRepository, CollectionName } from '@/domain/collections';
+import { isReadingStatus } from '@/domain/reading-status';
 import { ServiceError } from '@/domain/errors';
 
 export function createUserDataRepository(userId: string): UserDataRepository {
@@ -10,6 +11,19 @@ export function createUserDataRepository(userId: string): UserDataRepository {
     if (error) throw error; return data?.length ?? 0;
   };
   return {
+    async listReadingStatuses(signal) {
+      const { data, error } = await supabase.from('document_reading_statuses').select('document_id,status')
+        .eq('user_id', userId).abortSignal(signal);
+      if (error) throw error;
+      return (data ?? []).flatMap(row => isReadingStatus(row.status)
+        ? [{ documentId: row.document_id, status: row.status }] : []);
+    },
+    async changeReadingStatus(documentId, action) {
+      const { error } = await supabase.rpc('change_document_reading_status', {
+        p_user_id: userId, p_document_id: documentId, p_action: action,
+      });
+      if (error) throw error;
+    },
     async listDocuments(signal) {
       const { data, error } = await supabase.from('documents').select(DOCUMENT_SUMMARY_FIELDS).order('created_at', { ascending: true }).abortSignal(signal);
       if (error) throw error; return (data ?? []).map(mapSummary);

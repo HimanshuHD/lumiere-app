@@ -1,3 +1,4 @@
+import { readingStatusLabels, type ReadingStatusFilter } from '@/domain/reading-status';
 import { Modal } from '@/shared/ui';
 import { DOCUMENT_CATEGORIES } from '@/domain/documents';
 import { readingProgressPercent as getProgressPercent } from '@/lib/readingProgressPercent';
@@ -6,8 +7,8 @@ import { useState, useMemo } from 'react';
 import { Search, Clock, BookMarked, Play, Star, Sparkles, User, FileText, Hash, X, Download, ChevronRight } from 'lucide-react';
 import type { ReadingProgress } from '@/domain/documents';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
-import { useBookmarks, useReadingProgress } from '@/hooks/useData';
-import { ReadLaterButton } from '@/components/ReadLaterButton';
+import { useBookmarks, useReadingProgress, useReadingStatuses } from '@/hooks/useData';
+import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { DocumentCover } from '@/components/DocumentCover';
 import { DocumentFileLink } from '@/components/DocumentFileLink';
 import { useAuth } from '@/features/auth';
@@ -15,6 +16,8 @@ import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { isDocumentLockedForUser } from '@/lib/documentAccess';
 
 interface LibraryProps {
+  statusFilter: ReadingStatusFilter;
+  onStatusFilter: (status: ReadingStatusFilter) => void;
   documents: Document[];
   loading: boolean;
   onOpenDoc: (doc: Document) => void;
@@ -23,7 +26,7 @@ interface LibraryProps {
 
 const categories = ['All', ...DOCUMENT_CATEGORIES];
 
-export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryProps) {
+export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter, onStatusFilter }: LibraryProps) {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
@@ -31,15 +34,19 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
   const { isBookmarked } = useBookmarks();
   const { progress, loading: progressLoading, getProgress } = useReadingProgress();
 
+  const statuses = useReadingStatuses();
+  const statusById = useMemo(() => new Map(statuses.data.map(row => [row.documentId, row.status])), [statuses.data]);
+  const statusFilters = ['all', ...Object.keys(readingStatusLabels)] as ReadingStatusFilter[];
   const filtered = useMemo(() => {
     return documents.filter((doc) => {
       const matchesSearch =
         doc.title.toLowerCase().includes(search.toLowerCase()) ||
         doc.author.toLowerCase().includes(search.toLowerCase());
       const matchesCategory = activeCategory === 'All' || doc.category === activeCategory;
-      return matchesSearch && matchesCategory;
+      const matchesStatus = statusFilter === 'all' || statusById.get(doc.id) === statusFilter;
+      return matchesSearch && matchesCategory && matchesStatus;
     });
-  }, [documents, search, activeCategory]);
+  }, [documents, search, activeCategory, statusById, statusFilter]);
 
   const featured = useMemo(
     () => documents.find((document) => document.is_featured && !isDocumentLockedForUser(document, user?.id)),
@@ -83,7 +90,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       {/* Hero / Featured */}
-      {featured && (
+      {statusFilter === 'all' && featured && (
         <div
           className="relative rounded-3xl overflow-hidden mb-10 group cursor-pointer"
           onClick={() => onOpenDoc(featured)}
@@ -121,7 +128,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
       )}
 
       {/* Continue Reading */}
-      <div className="mb-10">
+      {statusFilter === 'all' && <div className="mb-10">
         <h2 className="text-lg font-serif font-bold text-stone-800 mb-4">Continue Reading</h2>
         {progressLoading ? (
           <p className="text-sm text-stone-600">Loading your reading progress...</p>
@@ -155,10 +162,10 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
         ) : (
           <p className="text-sm text-stone-600">Books you start reading will appear here with your progress.</p>
         )}
-      </div>
+      </div>}
 
       {/* Recent Additions */}
-      {recentAdditions.length > 0 && (
+      {statusFilter === 'all' && recentAdditions.length > 0 && (
         <div className="mb-10">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -324,7 +331,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
                   )}
                   {!isDocumentLockedForUser(selectedDoc, user?.id) && (
                     <>
-                      {!selectedProgress && <ReadLaterButton doc={selectedDoc} />}
+                      <ReadingStatusControl book={selectedDoc} />
                       <button
                         onClick={() => { onOpenDoc(selectedDoc); setSelectedDoc(null); }}
                         className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium rounded-lg transition-all shadow-lg shadow-amber-600/20"
@@ -343,6 +350,21 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
             </div>
           </div>
         </Modal>
+      )}
+
+      <h2 className="text-lg font-serif font-bold text-stone-800 mb-3">My Library</h2>
+      <div role="group" aria-label="Filter by reading status" className="mb-4 flex flex-wrap gap-2">
+        {statusFilters.map(status => (
+          <button type="button" key={status} aria-pressed={statusFilter === status}
+            className={`rounded-full px-3 py-1.5 text-sm ${statusFilter === status ? 'app-action-primary' : 'app-action-secondary'}`}
+            onClick={() => onStatusFilter(status)}>
+            {status === 'all' ? 'All' : readingStatusLabels[status]}
+          </button>
+        ))}
+      </div>
+      {statuses.loading && statusFilter !== 'all' && <p role="status">Loading reading statuses…</p>}
+      {statuses.error && statusFilter !== 'all' && (
+        <button type="button" onClick={() => void statuses.refetch()}>Could not load reading statuses. Retry</button>
       )}
 
       {/* Search and Filters */}
@@ -416,6 +438,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
               </div>
               <h3 className="font-serif font-semibold text-stone-800 text-sm leading-snug line-clamp-2 group-hover:text-amber-700 transition-colors"><button type="button" className="text-left rounded" disabled={isDocumentLockedForUser(doc, user?.id)} aria-label={`Open ${doc.title}`} onClick={(event) => { event.stopPropagation(); onOpenDoc(doc); }}>{doc.title}</button></h3>
               <DemoBadge document={doc} />
+              {!locked && <ReadingStatusControl book={doc} />}
               <p className="text-xs text-stone-600 mt-0.5">{doc.author}</p>
               <div className="flex items-center gap-2 mt-1.5">
                 <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600 rounded font-medium">
@@ -431,9 +454,9 @@ export function Library({ documents, loading, onOpenDoc, onViewAll }: LibraryPro
         })}
       </div>
 
-      {filtered.length === 0 && (
+      {filtered.length === 0 && (statusFilter === 'all' || (!statuses.loading && !statuses.error)) && (
         <div className="text-center py-20">
-          <p className="text-stone-600 text-sm">No documents found matching your search.</p>
+          <p className="text-stone-600 text-sm">{statusFilter === 'all' ? 'No documents found matching your search.' : 'No books match this reading status.'}</p>
         </div>
       )}
     </div>

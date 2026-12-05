@@ -1,6 +1,7 @@
 import { toServiceError, type ServiceResult } from '../../domain/errors.ts';
 import type { UserDataRepository, CollectionName } from '@/domain/collections';
 import type { Document } from '@/domain/documents';
+import type { ReadingStatus, ReadingStatusAction } from '@/domain/reading-status';
 import { QueryCache } from './query-cache.ts';
 import { MutationGate } from './mutation-gate.ts';
 import type { DocumentSummary, BookmarkSummary } from '@/domain/document-summary';
@@ -9,6 +10,7 @@ import { selectLibraryDocuments } from '../../lib/libraryDocuments.ts';
 export type ToggleResult = ServiceResult<{ selected: boolean }>;
 type Collection = CollectionName;
 export class AccountDataStore {
+  readonly readingStatuses: QueryCache<{ documentId: string; status: ReadingStatus }[]>;
   readonly documents: QueryCache<DocumentSummary[]>;
   readonly catalog: QueryCache<DocumentSummary[]>;
   readonly bookmarks: QueryCache<BookmarkSummary[]>;
@@ -22,6 +24,7 @@ export class AccountDataStore {
   private readonly forgetProgress: (id: string) => void;
   constructor(userId: string, repository: UserDataRepository, forgetProgress: (id: string) => void = () => {}) {
     this.userId = userId; this.repository = repository; this.forgetProgress = forgetProgress;
+    this.readingStatuses = new QueryCache([], signal => repository.listReadingStatuses(signal));
     this.locked = new QueryCache<DocumentSummary[]>([], signal => repository.listLocked(signal));
     const references = (table: Collection) => new QueryCache<BookmarkSummary[]>([], async signal => {
       const [rows, locked] = await Promise.all([repository.listReferences(table, signal), this.locked.load()]);
@@ -66,6 +69,15 @@ export class AccountDataStore {
       });
     } catch (error) { return { ok: false, error: toServiceError(error) }; }
   }
+  async changeReadingStatus(id: string, action: ReadingStatusAction) {
+    return this.mutations.run(`reading-status:${id}:${action}`, async () => {
+      this.assertActive();
+      await this.repository.changeReadingStatus(id, action);
+      this.assertActive();
+      this.readingStatuses.invalidate();
+      if (action !== 'clear') this.membershipChanged(id, true);
+    });
+  }
   async removeReadingList(id: string) {
     return this.mutations.run(`reading_list:${id}`, async () => {
       await this.readingList.load(); this.assertActive();
@@ -77,7 +89,9 @@ export class AccountDataStore {
   }
   refresh = async () => {
     this.assertActive(); this.locked.invalidate();
-    const results = await Promise.allSettled([this.documents.load(true), this.bookmarks.load(true), this.readingList.load(true)]);
+    const results = await Promise.allSettled([
+      this.documents.load(true), this.bookmarks.load(true), this.readingStatuses.load(true),
+    ]);
     if (results.some(r => r.status === 'rejected')) throw new Error('Some collections could not refresh. Please retry.');
   };
   membershipChanged(id: string, added: boolean) {
@@ -90,6 +104,7 @@ export class AccountDataStore {
     if (this.disposed) return;
     this.content.get(id)?.dispose(); this.content.delete(id);
     if (deleted) {
+      this.readingStatuses.invalidate();
       if (this.documents.hasData()) this.documents.set(this.documents.getSnapshot().data.filter(d => d.id !== id));
       else this.documents.invalidate();
       if (this.bookmarks.hasData()) this.bookmarks.set(this.bookmarks.getSnapshot().data.filter(r => r.document_id !== id));
@@ -104,6 +119,7 @@ export class AccountDataStore {
     }
   }
   dispose() {
+    this.readingStatuses.dispose();
     this.disposed = true; this.catalog.dispose(); this.documents.dispose(); this.bookmarks.dispose(); this.readingList.dispose(); this.locked.dispose();
     this.content.forEach(query => query.dispose()); this.content.clear(); this.mutations.dispose();
   }

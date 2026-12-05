@@ -4,6 +4,7 @@ import { Play, X } from 'lucide-react';
 import { getDiscoverBook } from '@/app/discover-reads';
 import type { DiscoverBookDetails } from '@/domain/discover';
 import { Modal } from '@/shared/ui';
+import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { DiscoverCover } from './DiscoverArtwork';
 import { DiscoverSaveButton } from './DiscoverSaveButton';
 import { DiscoverNotice } from './DiscoverResults';
@@ -11,7 +12,7 @@ import { BookMetadata } from './FeaturedDiscover';
 import { useDiscoverRead } from './useDiscoverRead';
 
 function DetailContent({ book, onRead }: { book: DiscoverBookDetails; onRead: (id: string) => void }) {
-  const { started } = useContext(DiscoverMembershipState);
+  const { started, record } = useContext(DiscoverMembershipState);
   return (
     <div className="discover-details-content">
       <DiscoverCover book={book} eager />
@@ -25,6 +26,7 @@ function DetailContent({ book, onRead }: { book: DiscoverBookDetails; onRead: (i
             <Play size={16} aria-hidden="true" /> {started.has(book.id) ? 'Continue Reading' : 'Read now'}
           </button>
           <DiscoverSaveButton book={book} />
+          <ReadingStatusControl book={book} onSaved={() => { if (book.canSave) record(book.id, true); }} />
         </div>
       </div>
     </div>

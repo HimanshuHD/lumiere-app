@@ -51,9 +51,8 @@ function turnFrames(start: Keyframe, from: number, to: number, distance: number)
   ] : [start, frame(to)];
 }
 
-export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: {
+export function FeaturedDiscover({ books, paused, onRead, onDetails }: {
   books: FeaturedBook[];
-  opening: boolean;
   paused: boolean;
   onRead: (id: string) => void;
   onDetails: (id: string) => void;
@@ -96,7 +95,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
     };
   }, [current.title]);
   const canRotate = books.length > 1;
-  const autoplay = canRotate && playing && !hovered && !keyboardFocus && pageVisible && !paused && !opening;
+  const autoplay = canRotate && playing && !hovered && !keyboardFocus && pageVisible && !paused;
 
   useLayoutEffect(() => {
     const previous = previousIndex.current;
@@ -230,7 +229,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
           <BookMetadata book={current} />
         </div>
         <div className="discover-actions">
-          <button type="button" className="discover-primary app-action-primary" disabled={opening} onClick={() => onRead(current.id)}>
+          <button type="button" className="discover-primary app-action-primary" onClick={() => onRead(current.id)}>
             <Play size={16} aria-hidden="true" /> {started.has(current.id) ? 'Continue Reading' : 'Read now'}
           </button>
           <DiscoverSaveButton key={current.id} book={current} />
@@ -261,7 +260,7 @@ export function FeaturedDiscover({ books, opening, paused, onRead, onDetails }: 
                 </span>
                 </button>
                 {index === selected && <div className="discover-pick-actions">
-                  <button type="button" className="discover-primary app-action-primary" disabled={opening} onClick={() => onRead(book.id)}>
+                  <button type="button" className="discover-primary app-action-primary" onClick={() => onRead(book.id)}>
                     {started.has(book.id) ? 'Continue Reading' : 'Read now'}
                   </button>
                   <DiscoverSaveButton book={book} />

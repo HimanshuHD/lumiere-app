@@ -14,6 +14,7 @@ export interface PdfRenderRequest {
 export interface PdfRenderCallbacks {
   onStart(): void;
   onScale?(scale: number): void;
+  onRendered?(): void;
   onError(error: unknown): void;
   onFinish(): void;
 }
@@ -58,7 +59,10 @@ export class PdfRenderQueue {
         });
         this.task = task;
         await task.promise;
-        if (isCurrent()) await request.layers?.render(page, viewport, isCurrent);
+        if (isCurrent()) {
+          callbacks.onRendered?.();
+          await request.layers?.render(page, viewport, isCurrent);
+        }
       } catch (error) {
         // Our cancellations invalidate the request first. A current failure is real.
         if (isCurrent()) callbacks.onError(error);

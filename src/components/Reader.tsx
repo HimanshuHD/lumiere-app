@@ -1,3 +1,6 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useReadingStatuses } from '@/hooks/useData';
+import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
@@ -14,7 +17,25 @@ export function Reader(props: ReaderProps) {
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
 function ReaderSession({ document: doc, onBack, backDestination = 'library' }: ReaderProps) {
-  const { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark } = useReaderController(doc);
+  const { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark } = useReaderController(doc);
+
+  const { change } = useReadingStatuses(false);
+  const opened = useRef(false);
+  const [openStatusFailed, setOpenStatusFailed] = useState(false);
+  const markOpened = useCallback(() => {
+    if (opened.current) return;
+    opened.current = true;
+    setOpenStatusFailed(false);
+    void change(doc.id, 'opened').then(() => retryLoadProgress()).catch(() => {
+      opened.current = false;
+      setOpenStatusFailed(true);
+    });
+  }, [change, doc.id, retryLoadProgress]);
+  useEffect(() => {
+    if (!locked && positionReady && ((textMode && textReady && !!chapter) || (!textMode && epubReady))) {
+      markOpened();
+    }
+  }, [chapter, epubReady, locked, markOpened, positionReady, textMode, textReady]);
 
   if (locked) {
     return (
@@ -77,6 +98,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
           </div>
 
           <div className="flex items-center gap-1">
+            <ReadingStatusControl book={doc} />
             <LibraryMembershipButton document={doc} className={`${theme.hoverBg} ${theme.text}`} />
             <button
               onClick={handleBookmark}
@@ -104,6 +126,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
         </div>
         <div className={`flex flex-wrap justify-center items-center gap-2 px-3 pb-1 text-xs ${theme.subText}`}>
           <span role="status" aria-live="polite">{saveMessage}</span>
+          {openStatusFailed && <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>}
           {(saveState?.status === 'error' || saveState?.status === 'conflict') && (
             <button className="text-amber-700 underline" onClick={() => void retryProgress(doc.id)}>
               {saveState.status === 'conflict' ? 'Use this device’s position' : 'Retry saving position'}
@@ -260,6 +283,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
               initialProgress={initialLegacyProgressRef.current}
               initialPosition={initialPositionRef.current}
               onPositionChange={onPdfPosition}
+              onOpened={markOpened}
             />
           ) : (
             <p className="py-12 text-center text-sm text-stone-500">

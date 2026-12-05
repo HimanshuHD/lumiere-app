@@ -11,10 +11,11 @@ export interface PdfViewerProps {
   title: string;
   initialProgress?: number;
   initialPosition?: ReaderPosition | null;
+  onOpened?: () => void;
   onPositionChange?: (position: Extract<ReaderPosition, { format: 'pdf' }>, percent: number) => void;
 }
 
-export function usePdfController({ url, initialProgress = 0, initialPosition, onPositionChange }: PdfViewerProps) {
+export function usePdfController({ url, initialProgress = 0, initialPosition, onPositionChange, onOpened }: PdfViewerProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const linksRef = useRef<HTMLDivElement>(null);
@@ -125,6 +126,7 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
       document, canvas, layers:layersRef.current ?? undefined, page: pageNum, scale: manualScale, fitWidth,
       pixelRatio: window.devicePixelRatio || 1,
     }, {
+      onRendered: onOpened,
       onStart: () => { setRendering(true); setRenderError(null); setHasText(null); setLinkError(null); },
       onScale: (scale) => {
         setDisplayScale(scale);
@@ -133,7 +135,7 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
       onError: (error) => setRenderError(error instanceof Error ? error.message : 'Failed to render this PDF page.'),
       onFinish: () => setRendering(false),
     });
-  }, [pageNum, manualScale, fitWidth, loading, totalPages, renderAttempt]);
+  }, [pageNum, manualScale, fitWidth, loading, totalPages, renderAttempt, onOpened]);
 
   useEffect(() => {
     currentPageRef.current = pageNum;

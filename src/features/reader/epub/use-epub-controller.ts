@@ -29,6 +29,7 @@ function fetchEpubFile(url: string): Promise<ArrayBuffer> {
 
 export function useEpubController(fileUrl: string | null, enabled: boolean, initialPosition: ReaderPosition | null,
   onPosition: (position: Extract<ReaderPosition, { format: 'epub' }>) => void) {
+  const [epubReady, setEpubReady] = useState(false);
   const [epubLoading, setEpubLoading] = useState(false);
   const [epubError, setEpubError] = useState<string | null>(null);
   const [epubLoadAttempt, setEpubLoadAttempt] = useState(0);
@@ -52,6 +53,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     let restorationComplete = false;
     epubInteractionRef.current = false;
 
+    setEpubReady(false);
     setEpubLoading(true);
     setEpubError(null);
     setEpubPositionWarning(null);
@@ -105,7 +107,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           await rendition.display();
         }
         restorationComplete = true;
-        if (!cancelled) setEpubLoading(false);
+        if (!cancelled) { setEpubReady(true); setEpubLoading(false); }
       } catch (err) {
         if (cancelled) return;
         setEpubError(err instanceof Error ? err.message : 'Could not open this EPUB file.');
@@ -135,5 +137,5 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     }
   }, []);
 
-  return { epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage };
+  return { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage };
 }
