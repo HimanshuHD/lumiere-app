@@ -15,10 +15,7 @@
 }
 
 .discover-page {
-  margin-inline: auto;
-  max-width: 106rem;
   min-height: 100%;
-  padding: clamp(1rem, 3vw, 2.75rem);
   background: var(--discover-surface);
   background-image: radial-gradient(ellipse at 69% 0%, color-mix(in srgb, var(--discover-tint) 65%, transparent), transparent 62%);
 }
@@ -365,14 +362,13 @@
 .discover-category[aria-pressed="true"] svg { color: #ffcb83; }
 
 .discover-book-card {
+  --collection-card-border: #e7d4a1;
+  --collection-card-surface: #08271b;
+  --collection-card-ink: #fff4df;
   position: relative;
   display: flex;
   flex-direction: column;
   width: clamp(11.5rem, 15.5vw, 15.5rem);
-  border: 1px solid #e7d4a1;
-  border-radius: 0.85rem;
-  background: #08271b;
-  color: #fff4df;
 }
 .discover-book-open {
   position: relative;
@@ -486,26 +482,6 @@
 
 .discover-filters label { min-width: 0; }
 .discover-filters label:first-child { flex: 1 1 12rem; max-width: 23rem; }
-.discover-filters :is(input, select) {
-  width: 100%;
-  min-height: 2.5rem;
-  padding: 0.4rem 0.65rem;
-  border: 1px solid var(--discover-border);
-  border-radius: 0.6rem;
-  background: var(--discover-card);
-  color: var(--discover-ink);
-  font-size: 0.85rem;
-}
-
-.discover-notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: 3.5rem;
-  padding-block: 0.5rem;
-  color: var(--discover-muted);
-}
 
 .discover-dialog[open] {
   display: grid;

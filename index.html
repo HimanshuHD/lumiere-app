@@ -204,29 +204,31 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   let preference = null;
   try { preference = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
 
-  function applyTheme(theme, save = false) {
-    const next = theme === 'dark' ? 'dark' : 'light';
+  function applyTheme() {
+    const explicit = preference === 'dark' || preference === 'light';
+    const next = explicit ? preference : systemDark.matches ? 'dark' : 'light';
     document.documentElement.dataset.appTheme = next;
+    document.documentElement.dataset.appThemePreference = explicit ? preference : 'system';
     document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#000000' : '#ffffff';
     toggle.setAttribute('aria-pressed', String(next === 'dark'));
-    if (save) {
-      preference = next;
-      try { localStorage.setItem(themeKey, next); } catch { /* Keep the in-memory choice. */ }
-    }
     window.dispatchEvent(new Event('lumiere:theme-change'));
   }
-  const preferredTheme = () => preference === 'dark' || preference === 'light'
-    ? preference : systemDark.matches ? 'dark' : 'light';
-  applyTheme(preferredTheme());
-  toggle.addEventListener('click', () => applyTheme(document.documentElement.dataset.appTheme === 'dark' ? 'light' : 'dark', true));
-  window.addEventListener('lumiere:set-theme', event => applyTheme(event.detail, true));
+  function setTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'system') return;
+    preference = theme;
+    try { localStorage.setItem(themeKey, theme); } catch { /* Keep the in-memory choice. */ }
+    applyTheme();
+  }
+  applyTheme();
+  toggle.addEventListener('click', () => setTheme(document.documentElement.dataset.appTheme === 'dark' ? 'light' : 'dark'));
+  window.addEventListener('lumiere:set-theme', event => setTheme(event.detail));
   systemDark.addEventListener('change', () => {
-    if (preference !== 'dark' && preference !== 'light') applyTheme(preferredTheme());
+    if (preference !== 'dark' && preference !== 'light') applyTheme();
   });
   window.addEventListener('storage', event => {
     if (event.key === themeKey || event.key === null) {
       preference = event.newValue;
-      applyTheme(preferredTheme());
+      applyTheme();
     }
   });
 

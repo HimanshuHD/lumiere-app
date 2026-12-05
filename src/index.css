@@ -5,6 +5,62 @@
 :root {
   --font-sans: Arial, sans-serif;
   --font-serif: Georgia, serif;
+  --collection-gutter: clamp(1rem, 3vw, 2.75rem);
+  --collection-card-radius: 0.85rem;
+  --collection-control-radius: 0.6rem;
+}
+
+.collection-shell {
+  margin-inline: auto;
+  max-inline-size: var(--collection-width, 106rem);
+  padding: var(--collection-gutter);
+}
+.collection-heading {
+  font: 700 clamp(1.5rem, 2.25vw, 2.2rem)/1.08 var(--font-serif);
+  letter-spacing: -0.025em;
+}
+.collection-card {
+  min-inline-size: 0;
+  border: 1px solid var(--collection-card-border, var(--app-border));
+  border-radius: var(--collection-card-radius);
+  background: var(--collection-card-surface, var(--app-surface));
+  color: var(--collection-card-ink, var(--app-ink));
+}
+.collection-filter-control {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--collection-control-radius);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 0.875rem;
+}
+.collection-filter-control::placeholder { color: var(--app-muted); }
+.collection-filter-button {
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border-width: 1px;
+  border-radius: var(--collection-control-radius);
+  font-size: 0.875rem;
+}
+.library-shell { --collection-width: 80rem; }
+.library-search { padding-inline-start: 2.75rem; }
+.library-book-cover { border-radius: calc(var(--collection-card-radius) - 1px) calc(var(--collection-card-radius) - 1px) 0 0; }
+.library-book-copy { display: grid; align-content: start; gap: 0.35rem; padding: clamp(0.55rem, 1.4vw, 1rem); }
+.library-book-copy select { max-width: 100%; }
+.collection-marker { background: var(--app-surface); }
+.collection-progress { background: var(--app-accent); }
+.theme-scope .demo-badge { background: var(--app-soft); color: var(--app-ink); }
+.collection-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.5rem;
+  padding-block: 0.5rem;
+  color: var(--app-muted);
+  font-size: 0.875rem;
 }
 
 body {
