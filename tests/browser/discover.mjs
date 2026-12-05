@@ -55,6 +55,8 @@ try {
   const reads = [];
   let libraryReads = 0;
   let saved = false;
+  let demoSaved = false;
+  const statuses = new Map();
   let unavailable = false;
   let failNextList = false;
   let releaseDetails;
@@ -101,6 +103,22 @@ try {
         response = [{ ...book, can_save: book === shared, is_saved: book === shared && saved }];
       }
     }
+    if (path.endsWith('/document_reading_statuses')) {
+      response = Array.from(statuses, ([document_id, status]) => ({ document_id, status }));
+    }
+    if (path.endsWith('/rpc/change_document_reading_status')) {
+      const { p_user_id, p_document_id, p_action } = body;
+      assert.equal(p_user_id, account);
+      if (p_action === 'clear') statuses.delete(p_document_id);
+      else {
+        if (p_action !== 'opened' || statuses.get(p_document_id) !== 'finished') {
+          statuses.set(p_document_id, p_action === 'opened' ? 'reading' : p_action);
+        }
+        if (p_document_id === demo.id) demoSaved = true;
+        if (p_document_id === shared.id) saved = true;
+      }
+      return route.fulfill({ status: 204 });
+    }
     if (path.endsWith('/documents')) {
       libraryReads += 1;
       const id = new URL(request.url()).searchParams.get('id');
@@ -116,7 +134,7 @@ try {
         saved = false;
         return route.fulfill({ status: 204 });
       }
-      response = saved ? [{ document_id: shared.id }] : [];
+      response = [saved && { document_id: shared.id }, demoSaved && { document_id: demo.id }].filter(Boolean);
     }
     return route.fulfill({ json: response });
   });
@@ -355,9 +373,11 @@ try {
   await dialog.getByText('Loading book details…').waitFor();
   unblock();
   releaseDetails = undefined;
-  await dialog.getByRole('button', { name: 'Add to My Library' }).click();
+  assert.equal(statuses.has(shared.id), false, 'Opening details leaves reading status unset');
+  await dialog.getByRole('button', { name: 'Want to Read', exact: true }).click();
   await dialog.getByRole('button', { name: 'Remove from My Library' }).waitFor();
   assert.equal(saved, true);
+  assert.equal(statuses.get(shared.id), 'to_read');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await sharedCard.evaluate(element => element === document.activeElement), true);
@@ -390,11 +410,20 @@ try {
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
   await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
+  const readerStatus = page.getByRole('combobox', { name: `Reading status for ${demo.title}` });
+  await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'reading',
+    `Reading status for ${demo.title}`);
+  await readerStatus.selectOption('finished');
+  await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
+    `Reading status for ${demo.title}`);
 
   await page.getByRole('button', { name: 'Back to Discover', exact: true }).click();
   await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
+  await readerStatus.waitFor();
+  await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
+    `Reading status for ${demo.title}`);
   await page.goBack();
   await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
   await page.setViewportSize({ width: 375, height: 800 });

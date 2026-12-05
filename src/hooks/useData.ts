@@ -1,5 +1,6 @@
 import { ServiceError } from '@/domain/errors';
 import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
+import type { ReadingStatusAction } from '@/domain/reading-status';
 import type { ReadingProgress } from '@/domain/documents';
 import { useAuth } from '@/features/auth';
 import { getProgressStore } from '@/app/progress-runtime';
@@ -41,12 +42,17 @@ export function useBookmarks() {
   return { bookmarks: state.data, loading: state.loading, error: state.error, refetch: state.refetch,
     toggleBookmark: state.toggle, isBookmarked: state.selected, isBookmarkPending: state.busy };
 }
-export function useReadingList() {
+export function useReadingStatuses(auto = true) {
   const store = useAccountStore();
-  const state = useReferences('reading_list');
-  const removeFromReadingList = useCallback((id: string) => store?.removeReadingList(id) ?? Promise.resolve(), [store]);
-  return { readingList: state.data, loading: state.loading, error: state.error, refetch: state.refetch,
-    toggleReadingList: state.toggle, isInReadingList: state.selected, isReadingListPending: state.busy, removeFromReadingList };
+  const state = useQuery(store?.readingStatuses, auto);
+  const pending = useSyncExternalStore(
+    store?.mutations.subscribe ?? subscribeEmpty, store?.mutations.getSnapshot ?? getEmptyPending,
+  );
+  const change = useCallback((id: string, action: ReadingStatusAction) => {
+    if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to update reading status.'));
+    return store.changeReadingStatus(id, action);
+  }, [store]);
+  return { ...state, change, pending };
 }
 export function useDocuments(auto = true) {
   const store = useAccountStore(); const state = useQuery(store?.documents, auto);

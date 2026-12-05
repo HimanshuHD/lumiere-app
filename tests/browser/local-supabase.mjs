@@ -129,8 +129,23 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Open Local quality fixture', exact: true }).count(), 0);
 
   await page.goto(origin + '/read/' + document.id);
-  await page.getByRole('button', { name: 'Save Local quality fixture to My Library', exact: true }).click();
+  const statusSelector = 'select[aria-label="Reading status for Local quality fixture"]';
+  const waitForReadingStatus = (status) => page.waitForFunction(
+    ({ selector, expected }) => document.querySelector(selector)?.value === expected,
+    { selector: statusSelector, expected: status },
+  );
+  await waitForReadingStatus('reading');
   await page.getByRole('button', { name: 'Remove Local quality fixture from My Library', exact: true }).waitFor();
+  assert.equal(check(await other.from('document_library_memberships').select('document_id').eq('document_id', document.id)).length, 1);
+  const status = page.getByRole('combobox', { name: 'Reading status for Local quality fixture' });
+  await status.selectOption('finished');
+  await waitForReadingStatus('finished');
+  const reopened = page.waitForResponse(response => response.url().endsWith('/rpc/change_document_reading_status') &&
+    response.request().postDataJSON()?.p_action === 'opened' && response.ok());
+  await page.reload();
+  await reopened;
+  await waitForReadingStatus('finished');
+  assert.deepEqual(check(await other.from('document_reading_statuses').select('status').eq('document_id', document.id)), [{ status: 'finished' }]);
   check(await other.from('document_library_memberships').upsert(
     { document_id: document.id, user_id: users[1] },
     { onConflict: 'user_id,document_id', ignoreDuplicates: true },
@@ -152,7 +167,7 @@ try {
   assert.deepEqual(check(await other.from('document_library_memberships').select('document_id').eq('document_id', document.id)), []);
   assert.equal(check(await owner.from('documents').select('file_storage_path').eq('id', document.id)).at(0).file_storage_path, document.file_storage_path);
   assert.equal(check(await owner.from('reading_progress').select('position').eq('document_id', document.id)).at(0).position.chapterIndex, 1);
-  console.log('PASS: shared upload stays out of My Library until saved; reader save is idempotent, and an unavailable entry can be removed without affecting the owner.');
+  console.log('PASS: successful opening saves the shared upload once, reopening preserves Finished, and removing an unavailable entry preserves the owner’s book.');
 
 } finally {
   await browser?.close();

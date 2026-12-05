@@ -21,12 +21,18 @@ export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options:
   if (snapshot() !== path) {
     if (options.transition !== false) beginPageTransition();
     const current = parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
+    const fromFilteredLibrary = !options.replace && route.kind === 'reader' && current.kind === 'view' &&
+      (current.view === 'reading-list' || (current.view === 'library' && !!current.status && current.status !== 'all'));
     const fromDiscover = !options.replace && route.kind === 'reader' && current.kind === 'view' && current.view === 'discover';
-    window.history[options.replace ? 'replaceState' : 'pushState'](fromDiscover ? { fromDiscover: true } : null, '', path);
+    window.history[options.replace ? 'replaceState' : 'pushState'](fromDiscover || fromFilteredLibrary ? { fromDiscover, fromFilteredLibrary } : null, '', path);
     window.dispatchEvent(new Event(changed));
   }
 }
 
 export function readerReturnDestination() {
   return window.history.state?.fromDiscover === true ? 'Discover' : 'library';
+}
+
+export function readerReturnsByHistory() {
+  return window.history.state?.fromDiscover === true || window.history.state?.fromFilteredLibrary === true;
 }
