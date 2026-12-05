@@ -18,6 +18,7 @@ import {
   validateOutboundUrl,
   verifyTurnstileToken,
 } from "./security.ts";
+import { fetchCatalogDownload } from "./catalog_download.ts";
 import { visibleCatalogEditions } from "./catalog_moderation.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
 import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
@@ -477,13 +478,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Could not check legacy catalog records.", 500);
   }
 
-  // Verify the exact feed enclosure above, then request its canonical file URL.
-  if (downloadUrl.origin === "https://standardebooks.org" && downloadUrl.search === "?source=feed") {
-    downloadUrl.search = "";
-  }
   let fileResult;
   try {
-    fileResult = await fetchWithValidatedRedirects(downloadUrl, {
+    fileResult = await fetchCatalogDownload(downloadUrl, {
       headers: {
         "Accept": "application/epub+zip, application/pdf, application/octet-stream",
         "User-Agent": catalogHeaders["User-Agent"],
@@ -498,7 +495,6 @@ async function importCatalogBook(req: Request): Promise<Response> {
     logInternalError(`verified ${policy.name} book download`, error);
     return fail(`Could not safely fetch the ${policy.name} book.`, 502);
   }
-  downloadUrl = fileResult.url;
   const fileResponse = fileResult.response;
   if (!fileResponse.ok) return fail(`${policy.name} returned status ${fileResponse.status}.`, 502);
 
