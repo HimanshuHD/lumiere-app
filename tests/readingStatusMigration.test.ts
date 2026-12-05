@@ -60,10 +60,30 @@ test('reading status migration repairs eligible saves and preserves legacy inten
     `)).rows[0];
     assert.deepEqual(history, { bookmarks: 1, listed: 2, positions: 5 });
 
+    await db.exec(readFileSync(new URL('20261205000300_reading_status_actions.sql', migrations), 'utf8'));
     await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [reader]);
     await db.exec('SET ROLE authenticated');
     assert.equal((await statuses()).rows.length, 3);
     await assert.rejects(db.exec("UPDATE public.document_reading_statuses SET status = 'finished'"), { code: '42501' });
+    const change = (userId: string, documentId: string, action: string) =>
+      db.query('SELECT public.change_document_reading_status($1, $2, $3)', [userId, documentId, action]);
+    const statusOf = async (id: string) =>
+      (await db.query('SELECT status FROM public.document_reading_statuses WHERE document_id = $1', [id])).rows[0]?.status;
+    await assert.rejects(change(owner, book(5), 'finished'), { code: '42501' });
+    await assert.rejects(change(reader, book(6), 'opened'), { code: '42501' });
+    await assert.rejects(change(reader, book(7), 'opened'), { code: '42501' });
+    await change(reader, book(5), 'to_read');
+    assert.equal(await statusOf(book(5)), 'to_read');
+    assert.equal((await db.query('SELECT document_id FROM public.reading_progress WHERE document_id = $1', [book(5)])).rows.length, 0);
+    await change(reader, book(5), 'opened');
+    assert.equal(await statusOf(book(5)), 'reading');
+    await change(reader, book(5), 'finished');
+    await change(reader, book(5), 'opened');
+    assert.equal(await statusOf(book(5)), 'finished');
+    assert.equal((await db.query('SELECT document_id FROM public.reading_progress WHERE document_id = $1', [book(5)])).rows.length, 1);
+    await change(reader, book(5), 'clear');
+    assert.equal(await statusOf(book(5)), undefined);
+    assert.equal((await db.query('SELECT document_id FROM public.document_library_memberships WHERE document_id = $1', [book(5)])).rows.length, 1);
     await db.exec('RESET ROLE; SET ROLE anon');
     await assert.rejects(statuses(), { code: '42501' });
   } finally {
