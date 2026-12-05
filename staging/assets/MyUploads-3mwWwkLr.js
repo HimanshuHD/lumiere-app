@@ -1,4 +1,4 @@
-import{c as I,e as U,g as L,O as R,r as i,j as e,Q as _,L as k,P as V,B as $,V as P,W as E,M as O,X as T,Y as F,Z as B,$ as Q,a0 as q}from"./index-CqG_zWev.js";import{r as W,B as X,s as Y}from"./BookCategoryPicker-CFTmCWpg.js";import{T as S,a as M}from"./triangle-alert-DmLCUsXQ.js";import{S as Z}from"./save-DGpc8Gn3.js";import"./book-categories-D33U5Hqz.js";/**
+import{c as I,e as U,g as L,O as R,r as i,j as e,Q as _,L as k,P as V,B as $,V as P,W as E,M as O,X as T,Y as F,Z as B,$ as Q,a0 as q}from"./index-JMASn5IP.js";import{r as W,B as X,s as Y}from"./BookCategoryPicker-BXtPjSJw.js";import{T as S,a as M}from"./triangle-alert-Tqo-7Y_g.js";import{S as Z}from"./save-vSpD6z-q.js";import"./book-categories-BHWh_JXu.js";/**
  * @license lucide-react v0.446.0 - ISC
  *
  * This source code is licensed under the ISC license.
