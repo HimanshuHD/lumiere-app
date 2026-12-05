@@ -51,6 +51,7 @@
 .library-book-copy select { max-width: 100%; }
 .collection-marker { background: var(--app-surface); }
 .collection-progress { background: var(--app-accent); }
+.theme-scope .demo-badge { background: var(--app-soft); color: var(--app-ink); }
 .collection-notice {
   display: flex;
   flex-wrap: wrap;
