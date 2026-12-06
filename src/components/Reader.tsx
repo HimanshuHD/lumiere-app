@@ -4,13 +4,14 @@ import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText, Maximize, Minimize } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Maximize, Minimize } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
-import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
+import { type FontSize, type LineSpacing, fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
 import type { PdfContentsEntry } from '@/features/reader/pdf';
-import { setReaderAppTheme, useAppTheme } from '@/shared/ui/app-theme';
+import { setAppTheme, useAppTheme } from '@/shared/ui/app-theme';
+import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { ReaderHeader } from '@/components/ReaderHeader';
 import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
@@ -22,8 +23,7 @@ export function Reader(props: ReaderProps) {
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
 function ReaderSession({ document: doc, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
-  const appTheme = useAppTheme();
-  const [pdfTheme, setPdfTheme] = useState<'light' | 'dark' | null>(null);
+  const readerTheme = useAppTheme();
   const [focusMode, setFocusMode] = useState(false);
   const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
@@ -42,17 +42,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const showBookActions = panel === 'book';
   const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
 
-  const isPdf = doc.file_format === 'pdf';
   const isEpub = doc.file_format === 'epub';
-  const readerTheme = isPdf ? pdfTheme ?? appTheme
-    : isEpub && appTheme === 'dark' ? 'dark' : settings.theme;
   const theme = themeMap[readerTheme];
-
-  useLayoutEffect(() => {
-    if (!isPdf || !pdfTheme) return;
-    setReaderAppTheme(pdfTheme);
-    return () => setReaderAppTheme(null);
-  }, [isPdf, pdfTheme]);
 
   const { change } = useReadingStatuses(false);
   const opened = useRef(false);
@@ -284,33 +275,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 </div>
               </div>
 
-              {/* Theme */}
-              <div>
-                <span className={`flex items-center gap-2 text-xs font-medium ${theme.subText} uppercase tracking-wide mb-2`}>
-                  Theme
-                </span>
-                <div className="flex gap-1.5">
-                  {([
-                    { key: 'light' as ReadingTheme, icon: Sun, label: 'Light' },
-                    { key: 'sepia' as ReadingTheme, icon: ScrollText, label: 'Sepia' },
-                    { key: 'dark' as ReadingTheme, icon: Moon, label: 'Dark' },
-                  ]).map(({ key, icon: Icon, label }) => (
-                    <button
-                      key={key}
-                      onClick={() => setSettings({ ...settings, theme: key })}
-                      aria-pressed={settings.theme === key}
-                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
-                        settings.theme === key
-                          ? 'bg-amber-700 text-white'
-                          : `${theme.text} ${theme.hoverBg}`
-                      } ${theme.border} border`}
-                    >
-                      <Icon aria-hidden="true" className="w-3.5 h-3.5" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <ThemePreference />
 
               {/* Line Spacing */}
               <div>
@@ -388,7 +353,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 onContentsChange={setPdfContents}
                 onPageChange={updatePdfLocation}
                 dark={readerTheme === 'dark'}
-                onToggleTheme={() => setPdfTheme(readerTheme === 'dark' ? 'light' : 'dark')}
+                onToggleTheme={() => setAppTheme(readerTheme === 'dark' ? 'light' : 'dark')}
               />
             ) : (
               <p className="py-12 text-center text-sm text-stone-500">

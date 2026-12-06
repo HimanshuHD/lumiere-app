@@ -245,9 +245,12 @@ try{
 
   await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();
   await page.getByRole('button', { name: 'Back to library', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.appTheme === 'light');
+  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
   await go('/read/' + epubId);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'dark' })));
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));

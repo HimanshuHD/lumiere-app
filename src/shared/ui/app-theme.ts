@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 type AppTheme = 'light' | 'dark';
+type AppThemePreference = AppTheme | 'system';
 
 function subscribe(listener: () => void) {
   window.addEventListener('lumiere:theme-change', listener);
@@ -15,6 +16,10 @@ export function useAppTheme() {
   return useSyncExternalStore(subscribe, currentTheme);
 }
 
-export function setReaderAppTheme(theme: AppTheme | null) {
-  window.dispatchEvent(new CustomEvent('lumiere:set-reader-theme', { detail: theme }));
+export function useAppThemePreference() {
+  return useSyncExternalStore(subscribe, () => document.documentElement.dataset.appThemePreference ?? 'system');
+}
+
+export function setAppTheme(theme: AppThemePreference) {
+  window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: theme }));
 }
