@@ -305,7 +305,7 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  scroll-padding-inline: 0.65rem;
+  scroll-padding-inline: 0.85rem;
 }
 
 .discover-rail::-webkit-scrollbar, .discover-feature-track::-webkit-scrollbar { display: none; }
@@ -315,7 +315,7 @@
   width: max-content;
   min-width: 100%;
   gap: calc(0.65rem + 2px);
-  padding: 0.65rem 0.65rem 1.15rem;
+  padding: 0.8rem 0.85rem 1.55rem;
 }
 
 .discover-rail-track > * { scroll-snap-align: start; }
@@ -643,7 +643,7 @@
 .discover-pick-actions button svg { flex: none; width: 0.85rem; }
 
 :is(.discover-category, .discover-book-card) {
-  --discover-slider-shadow: 0 0.35rem 0.65rem var(--discover-pick-shadow);
+  --discover-slider-shadow: 0 0.5rem 1.15rem 0.15rem var(--discover-pick-shadow);
   box-shadow: var(--discover-slider-shadow);
 }
 
@@ -668,7 +668,7 @@
     z-index: 1;
     transform: perspective(650px) translateZ(14px);
     box-shadow: 0 0 0 1px var(--discover-gold), 0 0 0.75rem color-mix(in srgb, var(--discover-gold) 45%, transparent),
-      0 0.65rem 1rem var(--discover-pick-shadow), 0 0.2rem 0.35rem rgb(0 0 0 / 10%);
+      0 0.85rem 1.45rem 0.2rem var(--discover-pick-shadow), 0 0.2rem 0.35rem rgb(0 0 0 / 10%);
   }
 }
 
@@ -683,4 +683,18 @@
     transition: none;
     translate: none;
   }
+}
+
+.discover-music {
+  position: fixed;
+  z-index: 35;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 50%;
+  box-shadow: 0 0.35rem 0.85rem var(--discover-pick-shadow);
 }

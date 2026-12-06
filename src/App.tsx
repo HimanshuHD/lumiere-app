@@ -27,7 +27,7 @@ import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
 import { BrandLogo } from '@/shared/ui/brand-logo';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
-import { useDiscoverHoverSound } from '@/components/discover/useDiscoverHoverSound';
+import { useDiscoverMusic } from '@/components/discover/useDiscoverMusic';
 
 const ReaderLoader = lazy(() => import('@/components/ReaderLoader').then(module => ({ default: module.ReaderLoader })));
 const UploadPanel = lazy(() => import('@/components/UploadPanel').then(module => ({ default: module.UploadPanel })));
@@ -43,7 +43,7 @@ function AppContent() {
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const route = useAppRoute();
   const view = route.kind === 'view' ? route.view : null;
-  const { unlockSound, playHoverSound } = useDiscoverHoverSound();
+  const discoverMusic = useDiscoverMusic(!!user && view === 'discover');
   const libraryFilters: LibraryFilters = route.kind === 'view' && route.view === 'library' ? route
     : view === 'reading-list' ? { status: 'to_read' } : {};
   const updateLibraryFilters = (change: LibraryFilters, replace = false) => {
@@ -104,12 +104,12 @@ function AppContent() {
 
   return (
     <div className={`app-frame flex flex-col ${activeDoc ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}
-      onClickCapture={view === 'discover' ? unlockSound : undefined}>
+      onClickCapture={view === 'discover' ? discoverMusic.startOnInteraction : undefined}>
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
       {!activeDoc && <nav aria-label="Main navigation" className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
-        <div className="max-w-7xl mx-auto h-full px-2 sm:px-6 lg:px-8 flex gap-2 items-center justify-between">
-          <div ref={mobileNav.rootRef} onKeyDown={mobileNav.onKeyDown} onBlur={mobileNav.onBlur} className="flex min-w-0 items-center gap-1 sm:gap-4 lg:gap-8">
+        <div className="h-full px-2 sm:px-6 lg:px-8 flex gap-2 items-center justify-between">
+          <div ref={mobileNav.rootRef} onKeyDown={mobileNav.onKeyDown} onBlur={mobileNav.onBlur} className="flex min-w-0 xl:flex-1 items-center gap-1 sm:gap-4 lg:gap-8">
             <button type="button" ref={mobileNav.triggerRef} aria-label="Navigation menu"
               aria-expanded={mobileNav.open} aria-controls={mobileNav.id} onClick={() => mobileNav.setOpen(!mobileNav.open)}
               className="app-nav-link xl:hidden grid h-10 w-10 shrink-0 place-items-center rounded-lg">
@@ -125,12 +125,12 @@ function AppContent() {
             </button>
 
             <div id={mobileNav.id}
-              className={`app-header-navigation ${mobileNav.open ? 'flex' : 'hidden'} xl:flex gap-1`}>
+              className={`app-header-navigation ${mobileNav.open ? 'flex' : 'hidden'} xl:flex xl:flex-1 xl:min-w-0 gap-1`}>
               {navItems.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
                   onClick={event => {
-                    if (key === 'discover') unlockSound(event);
+                    if (key === 'discover') discoverMusic.startOnInteraction(event);
                     if (mobileNav.open) {
                       mobileNav.setOpen(false);
                       mobileNav.triggerRef.current?.focus();
@@ -138,7 +138,7 @@ function AppContent() {
                     navigateToView(key);
                   }}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+                  className="app-nav-link flex items-center xl:justify-center xl:flex-1 gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap"
                 >
                   <Icon className="w-4 h-4" />
                   {label}
@@ -218,7 +218,8 @@ function AppContent() {
               {route.kind === 'view' && route.view === 'discover' && (
                 <DiscoverPage
                   filters={route.filters ?? emptyDiscoverFilters}
-                  onHoverSound={playHoverSound}
+                  musicPlaying={discoverMusic.playing}
+                  onToggleMusic={discoverMusic.toggle}
                   onChange={filters => navigate({ kind: 'view', view: 'discover', filters }, { transition: false })}
                   onRead={documentId => navigate({ kind: 'reader', documentId })}
                 />

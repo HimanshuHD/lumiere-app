@@ -1,3 +1,4 @@
+// Hover sound is paused while Discover plays focus music. Kept here for a future opt-in.
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 
 const sliderItem = '.discover-pick, .discover-category, .discover-book-card';
