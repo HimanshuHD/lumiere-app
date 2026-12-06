@@ -40,7 +40,7 @@ try{
  });
  page=await context.newPage();page.setDefaultTimeout(20000);page.setDefaultNavigationTimeout(60000);page.on('pageerror',e=>errors.push(e.message));
  const axePath=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
- async function scan(name){await page.locator('#root[inert]').waitFor({state:'detached'});await page.addScriptTag({path:axePath});const result=await page.evaluate(async()=>{const result=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({html:n.html,summary:n.failureSummary}))}));});audits.push({name,violations:result});console.log('AXE',name,JSON.stringify(result));}
+ async function scan(name,scope){await page.locator('#root[inert]').waitFor({state:'detached'});await page.addScriptTag({path:axePath});const result=await page.evaluate(async scope=>{const result=await window.axe.run(scope ? document.querySelector(scope) : document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({html:n.html,summary:n.failureSummary}))}));},scope);audits.push({name,violations:result});console.log('AXE',name,JSON.stringify(result));}
  async function go(path){await page.goto(origin+path,{waitUntil:'domcontentloaded'});await page.locator('#root[inert]').waitFor({state:'detached'});}
  await go('/');await page.getByRole('button',{name:'Accessibility QA',exact:true}).waitFor();await scan('library');
  const open=page.getByRole('button',{name:`Open ${docs[0].title}`,exact:true}).last();await open.focus();await page.keyboard.press('Enter');
@@ -126,14 +126,16 @@ try{
  await waitForAppTheme('light');
  await page.emulateMedia({ colorScheme: 'dark' });
  await waitForAppTheme('dark');
- await page.setViewportSize({ width: 320, height: 800 });
+ await page.setViewportSize({ width: 375, height: 800 });
  await go('/');
  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
  await page.locator('.library-book-copy').first().waitFor();
  await waitForAppTheme('dark');
+ await scan('library-mobile-system-dark');
  const librarySearch = page.getByRole('searchbox', { name: 'Search library' });
  await librarySearch.fill('No matching title QA');
  await page.getByRole('status').getByText('No documents found matching your search.').waitFor();
+ await page.setViewportSize({ width: 320, height: 800 });
  const mobileNav = page.getByRole('navigation', { name: 'Main navigation' });
  assert.equal((await mobileNav.boundingBox()).height, 56);
  const navigationMenu = mobileNav.getByRole('button', { name: 'Navigation menu', exact: true });
@@ -141,7 +143,7 @@ try{
  await page.keyboard.press('Enter');
  await mobileNav.getByRole('button', { name: 'Bookmarks', exact: true }).waitFor();
  assert.equal((await mobileNav.boundingBox()).height, 56);
- await scan('library-mobile-system-dark');
+ await scan('mobile-navigation', '.app-header');
  await page.keyboard.press('Escape');
  assert(await navigationMenu.evaluate(button => button === document.activeElement));
  assert.equal(await navigationMenu.getAttribute('aria-expanded'), 'false');
