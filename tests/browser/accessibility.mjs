@@ -182,6 +182,17 @@ try{
  await page.getByRole('link',{name:'Go to linked location in this PDF',exact:true}).focus();await page.keyboard.press('Enter');await page.getByText('Landscape second page',{exact:true}).waitFor({state:'attached'});await ready();await aligned();
  await page.getByRole('button',{name:'Next PDF page',exact:true}).click();await page.getByText(/This page has no extractable text/).waitFor();assert.equal(await page.locator('.annotationLayer a').count(),0);
  await page.getByRole('button',{name:'Previous PDF page',exact:true}).click();await ready();await page.evaluate(()=>window.renewPdf());await ready();await page.getByText('Landscape second page',{exact:true}).waitFor({state:'attached'});
+ const pdfReadingArea = page.getByRole('region', { name: 'PDF reading area' });
+ await pdfReadingArea.focus();
+ for (const key of ['Home', 'PageDown', 'End', 'Home']) await pdfReadingArea.press(key);
+ await page.getByText('Accessible PDF text', { exact: true }).waitFor({ state: 'attached' });
+ await ready();
+ await aligned();
+ assert.equal(await page.getByText('Landscape second page', { exact: true }).count(), 0);
+ assert.equal(await page.locator('.annotationLayer a').count(), 2);
+ await page.getByRole('link', { name: 'Go to linked location in this PDF', exact: true }).focus();
+ await page.keyboard.press('End');
+ assert.equal(await page.getByRole('textbox', { name: 'Current PDF page' }).inputValue(), '1');
  await page.getByRole('button',{name:'Switch fixture',exact:true}).click();assert.equal(await page.locator('.textLayer,.annotationLayer').count(),0);
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.evaluate(()=>{const indicator=document.createElement('span');indicator.className='animate-spin';document.body.append(indicator);const count=getComputedStyle(indicator).animationIterationCount;indicator.remove();return count;}),'1');
  console.log('PASS: keyboard document opening, disclosures, native/nested dialog focus, file picker, PDF text/links/zoom/resize/renewal/cleanup.');

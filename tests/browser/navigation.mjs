@@ -1,7 +1,7 @@
 // Actual application, synthetic accounts and mocked Supabase. No external account is accessed.
 import assert from 'node:assert/strict';
 import { launchBrowser } from './diagnostics.mjs';
-import { epub, outlinedPdf, pdf } from './fixtures.mjs';
+import { epub, longMixedPdf, outlinedPdf, pdf } from './fixtures.mjs';
 import { createServer, build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ const a='81000000-0000-4000-8000-000000000001', b='81000000-0000-4000-8000-00000
 const id='82000000-0000-4000-8000-000000000001', hidden='82000000-0000-4000-8000-000000000002', denied='82000000-0000-4000-8000-000000000003';
 const pdfId='82000000-0000-4000-8000-000000000004', epubId='82000000-0000-4000-8000-000000000005';
 const outlinedId='82000000-0000-4000-8000-000000000006';
+const longPdfId='82000000-0000-4000-8000-000000000007';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
 const doc={id,title:'Navigation story',author:'QA',category:'Fiction',summary:'QA',reading_time:1,cover_url:null,chapters:[{title:'First chapter',content:'A paragraph for the navigation regression. '.repeat(30)}],chapter_count:1,is_featured:false,created_at:'2026-11-04',origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt'};
@@ -43,6 +44,7 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
     else if(path.endsWith('/document_reading_statuses'))data=[{document_id:id,status:'reading'}];
     else if(path.endsWith('/reader-outlined.pdf'))return route.fulfill({contentType:'application/pdf',body:outlinedPdf});
+    else if(path.endsWith('/reader-long.pdf'))return route.fulfill({contentType:'application/pdf',body:longMixedPdf});
     else if(path.endsWith('/reader-fixture.pdf'))return route.fulfill({contentType:'application/pdf',body:pdf});
     else if(path.endsWith('/reader-fixture.epub'))return route.fulfill({contentType:'application/epub+zip',body:epub});
     else if(path.endsWith('/documents')){
@@ -52,10 +54,10 @@ async function pageFor(server,base,account=a) {
         if(state.hold){state.pending.push({route,target});return;}
         if(state.fail)return route.fulfill({status:503,json:{message:'Temporary outage'}});
         if(target===denied)return route.fulfill({status:403,json:{code:'42501',message:'Private detail must not be displayed'}});
-        if (target === pdfId || target === epubId || target === outlinedId) {
+        if (target === pdfId || target === epubId || target === outlinedId || target === longPdfId) {
           const format = target === epubId ? 'epub' : 'pdf';
           data = [{ ...doc, id: target, title: format.toUpperCase() + ' workspace fixture',
-            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
+            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : target === longPdfId ? '/reader-long.pdf' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
@@ -310,6 +312,62 @@ try{
   assert.equal(await pdfPage.inputValue(), '4');
   await page.setViewportSize({ width: 1280, height: 900 });
   console.log('PASS: PDFs restore per-book layout, page, manual zoom and fit modes after Back and reload.');
+
+  await go('/read/' + longPdfId);
+  const waitForLongPage = async (number, rowStart = number) => {
+    await pdfArea.locator(`[data-pdf-page="${number}"] .textLayer`).getByText(`Fixture page ${number}`, { exact: true }).waitFor({ state: 'attached' });
+    await page.waitForFunction(({ number, rowStart }) => {
+      const viewport = document.querySelector('.reader-pdf-scrollport');
+      const row = viewport.querySelector(`[data-pdf-page="${rowStart}"]`).parentElement;
+      return document.querySelector('input[aria-label="Current PDF page"]').value === String(number)
+        && (viewport.firstElementChild.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2);
+    }, { number, rowStart });
+  };
+  await waitForLongPage(1);
+  await fitWidth.click();
+  await edit(pdfPage, '77', '77');
+  await waitForLongPage(77);
+  await edit(pdfPage, 'abc', '77');
+  await pdfPage.fill('9');
+  await pdfPage.press('Escape');
+  assert.equal(await pdfPage.inputValue(), '77');
+  await pdfPage.press('Tab');
+  await pdfArea.focus();
+  await pdfArea.press('End');
+  await waitForLongPage(129);
+  await pdfArea.press('ArrowLeft');
+  await waitForLongPage(128);
+  await pdfArea.press('Home');
+  await waitForLongPage(1);
+  await edit(pdfPage, '999', '129');
+  await waitForLongPage(129);
+  await edit(pdfPage, '-5', '1');
+  await waitForLongPage(1);
+
+  await edit(pdfPage, '77', '77');
+  await spreadView.click();
+  await fitPage.click();
+  await waitForLongPage(77);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForLongPage(77);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await waitForLongPage(77);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await continuousScroll.click();
+  for (const target of ['31', '103', '67', '116']) {
+    await pdfPage.fill(target);
+    await pdfPage.press('Enter');
+  }
+  await edit(pdfZoom, '300', '300');
+  await waitForLongPage(116, 115);
+  assert.deepEqual(await pdfArea.locator('.pdf-page-slot:has(canvas)').evaluateAll(pages => pages.map(slot => slot.dataset.pdfPage)), ['115', '116']);
+  await positionSaved.waitFor({ state: 'attached' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForLongPage(116, 115);
+  assert.equal(await pdfZoom.inputValue(), '300');
+  assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
+  assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  console.log('PASS: long rotated and mixed-size PDF retains the active page through jumps, fit, rotation, rapid changes and reopen.');
 
   await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();
   await page.getByRole('button', { name: 'Back to library', exact: true }).click();
