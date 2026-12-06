@@ -131,6 +131,9 @@ try{
  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
  await page.locator('.library-book-copy').first().waitFor();
  await waitForAppTheme('dark');
+ const librarySearch = page.getByRole('searchbox', { name: 'Search library' });
+ await librarySearch.fill('No matching title QA');
+ await page.getByRole('status').getByText('No documents found matching your search.').waitFor();
  const mobileNav = page.getByRole('navigation', { name: 'Main navigation' });
  assert.equal((await mobileNav.boundingBox()).height, 56);
  const navigationMenu = mobileNav.getByRole('button', { name: 'Navigation menu', exact: true });
@@ -145,13 +148,12 @@ try{
  await navigationMenu.tap();
  await mobileNav.getByRole('button', { name: 'Bookmarks', exact: true }).tap();
  await page.waitForURL('**/bookmarks');
+ await page.getByRole('heading', { name: 'Bookmarks', exact: true }).waitFor();
+ await page.locator('[data-page-outgoing]').waitFor({ state: 'detached' });
  await navigationMenu.tap();
  await mobileNav.getByRole('button', { name: 'Library', exact: true }).tap();
  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
- const librarySearch = page.getByRole('searchbox', { name: 'Search library' });
- await librarySearch.fill('No matching title QA');
- await page.getByRole('status').getByText('No documents found matching your search.').waitFor();
  await page.setViewportSize({ width: 1280, height: 900 });
  await page.emulateMedia({ colorScheme: 'light' });
  await waitForAppTheme('light');
