@@ -11,6 +11,7 @@ import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHe
 import { PdfViewer } from '@/components/PdfViewer';
 import type { PdfContentsEntry } from '@/features/reader/pdf';
 import { ReaderHeader } from '@/components/ReaderHeader';
+import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { useReaderController } from '@/features/reader/session';
@@ -23,6 +24,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const [focusMode, setFocusMode] = useState(false);
   const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
+  const [pdfLocation, setPdfLocation] = useState({ page: 0, total: 0 });
+  const updatePdfLocation = useCallback((page: number, total: number) => setPdfLocation({ page, total }), []);
   const [pdfContents, setPdfContents] = useState<PdfContentsEntry[]>([]);
   const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number } | null>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
@@ -131,7 +134,6 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
-  const hasContents = textMode ? doc.chapters.length > 0 : epubContents.length > 0 || pdfContents.length > 0;
   const isEpub = doc.file_format === 'epub';
   const showPageControls = (textMode && !!chapter) || isEpub;
   const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
@@ -139,57 +141,36 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const pageLabel = textMode ? 'chapter' : 'EPUB page';
   const showSaveAction = saveState?.status === 'error' || saveState?.status === 'conflict' || (saveState?.storageError && pending);
 
-  function renderEpubContents(entries: NavItem[]) {
-    return (
-      <ol className="reader-contents-list">
-        {entries.map((entry, index) => (
-          <li key={entry.id || index}>
-            <button type="button" disabled={!entry.href} aria-current={entry.href === epubSection ? 'location' : undefined}
-              onClick={() => {
-                void goToEpubSection(entry.href);
-                if (window.innerWidth < 768) setPanel(null);
-              }}>
-              {entry.label.trim()}
-            </button>
-            {!!entry.subitems?.length && <div className="reader-contents-nested">{renderEpubContents(entry.subitems)}</div>}
-          </li>
-        ))}
-      </ol>
-    );
+  const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
+    : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
+
+  function normalizeEpub(entries: NavItem[]): ReaderContentsEntry[] {
+    return entries.map(entry => ({ title: entry.label.trim(), target: entry.href || null,
+      children: entry.subitems && normalizeEpub(entry.subitems) }));
+  }
+  function normalizePdf(entries: PdfContentsEntry[]): ReaderContentsEntry[] {
+    return entries.map(entry => ({ title: entry.title, target: entry.page, page: entry.page ?? undefined,
+      children: normalizePdf(entry.children) }));
+  }
+  const entries = textMode
+    ? doc.chapters.map((entry, index) => ({ title: entry.title, target: index, page: index + 1 }))
+    : isEpub ? normalizeEpub(epubContents) : normalizePdf(pdfContents);
+
+  function contentsScore(entry: ReaderContentsEntry) {
+    if (textMode) return entry.target === chapterIndex ? 1 : 0;
+    if (isEpub) {
+      if (!epubSection || typeof entry.target !== 'string') return 0;
+      if (entry.target === epubSection) return 2;
+      return entry.target.split('#')[0] === epubSection.split('#')[0] ? 1 : 0;
+    }
+    return typeof entry.target === 'number' && entry.target <= pdfLocation.page ? entry.target : 0;
   }
 
-  function renderPdfContents(entries: PdfContentsEntry[]) {
-    return <ol className="reader-contents-list">
-      {entries.map((entry, index) => (
-        <li key={index}>
-          <button type="button" disabled={entry.page === null} onClick={() => {
-            if (entry.page === null) return;
-            setRequestedPdfPage({ page: entry.page });
-            if (window.innerWidth < 768) setPanel(null);
-          }}>
-            <span>{entry.title}</span>
-            {entry.page !== null && <span>{entry.page}</span>}
-          </button>
-          {entry.children.length > 0 && <div className="reader-contents-nested">{renderPdfContents(entry.children)}</div>}
-        </li>
-      ))}
-    </ol>;
-  }
-
-  function renderContents() {
-    if (!hasContents) return <p className="p-2 text-sm">No contents available for this book.</p>;
-    if (!textMode) return isEpub ? renderEpubContents(epubContents) : renderPdfContents(pdfContents);
-    return <ol className="reader-contents-list">
-      {doc.chapters.map((entry, index) => (
-        <li key={index}>
-          <button type="button" onClick={() => { goToChapter(index); if (window.innerWidth < 768) setPanel(null); }}
-            aria-current={index === chapterIndex ? 'location' : undefined}>
-            <span>{entry.title}</span>
-            <span>{index + 1}</span>
-          </button>
-        </li>
-      ))}
-    </ol>;
+  function navigateFromContents(target: string | number) {
+    if (typeof target === 'string') void goToEpubSection(target);
+    else if (textMode) goToChapter(target);
+    else setRequestedPdfPage({ page: target });
+    if (window.innerWidth < 768) setPanel(null);
   }
 
   return (
@@ -253,7 +234,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           </button>
         )}
       </div>
-      {textMode && <div className="reader-progress" aria-hidden="true"><div style={{ width: `${totalProgress}%` }} /></div>}
+      <div className="reader-progress" role="progressbar" aria-label="Reading progress"
+        aria-valuenow={Math.round(progress)}><div style={{ width: `${progress}%` }} /></div>
 
       {/* Settings Panel (text mode only) */}
       {textMode && showSettings && (
@@ -358,7 +340,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
             <button ref={closeContents} type="button" aria-label="Close contents" onClick={() => setPanel(null)}
               className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
-          {renderContents()}
+          <ReaderContents entries={entries} score={contentsScore} onNavigate={navigateFromContents} open={showToc} />
         </aside>
         <aside id="reader-book-actions" className={`reader-sidebar reader-book-panel ${theme.sidebarBg} ${theme.text}`}
           aria-label="Book actions" aria-hidden={!showBookActions} data-open={showBookActions}
@@ -390,6 +372,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 controlsTarget={pdfControls}
                 requestedPage={requestedPdfPage}
                 onContentsChange={setPdfContents}
+                onPageChange={updatePdfLocation}
                 dark={settings.theme === 'dark'}
                 onToggleTheme={() => setSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' })}
               />

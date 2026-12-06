@@ -5,7 +5,6 @@ import { PdfSession } from './pdf-session';
 import { destinationPage } from './pdf-links';
 
 export type PdfScaleMode = 'width' | 'page' | 'manual';
-export type PdfLayout = 'single' | 'spread' | 'continuous';
 export type PdfSize = { width: number; height: number };
 export interface PdfContentsEntry { title: string; page: number | null; children: PdfContentsEntry[] }
 
@@ -45,7 +44,8 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const [page, setPage] = useState(1);
   const currentPage = useRef(1);
   const hasLoaded = useRef(false);
-  const [layout, setLayout] = useState<PdfLayout>('single');
+  const [spread, setSpread] = useState(false);
+  const [continuous, setContinuous] = useState(false);
   const [scaleMode, setScaleMode] = useState<PdfScaleMode>(saved?.view.mode ?? 'width');
   const [manualZoom, setManualZoom] = useState(saved?.view.mode === 'manual' ? saved.view.scale : 1);
   const [target, setTarget] = useState({ page: 1 });
@@ -100,11 +100,14 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   }, [document]);
 
   const totalPages = document?.numPages ?? 0;
-  const spreadStart = page - (page - 1) % 2;
-  const fitPages = layout === 'spread' ? [spreadStart, spreadStart + 1].filter(number => number <= totalPages)
-    : [layout === 'continuous' ? fitAnchor : page];
-  const visibleStart = layout === 'continuous' ? Math.max(1, page - 2) : fitPages[0];
-  const visibleEnd = layout === 'continuous' ? Math.min(totalPages, page + 3) : fitPages[fitPages.length - 1];
+  const columns = spread ? 2 : 1;
+  const rowStart = page - (page - 1) % columns;
+  const rowEnd = Math.min(totalPages, rowStart + columns - 1);
+  const anchor = continuous ? fitAnchor : page;
+  const fitStart = anchor - (anchor - 1) % columns;
+  const fitPages = [fitStart, ...(spread && fitStart < totalPages ? [fitStart + 1] : [])];
+  const visibleStart = continuous ? Math.max(1, rowStart - columns) : rowStart;
+  const visibleEnd = continuous ? Math.min(totalPages, rowEnd + columns) : rowEnd;
   const fitKey = fitPages.join(',');
 
   useEffect(() => {
@@ -167,12 +170,13 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
     setTarget({ page: currentPage.current });
   }
 
-  function changeLayout(next: PdfLayout) {
-    setLayout(current => current === next ? 'single' : next);
+  function toggleLayout(mode: 'spread' | 'continuous') {
+    const toggle = mode === 'spread' ? setSpread : setContinuous;
+    toggle(current => !current);
     setFitAnchor(currentPage.current);
     setTarget({ page: currentPage.current });
   }
 
   return { document, error, retry: () => setAttempt(current => current + 1), areaRef, viewport, totalPages, page, target,
-    layout, changeLayout, visibleStart, visibleEnd, sizes, defaultSize, fitPages, scaleMode, changeFit, minZoom, zoom, changeZoom, goToPage };
+    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeFit, minZoom, zoom, changeZoom, goToPage };
 }

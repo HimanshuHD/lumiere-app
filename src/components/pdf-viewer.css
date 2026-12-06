@@ -22,6 +22,7 @@
   min-inline-size: 100%;
 }
 .pdf-page-list[data-layout="continuous"] { flex-direction: column; align-items: center; }
+.pdf-page-row { display: flex; align-items: flex-start; }
 .pdf-page-slot { flex: none; position: relative; }
 .pdf-page-notice {
   position: absolute;

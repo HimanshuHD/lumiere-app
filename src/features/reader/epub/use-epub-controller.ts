@@ -34,7 +34,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
   const [epubLoading, setEpubLoading] = useState(false);
   const [epubError, setEpubError] = useState<string | null>(null);
   const [epubLoadAttempt, setEpubLoadAttempt] = useState(0);
-  const [epubPosition, setEpubPosition] = useState({ page: 1, total: 1 });
+  const [epubPosition, setEpubPosition] = useState({ page: 1, total: 1, progress: 0 });
   const [epubContents, setEpubContents] = useState<NavItem[]>([]);
   const [epubSection, setEpubSection] = useState('');
   const [epubAtStart, setEpubAtStart] = useState(true);
@@ -65,7 +65,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     setEpubSection('');
     setEpubAtStart(true);
     setEpubAtEnd(false);
-    setEpubPosition({ page: 1, total: 1 });
+    setEpubPosition({ page: 1, total: 1, progress: 0 });
     container.replaceChildren();
 
     const loadEpub = async () => {
@@ -96,16 +96,17 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           setEpubSection(location.start.href);
           setEpubAtStart(location.atStart);
           setEpubAtEnd(location.atEnd);
-          setEpubPosition({
-            page: location.start.displayed.page,
-            total: location.start.displayed.total,
-          });
           const pages = Math.max(1, location.start.displayed.total);
           const sectionProgress = Math.max(0, (location.start.displayed.page - 1) / pages);
           const position: Extract<ReaderPosition, { format: 'epub' }> = {
             version: 1, format: 'epub', cfi: location.start.cfi,
             approximateProgress: location.atEnd ? 1 : Math.min(1, Math.max(0, (location.start.index + sectionProgress) / Math.max(1, spine.length))),
           };
+          setEpubPosition({
+            page: location.start.displayed.page,
+            total: location.start.displayed.total,
+            progress: position.approximateProgress,
+          });
           epubLocationRef.current = position;
           if (restorationComplete && epubInteractionRef.current) onPosition(position);
         });
