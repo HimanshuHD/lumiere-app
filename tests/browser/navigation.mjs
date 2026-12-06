@@ -367,6 +367,36 @@ try{
   assert.equal(await pdfZoom.inputValue(), '300');
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  await pdfArea.hover({ position: { x: 80, y: 80 } });
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(() => document.querySelector('.reader-pdf-scrollport').scrollTop > 0);
+  assert.equal(await pdfPage.inputValue(), '116');
+
+  await fitPage.click();
+  await pdfArea.focus();
+  await pdfArea.press('ArrowDown');
+  await waitForLongPage(117);
+  await pdfArea.press('ArrowUp');
+  await waitForLongPage(115);
+  const wheel = deltaY => pdfArea.dispatchEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+  for (const delta of [14, 14, 16, 50, 30, 10]) await wheel(delta);
+  await waitForLongPage(117);
+  // Let the first gesture's inertia finish before starting another gesture.
+  await page.waitForTimeout(220);
+  await pdfArea.hover({ position: { x: 80, y: 80 } });
+  await page.mouse.wheel(0, -120);
+  await waitForLongPage(115);
+  await spreadView.click();
+  await pdfArea.focus();
+  await pdfArea.press('ArrowDown');
+  await waitForLongPage(116);
+  await continuousScroll.click();
+  const scrollTop = await pdfArea.evaluate(area => area.scrollTop);
+  await pdfArea.hover({ position: { x: 80, y: 80 } });
+  await page.mouse.wheel(0, 60);
+  await page.waitForFunction(top => document.querySelector('.reader-pdf-scrollport').scrollTop > top, scrollTop);
+  assert.equal(await pdfPage.inputValue(), '116');
+  console.log('PASS: fitted paged PDFs translate keys and wheel gestures into page or spread turns and preserve native panning.');
   console.log('PASS: long rotated and mixed-size PDF retains the active page through jumps, fit, rotation, rapid changes and reopen.');
 
   await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();

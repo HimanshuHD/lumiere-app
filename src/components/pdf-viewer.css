@@ -43,6 +43,8 @@
   scrollbar-color: var(--reader-control-border, #d7ccaf) transparent;
 }
 .reader-pdf-scrollport:is([data-fit="width"], [data-fit="page"]) { overflow-x: hidden; }
+/* Clip the page-turn motion without creating temporary overflow in the scrollport. */
+.reader-pdf-scrollport[data-fit="page"] .pdf-page-list[data-layout="paged"] { overflow: clip; }
 [data-reader-theme="dark"] .pdf-page { background: #171717; }
 [data-reader-theme="dark"] .pdf-page canvas {
   background: white;

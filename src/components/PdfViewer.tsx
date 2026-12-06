@@ -7,6 +7,9 @@ import { BookOpen, ChevronLeft, ChevronRight, Loader2, Maximize, Moon, MoveHoriz
 import { pdfPageGap, usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
 import { PdfPageCanvas } from './PdfPageCanvas';
 
+const wheelTurnThreshold = 36;
+const wheelGestureGap = 180;
+
 function PdfNumberInput({ label, value, onCommit, suffix, suffixLabel, digits = 3 }: {
   label: string;
   value: number;
@@ -60,6 +63,8 @@ export function PdfViewer(props: PdfViewerProps & {
   const listRef = useRef<HTMLDivElement>(null);
   const lastRequest = useRef<typeof requestedPage>(null);
   const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
+  const turnDirection = useRef<-1 | 1>();
+  const wheelGesture = useRef({ lastEvent: -Infinity, distance: 0, turned: false });
   const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
   const firstRow = continuous ? 1 : rowStart;
   const rows = useMemo(() => {
@@ -98,7 +103,46 @@ export function PdfViewer(props: PdfViewerProps & {
       area.scrollTop = top + previous.offset;
     }
     anchor.current = { target, viewport, row, top, offset: area.scrollTop - top };
+    if (previous?.row !== row && turnDirection.current && item) {
+      const direction = turnDirection.current;
+      turnDirection.current = undefined;
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        item.animate([{ transform: `translateY(${direction * 18}px)`, opacity: 0.65 }, { transform: 'none', opacity: 1 }],
+          { duration: 170, easing: 'ease-out' });
+      }
+    }
   }, [areaRef, columns, continuous, page, pdf.sizes, target, viewport]);
+
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || continuous || pdf.scaleMode !== 'page') return;
+
+    function handleWheel(event: WheelEvent) {
+      const { deltaMode, deltaX, deltaY } = event;
+      if (!area || !isFittedPage(area) || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+      event.preventDefault();
+
+      // Trackpad inertia emits more wheel events after the gesture has already turned a page.
+      const gesture = wheelGesture.current;
+      if (event.timeStamp - gesture.lastEvent > wheelGestureGap) {
+        gesture.distance = 0;
+        gesture.turned = false;
+      }
+      gesture.lastEvent = event.timeStamp;
+      if (gesture.turned) return;
+
+      const unit = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : deltaMode === WheelEvent.DOM_DELTA_PAGE ? area.clientHeight : 1;
+      gesture.distance += deltaY * unit;
+      if (Math.abs(gesture.distance) < wheelTurnThreshold) return;
+      gesture.turned = true;
+      turnPage(gesture.distance < 0 ? -1 : 1, true);
+    }
+
+    area.addEventListener('wheel', handleWheel, { passive: false });
+    return () => area.removeEventListener('wheel', handleWheel);
+  });
 
   const areaWidthReady = viewport.width > 0;
   if (!document) {
@@ -138,17 +182,31 @@ export function PdfViewer(props: PdfViewerProps & {
     else if (anchor.current?.row === low) anchor.current.offset = area.scrollTop - anchor.current.top;
   }
 
+  function isFittedPage(area: HTMLDivElement) {
+    return !continuous && pdf.scaleMode === 'page' &&
+      area.scrollHeight <= area.clientHeight + 1 && area.scrollWidth <= area.clientWidth + 1;
+  }
+
+  function turnPage(direction: -1 | 1, animate: boolean) {
+    if (direction === -1 ? rowStart <= 1 : rowEnd >= totalPages) return;
+    if (animate) turnDirection.current = direction;
+    goToPage(direction === -1 ? rowStart - columns : rowEnd + 1);
+  }
+
   function handleReadingKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const { clientWidth, scrollWidth } = event.currentTarget;
     const canPan = pdf.scaleMode === 'manual' && scrollWidth > clientWidth;
-    const previous = (!canPan && event.key === 'ArrowLeft') || (!continuous && event.key === 'PageUp');
-    const next = (!canPan && event.key === 'ArrowRight') || (!continuous && event.key === 'PageDown');
+    const fittedPage = isFittedPage(event.currentTarget);
+    const previous = (!canPan && event.key === 'ArrowLeft') || (!continuous && event.key === 'PageUp') ||
+      (fittedPage && event.key === 'ArrowUp');
+    const next = (!canPan && event.key === 'ArrowRight') || (!continuous && event.key === 'PageDown') ||
+      (fittedPage && event.key === 'ArrowDown');
 
     if (event.key === 'Home') goToPage(1);
     else if (event.key === 'End') goToPage(totalPages);
-    else if (previous) goToPage(rowStart - columns);
-    else if (next) goToPage(rowEnd + 1);
+    else if (previous) turnPage(-1, fittedPage);
+    else if (next) turnPage(1, fittedPage);
     else return;
     event.preventDefault();
   }
