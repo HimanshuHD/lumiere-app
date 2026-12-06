@@ -147,6 +147,7 @@ try{
  await page.getByRole('button',{name:'Show dialog notification',exact:true}).click();await page.getByRole('dialog',{name:'Test dialog',exact:true}).getByText('Modal notification',{exact:true}).waitFor();await scan('shared-dialog');await page.getByRole('button',{name:'Dismiss notification',exact:true}).click();for(let i=0;i<8;i++){await page.keyboard.press(i%2?'Shift+Tab':'Tab');assert(await page.evaluate(()=>!!document.activeElement.closest('dialog[open]')));}
  await page.getByRole('button',{name:'Open nested dialog',exact:true}).click();await page.keyboard.press('Escape');assert(await page.getByRole('button',{name:'Open nested dialog',exact:true}).evaluate(e=>e===document.activeElement));await page.keyboard.press('Escape');assert(await trigger.evaluate(e=>e===document.activeElement));assert.equal(await page.evaluate(()=>document.body.style.overflow),'');
  await page.getByRole('button',{name:'Switch fixture',exact:true}).click();
+ await page.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
  async function ready(){await page.waitForFunction(()=>document.querySelector('[aria-label="Accessible PDF PDF reader"]')?.getAttribute('aria-busy')==='false'&&!!document.querySelector('.textLayer'));}
  await ready();await page.getByText('Accessible PDF text',{exact:true}).waitFor({state:'attached'});await scan('pdf');
  assert.equal(await page.locator('.annotationLayer a').count(),2);

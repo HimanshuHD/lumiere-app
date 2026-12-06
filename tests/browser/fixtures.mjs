@@ -41,7 +41,7 @@ const blankPage = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Content
 export const outlinedPdf = makePdf([
   '<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>',
   '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>',
-  blankPage, blankPage, blankPage, blankPage,
+  blankPage, blankPage, blankPage.replace('300 400', '550 400'), blankPage,
   '<< /Length 0 >>\nstream\n\nendstream',
   '<< /Type /Outlines /First 9 0 R /Last 11 0 R /Count 3 >>',
   '<< /Title (Part one) /Parent 8 0 R /First 10 0 R /Last 10 0 R /Count 1 /Next 11 0 R /Dest [3 0 R /Fit] >>',

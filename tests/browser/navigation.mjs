@@ -138,7 +138,10 @@ try{
   const pdfZoom = page.getByRole('textbox', { name: 'PDF zoom percentage' });
   const pdfArea = page.getByRole('region', { name: 'PDF reading area' });
   const rail = page.getByRole('group', { name: 'PDF view controls' });
-  await pdfArea.locator('.textLayer').waitFor({ state: 'attached' });
+  await pdfArea.locator('[data-pdf-page="1"] .textLayer').waitFor({ state: 'attached' });
+  assert.equal(await pdfZoom.inputValue(), '100');
+  await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
+  await rail.getByRole('button', { name: 'Two-page view', exact: true, pressed: false }).waitFor();
   assert(await pdfArea.evaluate(element => {
     const area = element.getBoundingClientRect();
     const header = document.querySelector('.reader-header').getBoundingClientRect();
@@ -150,6 +153,8 @@ try{
   await pdfContents.getByText('No contents available for this book.').waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 0);
   await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();
+  assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
+  assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
   await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
   await page.keyboard.press('Escape');
@@ -169,10 +174,13 @@ try{
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await pdfArea.locator('[data-pdf-page="1"] canvas').waitFor();
   await pdfArea.locator('[data-pdf-page="2"] canvas').waitFor();
-  await rail.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
   await rail.getByRole('button', { name: 'Two-page view', exact: true, pressed: true }).waitFor();
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Fit width', exact: true }).click();
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport.scrollWidth <= viewport.clientWidth;
+  });
   await edit(pdfPage, '1', '1');
   await pdfArea.evaluate(element => element.scrollTo(0, element.scrollHeight));
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '2');
@@ -209,7 +217,6 @@ try{
   await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
   assert.equal(await progress.getAttribute('aria-valuenow'), '50');
-  await rail.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
@@ -221,19 +228,36 @@ try{
   assert.equal(await progress.getAttribute('aria-valuenow'), '75');
   await edit(pdfPage, '4', '4');
   assert.equal(await progress.getAttribute('aria-valuenow'), '100');
+  await fitWidth.click();
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport.scrollWidth <= viewport.clientWidth;
+  });
+  await edit(pdfZoom, '300', '300');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport.scrollWidth > viewport.clientWidth && getComputedStyle(viewport).scrollbarWidth === 'thin';
+  });
   assert(await contentsEntries.evaluate(element => {
     const heading = element.previousElementSibling;
     return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
   }));
 
+  await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();
+  await page.getByRole('button', { name: 'Back to library', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.appTheme === 'light');
   await go('/read/' + epubId);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'dark' })));
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));
   await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
+  assert.equal(await epubContents.locator('.reader-contents-disclosure-space').count(), 0);
   await secondChapter.waitFor();
   await epubContents.getByRole('button', { name: 'Close contents', exact: true }).click();
   await secondChapter.waitFor();
