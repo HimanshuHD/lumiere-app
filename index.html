@@ -202,11 +202,12 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   const systemDark = matchMedia('(prefers-color-scheme: dark)');
   const themeKey = 'lumiere:app-theme';
   let preference = null;
+  let readerTheme = null;
   try { preference = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
 
   function applyTheme() {
     const explicit = preference === 'dark' || preference === 'light';
-    const next = explicit ? preference : systemDark.matches ? 'dark' : 'light';
+    const next = readerTheme ?? (explicit ? preference : systemDark.matches ? 'dark' : 'light');
     document.documentElement.dataset.appTheme = next;
     document.documentElement.dataset.appThemePreference = explicit ? preference : 'system';
     document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#000000' : '#ffffff';
@@ -222,6 +223,11 @@ html, body { margin: 0; background: var(--app-bg); color: var(--app-ink); }
   applyTheme();
   toggle.addEventListener('click', () => setTheme(document.documentElement.dataset.appTheme === 'dark' ? 'light' : 'dark'));
   window.addEventListener('lumiere:set-theme', event => setTheme(event.detail));
+  window.addEventListener('lumiere:set-reader-theme', event => {
+    if (event.detail !== 'light' && event.detail !== 'dark' && event.detail !== null) return;
+    readerTheme = event.detail;
+    applyTheme();
+  });
   systemDark.addEventListener('change', () => {
     if (preference !== 'dark' && preference !== 'light') applyTheme();
   });

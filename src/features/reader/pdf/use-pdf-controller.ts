@@ -45,13 +45,12 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const currentPage = useRef(1);
   const hasLoaded = useRef(false);
   const [spread, setSpread] = useState(false);
-  const [continuous, setContinuous] = useState(false);
-  const [scaleMode, setScaleMode] = useState<PdfScaleMode>(saved?.view.mode ?? 'width');
+  const [continuous, setContinuous] = useState(true);
+  const [scaleMode, setScaleMode] = useState<PdfScaleMode>(saved?.view.mode ?? 'manual');
   const [manualZoom, setManualZoom] = useState(saved?.view.mode === 'manual' ? saved.view.scale : 1);
   const [target, setTarget] = useState({ page: 1 });
-  const [fitAnchor, setFitAnchor] = useState(1);
   const [sizes, setSizes] = useState<Record<number, PdfSize>>({});
-  const [viewport, setViewport] = useState<PdfSize>({ width: 0, height: 0 });
+  const [viewport, setViewport] = useState({ width: 0, height: 0, gutter: 0 });
   const areaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,7 +70,6 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
         hasLoaded.current = true;
         currentPage.current = restored;
         setPage(restored);
-        setFitAnchor(restored);
         setTarget({ page: restored });
         setDocument(pdf);
       } catch (cause) {
@@ -92,7 +90,8 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!document || !area) return;
-    const measure = () => setViewport({ width: area.clientWidth, height: area.clientHeight });
+    const measure = () => setViewport({ width: area.clientWidth, height: area.clientHeight,
+      gutter: (area.offsetWidth - area.clientWidth) / 2 });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -103,9 +102,7 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const columns = spread ? 2 : 1;
   const rowStart = page - (page - 1) % columns;
   const rowEnd = Math.min(totalPages, rowStart + columns - 1);
-  const anchor = continuous ? fitAnchor : page;
-  const fitStart = anchor - (anchor - 1) % columns;
-  const fitPages = [fitStart, ...(spread && fitStart < totalPages ? [fitStart + 1] : [])];
+  const fitPages = [rowStart, ...(spread && rowStart < totalPages ? [rowStart + 1] : [])];
   const visibleStart = continuous ? Math.max(1, rowStart - columns) : rowStart;
   const visibleEnd = continuous ? Math.min(totalPages, rowEnd + columns) : rowEnd;
   const fitKey = fitPages.join(',');
@@ -130,12 +127,20 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
     return () => { active = false; };
   }, [document, fitKey, sizes, visibleStart, visibleEnd]);
 
-  const measured = fitPages.map(number => sizes[number] ?? defaultSize);
-  const width = measured.reduce((sum, item) => sum + item.width, 0);
-  const height = Math.max(...measured.map(item => item.height));
-  const widthFit = Math.min(maxZoom, Math.max(1, viewport.width - (fitPages.length - 1) * pdfPageGap) / width);
-  const minZoom = Math.min(widthFit, Math.max(1, viewport.height) / height);
-  const zoom = scaleMode === 'width' ? widthFit : scaleMode === 'page' ? minZoom : Math.min(maxZoom, Math.max(minZoom, manualZoom));
+  function rowFit(row: number[]) {
+    const measured = row.map(number => sizes[number] ?? defaultSize);
+    const width = measured.reduce((sum, item) => sum + item.width, 0);
+    const height = Math.max(...measured.map(item => item.height));
+    // Leave one CSS pixel for rounding at fractional device scales.
+    const widthFit = Math.min(maxZoom, Math.max(1, viewport.width - (row.length - 1) * pdfPageGap - 1) / width);
+    return { width: widthFit, page: Math.min(widthFit, Math.max(1, viewport.height - 1) / height) };
+  }
+
+  const fit = rowFit(fitPages);
+  const minZoom = fit.page;
+  const manualScale = Math.min(maxZoom, manualZoom);
+  const zoom = scaleMode === 'manual' ? manualScale : fit[scaleMode];
+  const scaleForRow = (row: number[]) => scaleMode === 'manual' ? manualScale : rowFit(row)[scaleMode];
 
   function reportPosition(number: number, mode = scaleMode, scale = zoom) {
     if (!totalPages) return;
@@ -164,19 +169,17 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   }
 
   function changeFit(mode: 'width' | 'page') {
-    setFitAnchor(currentPage.current);
     setScaleMode(mode);
-    reportPosition(currentPage.current, mode, mode === 'width' ? widthFit : minZoom);
+    reportPosition(currentPage.current, mode, fit[mode]);
     setTarget({ page: currentPage.current });
   }
 
   function toggleLayout(mode: 'spread' | 'continuous') {
     const toggle = mode === 'spread' ? setSpread : setContinuous;
     toggle(current => !current);
-    setFitAnchor(currentPage.current);
     setTarget({ page: currentPage.current });
   }
 
   return { document, error, retry: () => setAttempt(current => current + 1), areaRef, viewport, totalPages, page, target,
-    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeFit, minZoom, zoom, changeZoom, goToPage };
+    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeFit, minZoom, zoom, scaleForRow, changeZoom, goToPage };
 }

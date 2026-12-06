@@ -7,9 +7,10 @@ import { DemoBadge } from '@/components/DemoBadge';
 import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText, Maximize, Minimize } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
-import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHeightMap } from '@/features/reader/preferences';
+import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
 import type { PdfContentsEntry } from '@/features/reader/pdf';
+import { setReaderAppTheme, useAppTheme } from '@/shared/ui/app-theme';
 import { ReaderHeader } from '@/components/ReaderHeader';
 import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
@@ -21,6 +22,8 @@ export function Reader(props: ReaderProps) {
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
 function ReaderSession({ document: doc, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
+  const appTheme = useAppTheme();
+  const [pdfTheme, setPdfTheme] = useState<'light' | 'dark' | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
@@ -37,7 +40,19 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+
+  const isPdf = doc.file_format === 'pdf';
+  const isEpub = doc.file_format === 'epub';
+  const readerTheme = isPdf ? pdfTheme ?? appTheme
+    : isEpub && appTheme === 'dark' ? 'dark' : settings.theme;
+  const theme = themeMap[readerTheme];
+
+  useLayoutEffect(() => {
+    if (!isPdf || !pdfTheme) return;
+    setReaderAppTheme(pdfTheme);
+    return () => setReaderAppTheme(null);
+  }, [isPdf, pdfTheme]);
 
   const { change } = useReadingStatuses(false);
   const opened = useRef(false);
@@ -112,7 +127,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   if (locked || !positionReady) {
     return (
       <div className={`reader-workspace ${theme.bg}`}>
-        <ReaderHeader target={headerTarget} theme={settings.theme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
+        <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
         <div className={`reader-notice ${theme.text}`} role="status">
           {locked ? <DocumentAccessNotice /> : (
             <>
@@ -134,7 +149,6 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
-  const isEpub = doc.file_format === 'epub';
   const showPageControls = (textMode && !!chapter) || isEpub;
   const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
   const pageCount = textMode ? doc.chapters.length : epubPosition.total;
@@ -174,8 +188,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   }
 
   return (
-    <div className={`reader-workspace ${theme.bg}`} data-reader-theme={settings.theme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={settings.theme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
+    <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             <button type="button" aria-label={`Previous ${pageLabel}`} className="reader-icon-button"
@@ -373,8 +387,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 requestedPage={requestedPdfPage}
                 onContentsChange={setPdfContents}
                 onPageChange={updatePdfLocation}
-                dark={settings.theme === 'dark'}
-                onToggleTheme={() => setSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+                dark={readerTheme === 'dark'}
+                onToggleTheme={() => setPdfTheme(readerTheme === 'dark' ? 'light' : 'dark')}
               />
             ) : (
               <p className="py-12 text-center text-sm text-stone-500">

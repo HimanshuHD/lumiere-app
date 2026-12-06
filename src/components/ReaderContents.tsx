@@ -15,6 +15,7 @@ export function ReaderContents({ entries, score, onNavigate, open }: {
   open: boolean;
 }) {
   const id = useId();
+  const hasBranches = entries.some(entry => Boolean(entry.children?.length));
   const scrollport = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   let active = '';
@@ -75,7 +76,7 @@ export function ReaderContents({ entries, score, onNavigate, open }: {
                   onClick={() => setExpanded(current => ({ ...current, [path]: !isExpanded }))}>
                   <ChevronRight aria-hidden="true" className="h-4 w-4" />
                 </button>
-              ) : <span className="reader-contents-disclosure-space" />}
+              ) : hasBranches && <span className="reader-contents-disclosure-space" />}
               <button type="button" className="reader-contents-location" disabled={entry.target === null}
                 aria-current={active === path ? 'location' : undefined}
                 onClick={() => { if (entry.target !== null) onNavigate(entry.target); }}>

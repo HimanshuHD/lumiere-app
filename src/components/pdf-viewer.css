@@ -34,3 +34,14 @@
   padding: 0.5rem;
 }
 .reader-standalone-fit { display: flex; flex-wrap: wrap; gap: 0.25rem; padding-inline: 0.5rem; }
+
+.reader-pdf-scrollport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--reader-control-border, #d7ccaf) transparent;
+}
+.reader-pdf-scrollport:is([data-fit="width"], [data-fit="page"]) { overflow-x: hidden; }
+[data-reader-theme="dark"] .pdf-page { background: #171717; }
+[data-reader-theme="dark"] .pdf-page canvas {
+  background: white;
+  filter: invert(1) hue-rotate(180deg) brightness(0.9);
+}

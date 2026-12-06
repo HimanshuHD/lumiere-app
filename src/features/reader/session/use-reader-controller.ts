@@ -10,7 +10,7 @@ import { useToast } from '@/shared/ui';
 import { isDocumentLockedForUser } from '@/lib/documentAccess';
 import { useEpubController } from '@/features/reader/epub';
 import { useTextController } from '@/features/reader/text';
-import { loadSettings, saveSettings, themeMap, type ReaderSettings } from '@/features/reader/preferences';
+import { loadSettings, saveSettings, type ReaderSettings } from '@/features/reader/preferences';
 function isTextDoc(doc: Document): boolean {
   if (doc.file_format === 'pdf' || doc.file_format === 'epub') return false;
   return doc.file_format === 'txt' ||
@@ -34,7 +34,6 @@ export function useReaderController(doc: Document) {
   const locked = isDocumentLockedForUser(doc, user?.id);
   const { url: fileUrl, error: fileAccessError } = useDocumentStorageUrl(doc.file_storage_path, doc.file_url, !locked);
 
-  const theme = themeMap[settings.theme];
   const textMode = isTextDoc(doc);
 
   const onTextPosition = useCallback((position: Extract<ReaderPosition, {format: 'txt'}>, progress: number) => {
@@ -85,5 +84,5 @@ export function useReaderController(doc: Document) {
   };
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark };
+  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark };
 }

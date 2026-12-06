@@ -56,6 +56,7 @@ export function PdfViewer(props: PdfViewerProps & {
   const visiblePage = useRef(page);
   visiblePage.current = page;
   const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
+  const manualScale = pdf.scaleMode === 'manual' ? zoom : 0;
   const firstRow = continuous ? 1 : rowStart;
   const rows = useMemo(() => {
     const count = continuous ? Math.ceil(totalPages / columns) : totalPages ? 1 : 0;
@@ -83,7 +84,7 @@ export function PdfViewer(props: PdfViewerProps & {
     const item = listRef.current?.children.item(Math.floor((pageToKeep - 1) / columns)) as HTMLElement | null;
     area.scrollTop = continuous && item ? item.offsetTop : 0;
     area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
-  }, [areaRef, columns, continuous, document, target, viewport.width, viewport.height, zoom]);
+  }, [areaRef, columns, continuous, document, target, viewport.width, viewport.height, manualScale]);
 
   const areaWidthReady = viewport.width > 0;
   if (!document) {
@@ -127,7 +128,7 @@ export function PdfViewer(props: PdfViewerProps & {
     { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
   ];
   const rail = (
-    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} role="group" aria-label="PDF view controls">
+    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} style={embedded ? { insetInlineEnd: viewport.gutter + 8 } : undefined} role="group" aria-label="PDF view controls">
       {viewControls.map(({ label, Icon, active, action }) => (
         <button key={label} type="button" className="reader-fit-button" aria-label={label}
           data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>
@@ -185,12 +186,13 @@ export function PdfViewer(props: PdfViewerProps & {
       aria-busy={!areaWidthReady || busyPages.has(page)} aria-label={`${title} PDF reader`}>
       {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
       {rail}
-      <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto"
+      <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
         tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage}>
         <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
           {rows.map((row, index) => {
             const last = continuous && index === rows.length - 1;
-            const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * zoom;
+            const rowScale = pdf.scaleForRow(row);
+            const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
             return (
               <div className="pdf-page-row" key={row[0]} style={{
                 gap: pdfPageGap,
@@ -201,8 +203,8 @@ export function PdfViewer(props: PdfViewerProps & {
                   const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
                   return (
                     <div className="pdf-page-slot" key={number} data-pdf-page={number}
-                      style={{ width: size.width * zoom, height: size.height * zoom }}>
-                      {render && <PdfPageCanvas document={document} page={number} scale={zoom}
+                      style={{ width: size.width * rowScale, height: size.height * rowScale }}>
+                      {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
                         onNavigate={goToPage} onOpened={props.onOpened}
                         onBusy={busy => setBusyPages(current => {
                           if (current.has(number) === busy) return current;
