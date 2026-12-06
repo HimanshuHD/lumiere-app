@@ -46,3 +46,12 @@ test('My Library status filters survive Pages and development URLs', () => {
   assert.deepEqual(parseRoute('/?status=invalid'), { kind: 'view', view: 'library' });
   assert.deepEqual(parseRoute('/reading-list'), { kind: 'view', view: 'reading-list' });
 });
+
+test('My Library search and category round trip without changing the reading status', () => {
+  const route = { kind: 'view', view: 'library', status: 'reading', search: 'Space & time', category: 'Science' } as const;
+  const pages = browserRoutePath(route, '/preview/', true);
+  assert.equal(pages, '/preview/#/?status=reading&search=Space+%26+time&category=Science');
+  assert.deepEqual(parseBrowserRoute('/preview/', pages.slice(pages.indexOf('#')), '/preview/', true), route);
+  assert.deepEqual(parseBrowserRoute('/', '', '/', false, '?status=reading&search=Space+%26+time&category=Science'), route);
+  assert.equal(safeReturnPath('/preview/?search=Space&category=unknown', '/preview/'), '/preview/?search=Space');
+});

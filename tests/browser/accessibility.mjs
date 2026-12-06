@@ -8,6 +8,7 @@ const api='http://127.0.0.1:54321',userId='81000000-0000-4000-8000-000000000001'
 process.env.VITE_SUPABASE_URL=api;process.env.VITE_SUPABASE_ANON_KEY='accessibility-fixture-key';
 const seeds=JSON.parse(readFileSync(new URL('../../supabase/seeds/demo.sql',import.meta.url),'utf8').split('$demo_stories$')[1]);
 const docs=seeds.map(story=>({...story,origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt',file_url:null,file_storage_path:null,cover_url:null,chapter_count:story.chapters.length}));
+docs[0].chapters[0].content = Array.from({ length: 4 }, () => docs[0].chapters[0].content).join('\n\n');
 const fixture=`<!doctype html><html lang="en"><head><title>Accessibility fixtures</title></head><body><div id="root"></div><script type="module">
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{Modal,ToastProvider,useToast}from'/src/shared/ui/index.ts';import{PdfViewer}from'/src/components/PdfViewer.tsx';import'/src/index.css';
 function Dialogs(){const{showToast}=useToast();const[open,setOpen]=useState(false),[nested,setNested]=useState(false);return React.createElement('section',null,
@@ -23,7 +24,7 @@ const browser=await launchBrowser({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABL
 const errors=[],audits=[];const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
 let page;
 try{
- const context=await browser.newContext({viewport:{width:1280,height:900}});
+ const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});
  await context.addInitScript(({userId})=>{if(!sessionStorage.getItem('a11y-initialized')){localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}}}));sessionStorage.setItem('a11y-initialized','yes');}},{userId});
  let bookmarks=[];
  await context.route(`${api}/**`,async route=>{
@@ -50,6 +51,47 @@ try{
  await page.getByRole('button',{name:'Reader settings',exact:true}).click();await page.getByRole('button',{name:'Sepia',exact:true}).click();await page.keyboard.press('Escape');await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(244, 236, 216)');await scan('reader-sepia');
  await page.getByRole('button',{name:'Open contents',exact:true}).click();await page.getByRole('dialog',{name:'Contents',exact:true}).waitFor();await scan('contents');await page.keyboard.press('Escape');
  assert.equal(await page.getByRole('button',{name:'Open contents',exact:true}).evaluate(e=>e===document.activeElement),true);
+ const focusMode = page.getByRole('button', { name: 'Enter focus mode', exact: true });
+ const leaveFocus = page.getByRole('button', { name: 'Exit focus mode', exact: true });
+ const contents = page.getByRole('button', { name: 'Open contents', exact: true });
+ const normalizedPosition = async () => page.evaluate(() => {
+   const text = document.querySelector('.reader-text-content');
+   const toolbar = document.querySelector('.reader-toolbar');
+   const contentTop = text.getBoundingClientRect().top + scrollY;
+   const start = contentTop - toolbar.offsetHeight;
+   const end = contentTop + text.scrollHeight - innerHeight;
+   return (scrollY - start) / (end - start);
+ });
+ await page.locator('.reader-text-content').evaluate(element => {
+   const top = element.getBoundingClientRect().top + scrollY;
+   const start = top - document.querySelector('.reader-toolbar').offsetHeight;
+   scrollTo({ top: (start + top + element.scrollHeight - innerHeight) / 2, behavior: 'instant' });
+ });
+ await page.waitForFunction(() => document.querySelector('.reader-toolbar [style*="width"]')?.style.width !== '0%');
+ const position = await normalizedPosition();
+ await focusMode.focus();
+ await page.keyboard.press('Enter');
+ await leaveFocus.waitFor();
+ assert.equal(await page.locator('.app-header').isVisible(), false);
+ assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ await contents.focus();
+ await page.keyboard.press('Enter');
+ await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
+ await page.keyboard.press('Escape');
+ await leaveFocus.waitFor();
+ assert(await contents.evaluate(element => element === document.activeElement));
+ await page.keyboard.press('Escape');
+ await focusMode.waitFor();
+ assert(await focusMode.evaluate(element => element === document.activeElement));
+ assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ await page.setViewportSize({ width: 320, height: 640 });
+ await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+ assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ await scan('reader-narrow');
+ await contents.tap();
+ await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
+ await page.getByRole('button', { name: 'Close contents', exact: true }).tap();
+ await page.setViewportSize({ width: 1280, height: 900 });
  await page.getByRole('button',{name:'Back to library',exact:true}).first().click();
  await page.locator('#root[inert]').waitFor({state:'detached'});
  const importer=page.getByRole('button',{name:'Import Books',exact:true});await importer.focus();await page.keyboard.press('Enter');assert.equal(await importer.getAttribute('aria-expanded'),'true');

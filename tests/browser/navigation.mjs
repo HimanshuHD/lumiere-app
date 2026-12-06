@@ -1,6 +1,7 @@
 // Actual application, synthetic accounts and mocked Supabase. No external account is accessed.
 import assert from 'node:assert/strict';
 import { launchBrowser } from './diagnostics.mjs';
+import { epub, pdf } from './fixtures.mjs';
 import { createServer, build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ const api='http://127.0.0.1:54321';
 process.env.VITE_SUPABASE_URL=api; process.env.VITE_SUPABASE_ANON_KEY='navigation-test-key';
 const a='81000000-0000-4000-8000-000000000001', b='81000000-0000-4000-8000-000000000002';
 const id='82000000-0000-4000-8000-000000000001', hidden='82000000-0000-4000-8000-000000000002', denied='82000000-0000-4000-8000-000000000003';
+const pdfId='82000000-0000-4000-8000-000000000004', epubId='82000000-0000-4000-8000-000000000005';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
 const doc={id,title:'Navigation story',author:'QA',category:'Fiction',summary:'QA',reading_time:1,cover_url:null,chapters:[{title:'First chapter',content:'A paragraph for the navigation regression. '.repeat(30)}],chapter_count:1,is_featured:false,created_at:'2026-11-04',origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt'};
@@ -37,6 +39,9 @@ async function pageFor(server,base,account=a) {
     }
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
+    else if(path.endsWith('/document_reading_statuses'))data=[{document_id:id,status:'reading'}];
+    else if(path.endsWith('/reader-fixture.pdf'))return route.fulfill({contentType:'application/pdf',body:pdf});
+    else if(path.endsWith('/reader-fixture.epub'))return route.fulfill({contentType:'application/epub+zip',body:epub});
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
       if(url.searchParams.get('select')==='*'){
@@ -44,7 +49,13 @@ async function pageFor(server,base,account=a) {
         if(state.hold){state.pending.push({route,target});return;}
         if(state.fail)return route.fulfill({status:503,json:{message:'Temporary outage'}});
         if(target===denied)return route.fulfill({status:403,json:{code:'42501',message:'Private detail must not be displayed'}});
-        data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
+        if (target === pdfId || target === epubId) {
+          const format = target === pdfId ? 'pdf' : 'epub';
+          data = [{ ...doc, id: target, title: format.toUpperCase() + ' workspace fixture',
+            file_format: format, file_url: api + '/reader-fixture.' + format, chapters: [], chapter_count: 0 }];
+        } else {
+          data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
+        }
       }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
     }else if(path.endsWith('/rpc/save_reading_position')){
       state.saved.push(body);data={accepted:true,row:{id:'progress',user_id:state.account,document_id:body.p_document_id,position:body.p_position,chapter_index:body.p_chapter_index,scroll_percent:body.p_scroll_percent,revision:state.saved.length,mutation_id:body.p_mutation_id,updated_at:new Date().toISOString()}};
@@ -99,6 +110,51 @@ try{
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');
   console.log('PASS: all view routes survive refresh; Back/Forward follows navigation.');
+  await go('/?status=reading');
+  await page.getByRole('searchbox', { name: 'Search library' }).fill('Navigation story');
+  await page.getByRole('group', { name: 'Filter by category' }).getByRole('button', { name: 'Fiction', exact: true }).click();
+  const libraryUrl = page.url();
+  await page.locator('.collection-card').getByRole('button', { name: 'Open Navigation story', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to library', exact: true }).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Back to library', exact: true }).click();
+  await page.waitForURL(libraryUrl);
+  await page.getByRole('group', { name: 'Filter by reading status' }).getByRole('button', { name: 'Reading', pressed: true }).waitFor();
+  await page.getByRole('group', { name: 'Filter by category' }).getByRole('button', { name: 'Fiction', pressed: true }).waitFor();
+  assert.equal(await page.getByRole('searchbox', { name: 'Search library' }).inputValue(), 'Navigation story');
+  await go('/bookmarks');
+  await go('/read/' + id);
+  await page.getByRole('button', { name: 'Back to library', exact: true }).click();
+  await page.waitForURL(origin + '/');
+  await page.goBack();
+  await page.waitForURL(origin + '/bookmarks');
+  console.log('PASS: reader Back restores Library filters through refresh and replaces originless direct links.');
+  const enterFocus = page.getByRole('button', { name: 'Enter focus mode', exact: true });
+  const exitFocus = page.getByRole('button', { name: 'Exit focus mode', exact: true });
+  await go('/read/' + pdfId);
+  await page.getByRole('button', { name: 'Next PDF page', exact: true }).click();
+  const pageTwo = page.getByText('2 / 2', { exact: true });
+  await pageTwo.waitFor();
+  await enterFocus.click();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await pageTwo.waitFor();
+  await exitFocus.click();
+  await pageTwo.waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await go('/read/' + epubId);
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
+  const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
+  await secondChapter.waitFor();
+  await enterFocus.click();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.waitForFunction(() => document.querySelector('.reader-epub-stage iframe')?.clientWidth <= innerWidth);
+  await secondChapter.waitFor();
+  await exitFocus.click();
+  await secondChapter.waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();await page.goBack();
