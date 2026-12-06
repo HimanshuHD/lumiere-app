@@ -1,7 +1,7 @@
 // Actual application, synthetic accounts and mocked Supabase. No external account is accessed.
 import assert from 'node:assert/strict';
 import { launchBrowser } from './diagnostics.mjs';
-import { epub, pdf } from './fixtures.mjs';
+import { epub, outlinedPdf, pdf } from './fixtures.mjs';
 import { createServer, build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ process.env.VITE_SUPABASE_URL=api; process.env.VITE_SUPABASE_ANON_KEY='navigatio
 const a='81000000-0000-4000-8000-000000000001', b='81000000-0000-4000-8000-000000000002';
 const id='82000000-0000-4000-8000-000000000001', hidden='82000000-0000-4000-8000-000000000002', denied='82000000-0000-4000-8000-000000000003';
 const pdfId='82000000-0000-4000-8000-000000000004', epubId='82000000-0000-4000-8000-000000000005';
+const outlinedId='82000000-0000-4000-8000-000000000006';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
 const doc={id,title:'Navigation story',author:'QA',category:'Fiction',summary:'QA',reading_time:1,cover_url:null,chapters:[{title:'First chapter',content:'A paragraph for the navigation regression. '.repeat(30)}],chapter_count:1,is_featured:false,created_at:'2026-11-04',origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt'};
@@ -40,6 +41,7 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
     else if(path.endsWith('/document_reading_statuses'))data=[{document_id:id,status:'reading'}];
+    else if(path.endsWith('/reader-outlined.pdf'))return route.fulfill({contentType:'application/pdf',body:outlinedPdf});
     else if(path.endsWith('/reader-fixture.pdf'))return route.fulfill({contentType:'application/pdf',body:pdf});
     else if(path.endsWith('/reader-fixture.epub'))return route.fulfill({contentType:'application/epub+zip',body:epub});
     else if(path.endsWith('/documents')){
@@ -49,10 +51,10 @@ async function pageFor(server,base,account=a) {
         if(state.hold){state.pending.push({route,target});return;}
         if(state.fail)return route.fulfill({status:503,json:{message:'Temporary outage'}});
         if(target===denied)return route.fulfill({status:403,json:{code:'42501',message:'Private detail must not be displayed'}});
-        if (target === pdfId || target === epubId) {
-          const format = target === pdfId ? 'pdf' : 'epub';
+        if (target === pdfId || target === epubId || target === outlinedId) {
+          const format = target === epubId ? 'epub' : 'pdf';
           data = [{ ...doc, id: target, title: format.toUpperCase() + ' workspace fixture',
-            file_format: format, file_url: api + '/reader-fixture.' + format, chapters: [], chapter_count: 0 }];
+            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
@@ -168,6 +170,8 @@ try{
   await pdfArea.locator('[data-pdf-page="1"] canvas').waitFor();
   await pdfArea.locator('[data-pdf-page="2"] canvas').waitFor();
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
+  await rail.getByRole('button', { name: 'Two-page view', exact: true, pressed: true }).waitFor();
+  await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Fit width', exact: true }).click();
   await edit(pdfPage, '1', '1');
   await pdfArea.evaluate(element => element.scrollTo(0, element.scrollHeight));
@@ -181,6 +185,46 @@ try{
   await page.setViewportSize({ width: 375, height: 800 });
   assert.equal(await pdfPage.inputValue(), '2');
   await page.setViewportSize({ width: 1280, height: 900 });
+
+  await go('/read/' + outlinedId);
+  const contentsToggle = page.getByRole('button', { name: 'Open contents', exact: true });
+  const progress = page.getByRole('progressbar', { name: 'Reading progress' });
+  await rail.waitFor();
+  assert.equal(Math.round((await rail.boundingBox()).width), 40);
+  const fitWidth = rail.getByRole('button', { name: 'Fit width', exact: true });
+  await fitWidth.hover();
+  assert.equal(await fitWidth.evaluate(element => getComputedStyle(element, '::after').content), '"Fit width"');
+  assert.equal(await pdfZoom.evaluate(element => getComputedStyle(element).textAlign), 'center');
+  assert(await pdfZoom.evaluate(element => element.parentElement.textContent.includes('%')));
+  await page.getByText('Total pages: 4', { exact: true }).waitFor();
+  await contentsToggle.click();
+  const contentsEntries = page.getByRole('region', { name: 'Contents entries' });
+  const sectionTwo = contentsEntries.getByRole('button', { name: /Section two/ });
+  const partTwo = contentsEntries.getByRole('button', { name: /Part two/ });
+  await contentsEntries.getByRole('button', { name: 'Collapse Part one', exact: true }).click();
+  await sectionTwo.waitFor({ state: 'hidden' });
+  assert.equal(await pdfPage.inputValue(), '1');
+  await contentsEntries.getByRole('button', { name: 'Expand Part one', exact: true }).click();
+  await sectionTwo.click();
+  assert.equal(await pdfPage.inputValue(), '2');
+  await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
+  assert.equal(await progress.getAttribute('aria-valuenow'), '50');
+  await rail.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
+  await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
+  await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
+  assert.equal(await pdfPage.inputValue(), '2');
+  assert.deepEqual(await pdfArea.locator('.pdf-page-row').evaluateAll(rows => rows.map(row => row.children.length)), [2, 2]);
+  await pdfArea.evaluate(element => element.scrollTo(0, element.scrollHeight));
+  await contentsEntries.locator('[aria-current="location"]').getByText('Part two').waitFor();
+  assert.equal(await partTwo.getAttribute('aria-current'), 'location');
+  assert.equal(await pdfPage.inputValue(), '3');
+  assert.equal(await progress.getAttribute('aria-valuenow'), '75');
+  await edit(pdfPage, '4', '4');
+  assert.equal(await progress.getAttribute('aria-valuenow'), '100');
+  assert(await contentsEntries.evaluate(element => {
+    const heading = element.previousElementSibling;
+    return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
+  }));
 
   await go('/read/' + epubId);
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
