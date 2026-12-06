@@ -4,17 +4,18 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '@/shared/ui/brand-logo';
 
-export function ReaderHeader({ title, author, backDestination, onBack, target, children }: {
+export function ReaderHeader({ title, author, backDestination, onBack, target, theme, children }: {
   title?: string;
   author?: string | null;
   backDestination: string;
   onBack: () => void;
   target: HTMLElement | null;
+  theme?: 'light' | 'dark' | 'sepia';
   children?: ReactNode;
 }) {
   if (!target) return null;
   return createPortal(
-    <header className="app-header reader-header">
+    <header className="app-header reader-header" data-reader-theme={theme}>
       <div className="reader-header-layout">
         <div className="reader-brand">
           <BrandLogo className="h-9 w-10" />

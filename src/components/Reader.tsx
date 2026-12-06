@@ -4,11 +4,12 @@ import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { Ellipsis, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText, Maximize, Minimize } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText, Maximize, Minimize } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
 import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHeightMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
+import type { PdfContentsEntry } from '@/features/reader/pdf';
 import { ReaderHeader } from '@/components/ReaderHeader';
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
@@ -22,13 +23,17 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const [focusMode, setFocusMode] = useState(false);
   const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
-  const [dockContents, setDockContents] = useState(() => matchMedia('(min-width: 48rem)').matches);
+  const [pdfContents, setPdfContents] = useState<PdfContentsEntry[]>([]);
+  const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number } | null>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const closeContents = useRef<HTMLButtonElement>(null);
-  const contentsWasOpen = useRef(false);
+  const bookToggle = useRef<HTMLButtonElement>(null);
+  const closeBook = useRef<HTMLButtonElement>(null);
+  const previousPanel = useRef<typeof panel>(null);
   const focusToggle = useRef<HTMLButtonElement>(null);
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
+  const showBookActions = panel === 'book';
   const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
 
   const { change } = useReadingStatuses(false);
@@ -50,35 +55,61 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   }, [chapter, epubReady, locked, markOpened, positionReady, textMode, textReady]);
 
   useEffect(() => {
-    const query = matchMedia('(min-width: 48rem)');
-    const update = () => setDockContents(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    const fullscreenChanged = () => setFocusMode(Boolean(window.document.fullscreenElement));
+    window.document.addEventListener('fullscreenchange', fullscreenChanged);
+    return () => {
+      window.document.removeEventListener('fullscreenchange', fullscreenChanged);
+      if (window.document.fullscreenElement === window.document.documentElement) {
+        void window.document.exitFullscreen().catch(() => {});
+      }
+    };
   }, []);
 
+  async function toggleFullscreen() {
+    if (focusMode) {
+      if (window.document.fullscreenElement) {
+        await window.document.exitFullscreen().catch(() => {});
+      } else {
+        setFocusMode(false);
+      }
+      return;
+    }
+    setPanel(null);
+    if (window.document.fullscreenEnabled) {
+      try {
+        await window.document.documentElement.requestFullscreen();
+        return;
+      } catch { /* Keep an in-app fullscreen layout when the browser declines. */ }
+    }
+    setFocusMode(true);
+  }
+
   useLayoutEffect(() => {
-    if (showToc && dockContents) closeContents.current?.focus({ preventScroll: true });
-    if (!showToc && contentsWasOpen.current) contentsToggle.current?.focus({ preventScroll: true });
-    contentsWasOpen.current = showToc;
-  }, [showToc, dockContents]);
+    if (panel === 'contents') closeContents.current?.focus({ preventScroll: true });
+    if (panel === 'book') closeBook.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'contents') contentsToggle.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'book') bookToggle.current?.focus({ preventScroll: true });
+    previousPanel.current = panel;
+  }, [panel]);
 
   useEffect(() => {
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || window.document.querySelector('dialog[open]')) return;
-      if (showToc) setPanel(null);
+      if (panel) setPanel(null);
       else if (focusMode) {
-        setFocusMode(false);
+        if (window.document.fullscreenElement) void window.document.exitFullscreen().catch(() => {});
+        else setFocusMode(false);
         focusToggle.current?.focus({ preventScroll: true });
       }
     }
     window.addEventListener('keydown', onEscape);
     return () => window.removeEventListener('keydown', onEscape);
-  }, [focusMode, showToc]);
+  }, [focusMode, panel]);
 
   if (locked || !positionReady) {
     return (
       <div className={`reader-workspace ${theme.bg}`}>
-        <ReaderHeader target={headerTarget} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
+        <ReaderHeader target={headerTarget} theme={settings.theme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
         <div className={`reader-notice ${theme.text}`} role="status">
           {locked ? <DocumentAccessNotice /> : (
             <>
@@ -100,7 +131,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
-  const hasContents = textMode ? doc.chapters.length > 0 : epubReady && epubContents.length > 0;
+  const hasContents = textMode ? doc.chapters.length > 0 : epubContents.length > 0 || pdfContents.length > 0;
   const isEpub = doc.file_format === 'epub';
   const showPageControls = (textMode && !!chapter) || isEpub;
   const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
@@ -116,7 +147,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
             <button type="button" disabled={!entry.href} aria-current={entry.href === epubSection ? 'location' : undefined}
               onClick={() => {
                 void goToEpubSection(entry.href);
-                if (!dockContents) setPanel(null);
+                if (window.innerWidth < 768) setPanel(null);
               }}>
               {entry.label.trim()}
             </button>
@@ -127,30 +158,43 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     );
   }
 
+  function renderPdfContents(entries: PdfContentsEntry[]) {
+    return <ol className="reader-contents-list">
+      {entries.map((entry, index) => (
+        <li key={index}>
+          <button type="button" disabled={entry.page === null} onClick={() => {
+            if (entry.page === null) return;
+            setRequestedPdfPage({ page: entry.page });
+            if (window.innerWidth < 768) setPanel(null);
+          }}>
+            <span>{entry.title}</span>
+            {entry.page !== null && <span>{entry.page}</span>}
+          </button>
+          {entry.children.length > 0 && <div className="reader-contents-nested">{renderPdfContents(entry.children)}</div>}
+        </li>
+      ))}
+    </ol>;
+  }
+
   function renderContents() {
-    return <>
-      <div className="reader-contents-heading">
-        <h2 className="font-serif text-lg font-bold">Contents</h2>
-        <button ref={closeContents} type="button" aria-label="Close contents" onClick={() => setPanel(null)}
-          className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
-      </div>
-      {textMode ? <ol className="reader-contents-list">
-        {doc.chapters.map((entry, index) => (
-          <li key={index}>
-            <button type="button" onClick={() => { goToChapter(index); if (!dockContents) setPanel(null); }}
-              aria-current={index === chapterIndex ? 'location' : undefined}>
-              <span>{entry.title}</span>
-              <span>{index + 1}</span>
-            </button>
-          </li>
-        ))}
-      </ol> : renderEpubContents(epubContents)}
-    </>;
+    if (!hasContents) return <p className="p-2 text-sm">No contents available for this book.</p>;
+    if (!textMode) return isEpub ? renderEpubContents(epubContents) : renderPdfContents(pdfContents);
+    return <ol className="reader-contents-list">
+      {doc.chapters.map((entry, index) => (
+        <li key={index}>
+          <button type="button" onClick={() => { goToChapter(index); if (window.innerWidth < 768) setPanel(null); }}
+            aria-current={index === chapterIndex ? 'location' : undefined}>
+            <span>{entry.title}</span>
+            <span>{index + 1}</span>
+          </button>
+        </li>
+      ))}
+    </ol>;
   }
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={settings.theme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
+      <ReaderHeader target={headerTarget} theme={settings.theme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             <button type="button" aria-label={`Previous ${pageLabel}`} className="reader-icon-button"
@@ -170,9 +214,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
         {doc.file_format === 'pdf' && <div className="reader-pdf-controls" ref={setPdfControls} />}
         <div className="reader-header-actions">
-          <button type="button" ref={focusToggle} onClick={() => setFocusMode(active => !active)}
-            aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode'}
-            title={focusMode ? 'Exit focus mode' : 'Enter focus mode'} className="reader-icon-button">
+          <button type="button" ref={focusToggle} onClick={() => void toggleFullscreen()}
+            aria-label={focusMode ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={focusMode ? 'Exit fullscreen' : 'Enter fullscreen'} className="reader-icon-button">
             {focusMode ? <Minimize aria-hidden="true" className="h-4 w-4" /> : <Maximize aria-hidden="true" className="h-4 w-4" />}
           </button>
           {!focusMode && (
@@ -191,9 +235,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                   ? <BookmarkCheck aria-hidden="true" className="h-4 w-4" />
                   : <Bookmark aria-hidden="true" className="h-4 w-4" />}
               </button>
-              <button type="button" onClick={() => setPanel('book')} aria-label="Book actions" title="Book actions"
-                aria-expanded={panel === 'book'} className="reader-icon-button">
-                <Ellipsis aria-hidden="true" className="h-4 w-4" />
+              <button type="button" ref={bookToggle} onClick={() => setPanel(showBookActions ? null : 'book')} aria-controls="reader-book-actions" aria-label="Book actions" title="Book actions"
+                aria-expanded={showBookActions} className="reader-icon-button">
+                <EllipsisVertical aria-hidden="true" className="h-4 w-4" />
               </button>
             </>
           )}
@@ -210,24 +254,6 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
       </div>
       {textMode && <div className="reader-progress" aria-hidden="true"><div style={{ width: `${totalProgress}%` }} /></div>}
-
-      {panel === 'book' && (
-        <Modal label="Book actions" onClose={() => setPanel(null)}>
-          <div className="reader-settings-panel app-header theme-scope rounded-xl border p-4" onClick={event => event.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-semibold">Book actions</h2>
-              <button type="button" aria-label="Close book actions" className="reader-icon-button" onClick={() => setPanel(null)}>
-                <X aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <ReadingStatusControl book={doc} />
-              <LibraryMembershipButton document={doc} />
-              <DemoBadge document={doc} />
-            </div>
-          </div>
-        </Modal>
-      )}
 
       {/* Settings Panel (text mode only) */}
       {textMode && showSettings && (
@@ -317,25 +343,37 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         </Modal>
       )}
 
-      <div className="reader-stage" data-contents-docked={hasContents && showToc && dockContents}>
-        {hasContents && (
-          <button type="button" ref={contentsToggle} hidden={showToc} onClick={() => setPanel('contents')}
-            className="reader-contents-toggle reader-icon-button" aria-label="Open contents" aria-expanded={showToc}
-            aria-controls={showToc ? 'reader-contents' : undefined}>
-            <List aria-hidden="true" className="h-4 w-4" /> <span>Contents</span>
-          </button>
-        )}
-        {hasContents && showToc && (dockContents
-          ? <aside id="reader-contents" className={`reader-contents-panel ${theme.sidebarBg} ${theme.text}`} aria-label="Contents">
-              {renderContents()}
-            </aside>
-          : <Modal label="Contents" onClose={() => setPanel(null)}>
-              <div id="reader-contents" data-reader-theme={settings.theme}
-                className={`reader-contents-panel reader-contents-modal ${theme.sidebarBg} ${theme.text}`}
-                onClick={event => event.stopPropagation()}>
-                {renderContents()}
-              </div>
-            </Modal>)}
+      <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
+        data-pdf={doc.file_format === 'pdf'}>
+        <button type="button" ref={contentsToggle} hidden={showToc} onClick={() => setPanel('contents')}
+          className="reader-contents-toggle reader-icon-button" aria-label="Open contents" aria-expanded={showToc}
+          aria-controls="reader-contents">
+          <List aria-hidden="true" className="h-4 w-4" /> <span>Contents</span>
+        </button>
+        <aside id="reader-contents" className={`reader-sidebar reader-contents-panel ${theme.sidebarBg} ${theme.text}`}
+          aria-label="Contents" aria-hidden={!showToc} data-open={showToc}
+          ref={element => { if (element) element.inert = !showToc; }}>
+          <div className="reader-contents-heading">
+            <h2 className="font-serif text-lg font-bold">Contents</h2>
+            <button ref={closeContents} type="button" aria-label="Close contents" onClick={() => setPanel(null)}
+              className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+          </div>
+          {renderContents()}
+        </aside>
+        <aside id="reader-book-actions" className={`reader-sidebar reader-book-panel ${theme.sidebarBg} ${theme.text}`}
+          aria-label="Book actions" aria-hidden={!showBookActions} data-open={showBookActions}
+          ref={element => { if (element) element.inert = !showBookActions; }}>
+          <div className="reader-contents-heading">
+            <h2 className="font-serif text-lg font-bold">Book actions</h2>
+            <button ref={closeBook} type="button" aria-label="Close book actions" onClick={() => setPanel(null)}
+              className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+          </div>
+          {showBookActions && <div className="mt-3 flex flex-wrap items-center gap-3">
+            <ReadingStatusControl book={doc} />
+            <LibraryMembershipButton document={doc} />
+            <DemoBadge document={doc} />
+          </div>}
+        </aside>
 
         {/* PDF Reader (pdfjs-dist canvas) */}
         {!textMode && doc.file_format === 'pdf' && !progressLoading && (
@@ -350,6 +388,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 onPositionChange={onPdfPosition}
                 onOpened={markOpened}
                 controlsTarget={pdfControls}
+                requestedPage={requestedPdfPage}
+                onContentsChange={setPdfContents}
+                dark={settings.theme === 'dark'}
+                onToggleTheme={() => setSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' })}
               />
             ) : (
               <p className="py-12 text-center text-sm text-stone-500">

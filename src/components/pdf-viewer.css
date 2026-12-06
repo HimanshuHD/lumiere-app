@@ -1,5 +1,35 @@
 /* Structural layer containment must work even when this component is mounted outside the app shell. */
-.pdf-page { position: relative; isolation: isolate; margin-inline: auto; background: white; }
+.pdf-page {
+  position: relative;
+  isolation: isolate;
+  margin-inline: auto;
+  background: white;
+  /* Keep PDF.js text and links aligned to the canvas's fractional CSS dimensions. */
+  --scale-round-x: 0.01px;
+  --scale-round-y: 0.01px;
+}
 .pdf-page .textLayer { z-index: 1; }
 .pdf-page .annotationLayer { z-index: 2; }
 .pdf-page .annotationLayer a:focus-visible { outline: 3px solid #1d4ed8 !important; outline-offset: 2px; background: rgb(37 99 235 / 0.12); }
+
+.reader-pdf-scrollport { scrollbar-gutter: stable both-edges; }
+.pdf-page-list {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+.pdf-page-list[data-layout="continuous"] { flex-direction: column; align-items: center; }
+.pdf-page-slot { flex: none; position: relative; }
+.pdf-page-notice {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 0.25rem;
+  inset-inline: 0.5rem;
+  background: #fff4ed;
+  color: #761e0f;
+  padding: 0.5rem;
+}
+.reader-standalone-fit { display: flex; flex-wrap: wrap; gap: 0.25rem; padding-inline: 0.5rem; }

@@ -48,7 +48,8 @@ export class PdfRenderQueue {
         const canvas = request.canvas;
         const context = canvas.getContext('2d');
         if (!context) throw new Error('A canvas drawing context is unavailable.');
-        const ratio = request.pixelRatio;
+        // Bound each bitmap so a zoomed spread or scroll viewport does not exhaust canvas memory.
+        const ratio = Math.min(request.pixelRatio, Math.sqrt(6_000_000 / (viewport.width * viewport.height)));
         canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
         canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
         canvas.style.width = `${viewport.width}px`;
