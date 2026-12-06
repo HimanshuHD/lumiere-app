@@ -410,6 +410,8 @@ try {
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
   await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
+  const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
+  await bookActions.click();
   const readerStatus = page.getByRole('combobox', { name: `Reading status for ${demo.title}` });
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'reading',
     `Reading status for ${demo.title}`);
@@ -417,10 +419,12 @@ try {
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
     `Reading status for ${demo.title}`);
 
+  await page.getByRole('button', { name: 'Close book actions', exact: true }).click();
   await page.getByRole('button', { name: 'Back to Discover', exact: true }).click();
   await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
+  await bookActions.click();
   await readerStatus.waitFor();
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
     `Reading status for ${demo.title}`);

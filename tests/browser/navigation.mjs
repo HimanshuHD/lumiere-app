@@ -132,7 +132,7 @@ try{
   const enterFocus = page.getByRole('button', { name: 'Enter focus mode', exact: true });
   const exitFocus = page.getByRole('button', { name: 'Exit focus mode', exact: true });
   await go('/read/' + pdfId);
-  await page.getByRole('button', { name: 'Next PDF page', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Next PDF page', exact: true }).click();
   const pageTwo = page.getByText('2 / 2', { exact: true });
   await pageTwo.waitFor();
   await enterFocus.click();
@@ -147,6 +147,12 @@ try{
   await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Open contents', exact: true }).click();
+  const epubContents = page.getByRole('complementary', { name: 'Contents' });
+  await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
+  await secondChapter.waitFor();
+  await epubContents.getByRole('button', { name: 'Close contents', exact: true }).click();
+  await secondChapter.waitFor();
   await enterFocus.click();
   await page.setViewportSize({ width: 375, height: 800 });
   await page.waitForFunction(() => document.querySelector('.reader-epub-stage iframe')?.clientWidth <= innerWidth);
@@ -157,7 +163,7 @@ try{
   console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();await page.goBack();
+  await go('/bookmarks');await page.goBack();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await go('/read/bad');await page.getByRole('heading',{name:'Page unavailable'}).waitFor();assert(!state.requests.some(r=>r.target==='bad'));
   await go('/read/82000000-0000-4000-8000-000000000099');await page.getByRole('heading',{name:'Document unavailable'}).waitFor();
@@ -166,12 +172,12 @@ try{
   await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   console.log('PASS: reader deep links/reload, invalid identity, RLS-empty result, explicit denial and retry.');
   state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Opening document…'}).waitFor();
-  await page.getByRole('button',{name:'Library',exact:true}).first().click();state.hold=false;
+  await page.getByRole('button',{name:'Back to library',exact:true}).click();state.hold=false;
   for(const pending of state.pending.splice(0))await pending.route.fulfill({json:[{...doc,id:hidden,title:'Late private story'}]}).catch(()=>{});
   await page.getByText('Navigation story',{exact:true}).first().waitFor();assert.equal(new URL(page.url()).pathname,'/');assert(!(await page.textContent('body')).includes('Late private story'));
   console.log('PASS: leaving a pending document route prevents stale reader mounting.');
   await go('/read/'+hidden);await page.getByText('Account A private story',{exact:true}).first().waitFor();
-  await page.getByRole('button',{name:'Account A',exact:true}).click();await page.getByRole('button',{name:'Log Out',exact:true}).click();
+  await page.evaluate(async()=>{const {supabase}=await import('/src/infrastructure/supabase/client.ts');await supabase.auth.signOut();});
   await page.getByPlaceholder('you@example.com').waitFor();assert.equal(new URL(page.url()).pathname,'/');
   await page.getByPlaceholder('you@example.com').fill('b@example.test');await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();
   await page.getByRole('button',{name:'Account B',exact:true}).waitFor();assert.equal(new URL(page.url()).pathname,'/');

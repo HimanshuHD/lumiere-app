@@ -159,15 +159,19 @@ try {
   failBookmark=false;
   await page.getByRole('button',{name:'Bookmark document',exact:true}).click();
   await page.getByRole('button',{name:'Remove bookmark',exact:true}).waitFor();
-  await page.evaluate(()=>window.scrollTo(0,600));
+  await page.setViewportSize({width:1280,height:500});
+  const readingArea = page.getByRole('region', {name:'Reading area',exact:true});
+  await readingArea.locator('article').waitFor();
+  await readingArea.evaluate(element => element.scrollTo(0, 600));
   await page.waitForFunction(()=>document.body.textContent.includes('Position saved'));
   // Explicit chapter navigation produces a typed TXT position.
-  const nextChapter=page.getByRole('button',{name:'Next',exact:true});
+  const nextChapter=page.getByRole('button',{name:'Next chapter',exact:true});
   const saved = page.waitForResponse(response=>response.url().endsWith('/rpc/save_reading_position')&&response.request().postDataJSON().p_position.chapterIndex===1);
   await nextChapter.click();
   await saved;
   assert.ok([...progress.values()].some(row=>row.position.format==='txt'&&row.position.chapterIndex===1));
-  await page.getByRole('button',{name:'Library',exact:true}).click();
+  await page.getByRole('button',{name:'Back to library',exact:true}).click();
+  await page.setViewportSize({width:1280,height:900});
   await page.getByRole('button',{name:'Architecture QA',exact:true}).click();
   await page.getByRole('button',{name:'Profile',exact:true}).click();
   await page.locator('#root[inert]').waitFor({state:'detached'});
@@ -257,7 +261,7 @@ try {
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/read/'+catalogDoc.id);
-  await page.getByRole('button',{name:'Library',exact:true}).click();
+  await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
@@ -265,7 +269,7 @@ try {
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
   await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
-  await page.getByRole('button',{name:'Library',exact:true}).click();
+  await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
   // Click backdrop, then upload a TXT using the actual workflow controller.
