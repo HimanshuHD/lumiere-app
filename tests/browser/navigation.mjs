@@ -155,7 +155,7 @@ try{
     const area = element.getBoundingClientRect();
     const header = document.querySelector('.reader-header').getBoundingClientRect();
     const canvas = element.querySelector('canvas').getBoundingClientRect();
-    return Math.abs(area.top - header.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
+    return header.height === 56 && Math.abs(area.top - header.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
   }));
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const pdfContents = page.getByRole('complementary', { name: 'Contents' });
@@ -200,6 +200,15 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
+  assert.equal((await page.getByRole('banner').boundingBox()).height, 56);
+  const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
+  await bookActions.focus();
+  assert(await bookActions.evaluate(button => {
+    const track = button.closest('.reader-header-controls').getBoundingClientRect();
+    const bounds = button.getBoundingClientRect();
+    return bounds.left >= track.left - 1 && bounds.right <= track.right + 1
+      && document.documentElement.scrollWidth <= innerWidth;
+  }));
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.reader-pdf-scrollport');
     const second = viewport.querySelector('[data-pdf-page="2"]').parentElement;

@@ -4,10 +4,10 @@ import { integrations } from '@/app/integrations';
 import { lazy, useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { SessionNavigationBoundary } from '@/app/SessionNavigationBoundary';
 import { OAuthCallback } from '@/app/OAuthCallback';
-import { BookMarked, Compass, Library as LibraryIcon, Loader2, ListTodo } from 'lucide-react';
+import { BookMarked, Compass, Library as LibraryIcon, Loader2, ListTodo, Menu } from 'lucide-react';
 import { AuthProvider } from '@/context/AuthContext';
 import { useAuth } from '@/features/auth';
-import { ToastProvider, useToast } from '@/shared/ui';
+import { ToastProvider, useDisclosure, useToast } from '@/shared/ui';
 import { AuthScreen } from '@/components/AuthScreen';
 import { Library } from '@/components/Library';
 import { BookmarksView } from '@/components/BookmarksView';
@@ -49,6 +49,7 @@ function AppContent() {
   };
   const isLibraryView = view === 'library' || view === 'reading-list';
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
+  const mobileNav = useDisclosure();
   const [readerHeader, setReaderHeader] = useState<HTMLDivElement | null>(null);
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const readerDestination = activeDoc ? readerReturnDestination() : 'library';
@@ -103,22 +104,35 @@ function AppContent() {
     <div className={`app-frame flex flex-col ${activeDoc ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
-      {!activeDoc && <nav className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex items-center gap-4 lg:gap-8">
+      {!activeDoc && <nav aria-label="Main navigation" className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
+        <div className="max-w-7xl mx-auto h-full px-2 sm:px-6 lg:px-8 flex gap-2 items-center justify-between">
+          <div ref={mobileNav.rootRef} onKeyDown={mobileNav.onKeyDown} onBlur={mobileNav.onBlur} className="flex min-w-0 items-center gap-1 sm:gap-4 lg:gap-8">
+            <button type="button" ref={mobileNav.triggerRef} aria-label="Navigation menu"
+              aria-expanded={mobileNav.open} aria-controls={mobileNav.id} onClick={() => mobileNav.setOpen(!mobileNav.open)}
+              className="app-nav-link xl:hidden grid h-10 w-10 shrink-0 place-items-center rounded-lg">
+              <Menu aria-hidden="true" className="h-5 w-5" />
+            </button>
             <button
               onClick={() => navigateToView('library')}
-              className="flex items-center gap-2.5"
+              aria-label="Lumiere"
+              className="flex items-center gap-1.5 shrink-0"
             >
-              <BrandLogo className="header-brand-logo w-14 h-11" />
-              <span className="font-serif font-bold text-stone-900 text-xl tracking-tight">Lumiere</span>
+              <BrandLogo className="header-brand-logo w-9 h-9 sm:w-12" />
+              <span className="hidden min-[390px]:inline font-serif font-bold text-stone-900 text-xl tracking-tight">Lumiere</span>
             </button>
 
-            <div className="hidden lg:flex items-center gap-1">
+            <div id={mobileNav.id}
+              className={`app-header-navigation ${mobileNav.open ? 'flex' : 'hidden'} xl:flex gap-1`}>
               {navItems.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
-                  onClick={() => navigateToView(key)}
+                  onClick={() => {
+                    if (mobileNav.open) {
+                      mobileNav.setOpen(false);
+                      mobileNav.triggerRef.current?.focus();
+                    }
+                    navigateToView(key);
+                  }}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
                   className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
                 >
@@ -129,7 +143,7 @@ function AppContent() {
             </div>
           </div>
 
-          <div className="nav-tools flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             <ThemeToggle />
             <ImportMenu
               onUpload={() => navigateToView('upload')}
@@ -146,23 +160,8 @@ function AppContent() {
             />
           </div>
         </div>
-
-        {/* Mobile nav */}
-        <div className="lg:hidden flex items-center gap-1 px-4 pb-2 overflow-x-auto">
-          {navItems.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              onClick={() => navigateToView(key)}
-                  aria-current={view === key && !activeDoc ? 'page' : undefined}
-              className="app-nav-link shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
-          ))}
-        </div>
       </nav>}
-      {activeDoc && <div className="shrink-0" ref={setReaderHeader} />}
+      {activeDoc && <div className="h-[var(--app-header-height)] shrink-0" ref={setReaderHeader} />}
 
       {/* Main content */}
       {!activeDoc && (isLibraryView || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}

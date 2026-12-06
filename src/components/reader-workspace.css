@@ -42,10 +42,10 @@
 
 .reader-header-layout {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  block-size: 100%;
   gap: 0.4rem;
-  padding: 0.5rem clamp(0.5rem, 2vw, 1.75rem);
+  padding-inline: clamp(0.5rem, 2vw, 1.75rem);
 }
 
 .reader-brand {
@@ -57,7 +57,7 @@
 
 .reader-title {
   flex: 1 1 8rem;
-  min-inline-size: 0;
+  min-inline-size: 3rem;
   padding-inline: 0.35rem;
   font: 700 1.2rem/1.2 Georgia, serif;
 }
@@ -79,6 +79,21 @@
   align-items: center;
   gap: 0.25rem;
 }
+
+/* Keep a single row at narrow widths. Swiping or tabbing reveals the remaining controls. */
+.reader-header-controls {
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px;
+}
+
+.reader-header-controls,
+.reader-header-controls :is(.reader-header-actions, .reader-page-controls, .reader-pdf-navigation) {
+  flex-wrap: nowrap;
+}
+
+.reader-header-controls > * { flex: none; }
 
 .reader-pdf-controls:empty { display: none; }
 
@@ -344,12 +359,10 @@
 }
 
 @media (max-width: 55rem) {
-  .reader-header-controls { flex: 1 0 100%; justify-content: space-between; }
   .reader-brand-name { display: none; }
 }
 
 @media (max-width: 36rem) {
-  .reader-header-controls { justify-content: center; }
   .reader-header-layout { gap: 0.2rem; }
   .reader-title { font-size: 1rem; }
 }

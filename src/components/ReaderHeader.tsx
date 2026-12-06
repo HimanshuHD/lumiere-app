@@ -31,7 +31,7 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
             {author && <p title={author}>{author}</p>}
           </div>
         )}
-        {children && <div className="reader-header-controls">{children}</div>}
+        {children && <div className="reader-header-controls" role="group" aria-label="Reader controls">{children}</div>}
       </div>
     </header>, target,
   );
