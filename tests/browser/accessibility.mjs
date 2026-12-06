@@ -54,26 +54,27 @@ try{
  const focusMode = page.getByRole('button', { name: 'Enter focus mode', exact: true });
  const leaveFocus = page.getByRole('button', { name: 'Exit focus mode', exact: true });
  const contents = page.getByRole('button', { name: 'Open contents', exact: true });
- const normalizedPosition = async () => page.evaluate(() => {
+ const normalizedPosition = expected => {
    const text = document.querySelector('.reader-text-content');
    const toolbar = document.querySelector('.reader-toolbar');
    const contentTop = text.getBoundingClientRect().top + scrollY;
    const start = contentTop - toolbar.offsetHeight;
    const end = contentTop + text.scrollHeight - innerHeight;
-   return (scrollY - start) / (end - start);
- });
+   const position = (scrollY - start) / (end - start);
+   return expected === undefined ? position : Math.abs(position - expected) < 0.02;
+ };
  await page.locator('.reader-text-content').evaluate(element => {
    const top = element.getBoundingClientRect().top + scrollY;
    const start = top - document.querySelector('.reader-toolbar').offsetHeight;
    scrollTo({ top: (start + top + element.scrollHeight - innerHeight) / 2, behavior: 'instant' });
  });
  await page.waitForFunction(() => document.querySelector('.reader-toolbar [style*="width"]')?.style.width !== '0%');
- const position = await normalizedPosition();
+ const position = await page.evaluate(normalizedPosition);
  await focusMode.focus();
  await page.keyboard.press('Enter');
  await leaveFocus.waitFor();
  assert.equal(await page.locator('.app-header').isVisible(), false);
- assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ assert(await page.evaluate(normalizedPosition, position));
  await contents.focus();
  await page.keyboard.press('Enter');
  await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
@@ -83,10 +84,11 @@ try{
  await page.keyboard.press('Escape');
  await focusMode.waitFor();
  assert(await focusMode.evaluate(element => element === document.activeElement));
- assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ assert(await page.evaluate(normalizedPosition, position));
  await page.setViewportSize({ width: 320, height: 640 });
- await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
- assert(Math.abs(await normalizedPosition() - position) < 0.02);
+ // Chromium can report the new viewport before the reader's resize observer restores its scroll.
+ await page.waitForFunction(normalizedPosition, position);
+ assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
  await scan('reader-narrow');
  await contents.tap();
  await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
