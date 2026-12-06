@@ -19,6 +19,10 @@ import { isDocumentLockedForUser } from '@/lib/documentAccess';
 interface LibraryProps {
   statusFilter: ReadingStatusFilter;
   onStatusFilter: (status: ReadingStatusFilter) => void;
+  search: string;
+  onSearch: (search: string) => void;
+  activeCategory: string;
+  onCategory: (category: string) => void;
   documents: Document[];
   loading: boolean;
   onOpenDoc: (doc: Document) => void;
@@ -27,9 +31,8 @@ interface LibraryProps {
 
 const categories = ['All', ...DOCUMENT_CATEGORIES];
 
-export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter, onStatusFilter }: LibraryProps) {
-  const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
+export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter, onStatusFilter,
+  search, onSearch, activeCategory, onCategory }: LibraryProps) {
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
   const { user } = useAuth();
   const { isBookmarked } = useBookmarks();
@@ -376,7 +379,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter
           <input
             type="search"
             aria-label="Search library" value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => onSearch(e.target.value)}
             placeholder="Search by title or author..."
             className="collection-filter-control library-search"
           />
@@ -387,7 +390,7 @@ export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter
             <button
               key={cat}
               type="button"
-              onClick={() => setActiveCategory(cat)}
+              onClick={() => onCategory(cat)}
               aria-pressed={activeCategory === cat}
               className={`collection-filter-button ${activeCategory === cat ? 'app-action-primary' : 'app-action-secondary'}`}
             >

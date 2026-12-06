@@ -1,3 +1,4 @@
+import { DOCUMENT_CATEGORIES } from './documents.ts';
 import { isReadingStatus, type ReadingStatusFilter } from './reading-status.ts';
 import { discoverQuery, parseDiscoverFilters, type DiscoverFilters } from './discover.ts';
 
@@ -6,8 +7,13 @@ export const viewPaths = {
   profile: '/profile', 'my-uploads': '/my-uploads', 'all-documents': '/documents', 'admin-catalog': '/admin/catalog',
 } as const;
 export type View = keyof typeof viewPaths;
+export interface LibraryFilters {
+  status?: ReadingStatusFilter;
+  search?: string;
+  category?: string;
+}
 export type AppRoute = { kind: 'view'; view: Exclude<View, 'discover' | 'library'> }
-  | { kind: 'view'; view: 'library'; status?: ReadingStatusFilter }
+  | ({ kind: 'view'; view: 'library' } & LibraryFilters)
   | { kind: 'view'; view: 'discover'; filters?: DiscoverFilters } | { kind: 'reader'; documentId: string }
   | { kind: 'callback' } | { kind: 'not-found' };
 const documentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,8 +29,12 @@ export function routePath(route: Exclude<AppRoute, {kind: 'not-found'}>, base = 
   const root = normalizeBase(base);
   const path = route.kind === 'view' ? viewPaths[route.view] : route.kind === 'callback' ? '/auth/callback' : `/read/${route.documentId}`;
   if (route.kind === 'reader' && !isDocumentId(route.documentId)) throw new Error('Invalid document identity.');
-  if (route.kind === 'view' && route.view === 'library' && route.status && route.status !== 'all') {
-    return root + '?status=' + route.status;
+  if (route.kind === 'view' && route.view === 'library') {
+    const params = new URLSearchParams();
+    if (route.status && route.status !== 'all') params.set('status', route.status);
+    if (route.search) params.set('search', route.search);
+    if (route.category && DOCUMENT_CATEGORIES.some(category => category === route.category)) params.set('category', route.category);
+    return params.size ? root + '?' + params : root;
   }
   return root + path.slice(1) + (route.kind === 'view' && route.view === 'discover' ? discoverQuery(route.filters) : '');
 }
@@ -35,8 +45,16 @@ export function parseRoute(location: string, base = '/'): AppRoute {
   if (!pathname.startsWith(root) && pathname !== root.slice(0, -1)) return {kind: 'not-found'};
   const path = '/' + pathname.slice(root.length).replace(/\/+$/, '');
   if (pathname === root.slice(0, -1) || path === '/') {
-    const status = queryStart === -1 ? null : new URLSearchParams(location.slice(queryStart + 1)).get('status');
-    return isReadingStatus(status) ? {kind: 'view', view: 'library', status} : {kind: 'view', view: 'library'};
+    const params = new URLSearchParams(queryStart === -1 ? '' : location.slice(queryStart + 1));
+    const status = params.get('status');
+    const search = params.get('search');
+    const category = params.get('category');
+    return {
+      kind: 'view', view: 'library',
+      ...(isReadingStatus(status) && { status }),
+      ...(search && { search }),
+      ...(category && DOCUMENT_CATEGORIES.some(value => value === category) && { category }),
+    };
   }
   if (path === '/auth/callback') return {kind: 'callback'};
   if (path === '/discover' && queryStart !== -1) {

@@ -19,9 +19,9 @@ import { ImportMenu } from '@/components/ImportMenu';
 import { useDocuments } from '@/hooks/useData';
 import type { Document } from '@/domain/documents';
 
-import type { View } from '@/domain/navigation';
+import type { LibraryFilters, View } from '@/domain/navigation';
 import { emptyDiscoverFilters } from '@/domain/discover';
-import { navigate, readerReturnDestination, readerReturnsByHistory, useAppRoute } from '@/app/navigation';
+import { navigate, readerReturnDestination, returnFromReader, useAppRoute } from '@/app/navigation';
 import { DeferredContent } from '@/app/DeferredContent';
 import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
@@ -42,8 +42,11 @@ function AppContent() {
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const route = useAppRoute();
   const view = route.kind === 'view' ? route.view : null;
-  const libraryFilter = route.kind === 'view' && route.view === 'library' ? route.status ?? 'all'
-    : view === 'reading-list' ? 'to_read' : 'all';
+  const libraryFilters: LibraryFilters = route.kind === 'view' && route.view === 'library' ? route
+    : view === 'reading-list' ? { status: 'to_read' } : {};
+  const updateLibraryFilters = (change: LibraryFilters, replace = false) => {
+    navigate({ ...libraryFilters, ...change, kind: 'view', view: 'library' }, { replace, transition: false });
+  };
   const isLibraryView = view === 'library' || view === 'reading-list';
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
@@ -190,13 +193,17 @@ function AppContent() {
             )
           ) : activeDoc ? (
             <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination}
-              onBack={() => readerReturnsByHistory() ? window.history.back() : navigateToView('library')} />
+              onBack={returnFromReader} />
           ) : (
             <>
               {isLibraryView && !(docsError && documents.length === 0) && (
                 <Library
-                  statusFilter={libraryFilter}
-                  onStatusFilter={status => navigate({kind: 'view', view: 'library', status}, { transition: false })}
+                  statusFilter={libraryFilters.status ?? 'all'}
+                  onStatusFilter={status => updateLibraryFilters({ status })}
+                  search={libraryFilters.search ?? ''}
+                  onSearch={search => updateLibraryFilters({ search }, true)}
+                  activeCategory={libraryFilters.category ?? 'All'}
+                  onCategory={category => updateLibraryFilters({ category }, true)}
                   documents={documents}
                   loading={docsLoading && documents.length === 0}
                   onOpenDoc={openDocument}
