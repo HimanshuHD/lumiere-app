@@ -18,7 +18,7 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, c
       <div className="reader-header-layout">
         <div className="reader-brand">
           <BrandLogo className="h-9 w-10" />
-          <span>Lumiere</span>
+          <span className="reader-brand-name">Lumiere</span>
         </div>
         <button type="button" onClick={onBack} aria-label={`Back to ${backDestination}`}
           title={`Back to ${backDestination}`} className="reader-icon-button">

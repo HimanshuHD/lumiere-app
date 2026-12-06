@@ -240,7 +240,7 @@
 
 @media (max-width: 55rem) {
   .reader-header-controls { flex: 1 0 100%; justify-content: space-between; }
-  .reader-brand span { display: none; }
+  .reader-brand-name { display: none; }
 }
 
 @media (max-width: 36rem) {

@@ -101,6 +101,7 @@ try{
  // Chromium can report the new viewport before the reader's resize observer restores its scroll.
  await page.waitForFunction(normalizedPosition, position);
  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+ assert(await header.locator('.brand-logo').isVisible());
  await scan('reader-narrow');
  await contents.tap();
  await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
