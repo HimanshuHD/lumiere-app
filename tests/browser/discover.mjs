@@ -50,6 +50,12 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript(initial => {
     if (location.origin !== 'null') localStorage.setItem('sb-127-auth-token', JSON.stringify(initial));
+    window.hoverPops = 0;
+    const createOscillator = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      window.hoverPops += 1;
+      return createOscillator.call(this);
+    };
   }, session);
 
   const reads = [];
@@ -177,6 +183,42 @@ try {
   await page.getByRole('heading', { name: 'Science', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
   const recent = page.getByRole('region', { name: 'Recently added' });
+  const categoryTile = page.locator('#discover-categories .discover-category').filter({ hasText: 'Science' });
+  const firstBookTile = recent.locator('.discover-book-card').first();
+  const featuredTile = coverTrack.locator('.discover-pick[data-position="0"]');
+  const itemAppearance = tile => tile.evaluate(element => {
+    const { backgroundColor, borderColor, boxShadow, translate } = getComputedStyle(element);
+    return { backgroundColor, borderColor, boxShadow, translate };
+  });
+  for (const tile of [categoryTile, firstBookTile, featuredTile]) {
+    await tile.waitFor();
+    assert.notEqual((await itemAppearance(tile)).boxShadow, 'none');
+  }
+  // This document has already been clicked above. Open a fresh Discover document
+  // to check that a hover alone cannot play audio.
+  await page.reload();
+  await categoryTile.hover();
+  assert.equal(await page.evaluate(() => window.hoverPops), 0);
+  assert.equal((await itemAppearance(categoryTile)).translate, 'none');
+  await page.getByRole('heading', { name: 'All Categories', exact: true }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const tile of [categoryTile, firstBookTile, featuredTile]) {
+    const priorPops = await page.evaluate(() => window.hoverPops);
+    await tile.hover();
+    await page.waitForFunction(() => {
+      const item = [...document.querySelectorAll('.discover-pick:hover, .discover-category:hover, .discover-book-card:hover')].at(-1);
+      return item && getComputedStyle(item).translate === '0px -4px';
+    });
+    assert.equal((await itemAppearance(tile)).borderColor, 'rgb(128, 80, 25)');
+    await page.waitForFunction(previous => window.hoverPops === previous + 1, priorPops);
+    if (tile === categoryTile) {
+      const label = tile.locator('span').last();
+      await label.hover();
+      assert.equal(await page.evaluate(() => window.hoverPops), priorPops + 1);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(4, 4);
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
   const ownedCard = scienceRail.locator('article').filter({ hasText: ownUpload.title });
   await ownedCard.getByText('My Upload', { exact: true }).waitFor();
@@ -232,6 +274,9 @@ try {
     assert.deepEqual(palette, theme === 'dark'
       ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
       : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
+    const categoryPalette = await itemAppearance(categoryTile);
+    assert.equal(categoryPalette.backgroundColor, theme === 'dark' ? 'rgb(23, 56, 41)' : 'rgb(255, 252, 243)');
+    assert.equal(categoryPalette.borderColor, theme === 'dark' ? 'rgb(83, 103, 88)' : 'rgb(215, 204, 175)');
     const readWithProgress = ownedCard.getByRole('button', { name: 'Continue Reading 40%', exact: true });
     await readWithProgress.waitFor();
     const cardPalette = await ownedCard.evaluate(card => {
@@ -319,6 +364,11 @@ try {
   const turn = await page.evaluate(() => window.featuredTurn);
   assert.ok(turn.selected.every(index => index === '0' || index === '2'), 'A two-place selection takes one turn');
   assert.ok(turn.widest <= 1360, 'Moving cards do not create horizontal page overflow');
+  await page.mouse.move(4, 4);
+  await page.waitForFunction(() => {
+    const active = document.querySelector('.discover-pick[data-position="0"]');
+    return active && !active.getAnimations().length;
+  });
   const geometry = await coverTrack.evaluate(track => {
     const card = track.querySelector('[data-position="0"]');
     const neighbor = track.querySelector('[data-position="1"]');

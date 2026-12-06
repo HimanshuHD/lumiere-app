@@ -175,7 +175,9 @@
   background: var(--discover-card);
   color: var(--discover-ink);
   text-align: left;
-  box-shadow: 0 1rem 1.6rem var(--discover-pick-shadow), inset 0 1px rgb(255 255 255 / 17%);
+  --discover-slider-shadow: 0 1rem 1.6rem var(--discover-pick-shadow), inset 0 1px rgb(255 255 255 / 17%);
+  --discover-slider-glow: 1.6rem;
+  box-shadow: var(--discover-slider-shadow);
   backface-visibility: hidden;
 }
 
@@ -183,8 +185,6 @@
   border-color: var(--discover-gold);
   box-shadow: 0 0 0 1px var(--discover-gold), 0 0 1.6rem color-mix(in srgb, var(--discover-gold) 55%, transparent), 0 1rem 2rem var(--discover-pick-shadow);
 }
-
-.discover-pick:hover { border-color: var(--discover-gold); }
 
 .discover-pick .discover-cover {
   height: 100%;
@@ -305,7 +305,7 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  scroll-padding-inline: 0.3rem;
+  scroll-padding-inline: 0.65rem;
 }
 
 .discover-rail::-webkit-scrollbar, .discover-feature-track::-webkit-scrollbar { display: none; }
@@ -315,7 +315,7 @@
   width: max-content;
   min-width: 100%;
   gap: 0.65rem;
-  padding: 0.25rem 0.3rem 0.65rem;
+  padding: 0.65rem 0.65rem 1.15rem;
 }
 
 .discover-rail-track > * { scroll-snap-align: start; }
@@ -330,8 +330,16 @@
   min-height: clamp(6.4rem, 9.5vw, 9.5rem);
   overflow: hidden;
   padding: 0.55rem;
-  border: 1px solid #536758;
+  --discover-category-highlight: var(--app-accent);
+  border: 1px solid var(--app-border);
   border-radius: 0.75rem;
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+:root[data-app-theme="dark"] .discover-category {
+  --discover-category-highlight: #f0bd73;
+  border-color: #536758;
   background: #173829;
   color: #fff4df;
 }
@@ -350,16 +358,23 @@
   z-index: -1;
   inset: 0;
   content: "";
+  background: linear-gradient(180deg, transparent,
+    color-mix(in srgb, var(--app-surface) 94%, transparent) 63%, var(--app-surface));
+  box-shadow: inset 0 0 0.8rem var(--app-soft);
+}
+
+:root[data-app-theme="dark"] .discover-category::after {
   background: linear-gradient(180deg, #091e1522, #091e15d9 75%, #091e15);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 0 0.85rem rgb(0 0 0 / 55%);
 }
 
-.discover-category:hover, .discover-category[aria-pressed="true"] {
-  border-color: #f0bd73;
-  box-shadow: inset 0 0 0 1px #f0bd73;
+.discover-page .discover-category[aria-pressed="true"] {
+  border-color: var(--discover-category-highlight);
+  box-shadow: inset 0 0 0 1px var(--discover-category-highlight), var(--discover-slider-shadow);
 }
 
-.discover-category[aria-pressed="true"] svg { color: #ffcb83; }
+.discover-category[aria-pressed="true"] svg { color: var(--discover-category-highlight); }
+:root[data-app-theme="dark"] .discover-category[aria-pressed="true"] svg { color: #ffcb83; }
 
 .discover-book-card {
   --discover-book-author: var(--app-muted);
@@ -626,3 +641,27 @@
   white-space: nowrap;
 }
 .discover-pick-actions button svg { flex: none; width: 0.85rem; }
+
+:is(.discover-category, .discover-book-card) {
+  --discover-slider-shadow: 0 0.35rem 0.65rem var(--discover-pick-shadow);
+  box-shadow: var(--discover-slider-shadow);
+}
+
+:is(.discover-pick, .discover-category, .discover-book-card) {
+  transition: translate 140ms ease-out, box-shadow 140ms ease-out, border-color 140ms ease-out;
+}
+
+.discover-page :is(.discover-pick, .discover-category, .discover-book-card):is(:hover, :focus-visible, :has(:focus-visible)) {
+  translate: 0 -4px;
+  border-color: var(--discover-gold);
+  box-shadow: 0 0 0 1px var(--discover-gold),
+    0 0 var(--discover-slider-glow, 0.75rem) color-mix(in srgb, var(--discover-gold) 50%, transparent),
+    var(--discover-slider-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discover-page :is(.discover-pick, .discover-category, .discover-book-card):is(:hover, :focus-visible, :has(:focus-visible)) {
+    transition: none;
+    translate: none;
+  }
+}

@@ -13,6 +13,7 @@ import { DiscoverMembershipState } from './discover-membership-state';
 import { DiscoverHomeRails, DiscoverResults } from './DiscoverResults';
 import { FeaturedDiscover } from './FeaturedDiscover';
 import { useDiscoverRead } from './useDiscoverRead';
+import { useDiscoverHoverSound } from './useDiscoverHoverSound';
 import './discover.css';
 
 const categoryArt: Record<string, number> = {
@@ -97,6 +98,7 @@ export function DiscoverPage({ filters, onChange, onRead }: {
   onRead: (id: string) => void;
 }) {
   const { progress } = useReadingProgress();
+  const { unlockSound, playHoverSound } = useDiscoverHoverSound();
   const progressById = new Map(progress.map(row => [row.document_id, row]));
   const progressIds = [...progressById.keys()].sort().join(',');
   const readCounts = useCallback(
@@ -122,7 +124,7 @@ export function DiscoverPage({ filters, onChange, onRead }: {
       saved,
       record: (id, value) => setSaved(current => new Map(current).set(id, value)),
     }}>
-      <div className="collection-shell discover-page">
+      <div className="collection-shell discover-page" onClickCapture={unlockSound} onPointerOver={playHoverSound}>
         <h1 className="sr-only">Discover</h1>
         {featured.state.status === 'success' && featured.state.data.length ? (
           <FeaturedDiscover books={featured.state.data} paused={Boolean(detailId)} onDetails={setDetailId} onRead={onRead} />
