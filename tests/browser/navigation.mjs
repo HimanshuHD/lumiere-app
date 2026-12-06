@@ -28,6 +28,7 @@ async function pageFor(server,base,account=a) {
     }
   },{initial:account?session(account):null});
   const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const progressByDocument = new Map();
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
@@ -59,8 +60,16 @@ async function pageFor(server,base,account=a) {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
       }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
+    }else if(path.endsWith('/reading_progress')){
+      data = [...progressByDocument.values()].filter(row => row.user_id === requestAccount);
     }else if(path.endsWith('/rpc/save_reading_position')){
-      state.saved.push(body);data={accepted:true,row:{id:'progress',user_id:state.account,document_id:body.p_document_id,position:body.p_position,chapter_index:body.p_chapter_index,scroll_percent:body.p_scroll_percent,revision:state.saved.length,mutation_id:body.p_mutation_id,updated_at:new Date().toISOString()}};
+      const key = requestAccount + ':' + body.p_document_id;
+      const row = {id:body.p_document_id,user_id:requestAccount,document_id:body.p_document_id,position:body.p_position,
+        chapter_index:body.p_chapter_index,scroll_percent:body.p_scroll_percent,revision:body.p_expected_revision + 1,
+        mutation_id:body.p_mutation_id,updated_at:new Date().toISOString()};
+      state.saved.push(body);
+      progressByDocument.set(key, row);
+      data = {accepted:true,row};
     }
     return route.fulfill({json:data});
   });
@@ -200,6 +209,12 @@ try{
   await rail.waitFor();
   assert.equal(Math.round((await rail.boundingBox()).width), 40);
   const fitWidth = rail.getByRole('button', { name: 'Fit width', exact: true });
+  const fitPage = rail.getByRole('button', { name: 'Fit page', exact: true });
+  const spreadView = rail.getByRole('button', { name: 'Two-page view', exact: true });
+  const continuousScroll = rail.getByRole('button', { name: 'Continuous scroll', exact: true });
+  assert.equal(await pdfZoom.inputValue(), '100');
+  assert.equal(await spreadView.getAttribute('aria-pressed'), 'false');
+  assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'true');
   await fitWidth.hover();
   assert.equal(await fitWidth.evaluate(element => getComputedStyle(element, '::after').content), '"Fit width"');
   assert.equal(await pdfZoom.evaluate(element => getComputedStyle(element).textAlign), 'center');
@@ -242,6 +257,43 @@ try{
     const heading = element.previousElementSibling;
     return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
   }));
+
+  const positionSaved = page.getByText('Position saved', { exact: true });
+  await positionSaved.waitFor({ state: 'attached' });
+  await continuousScroll.click();
+  await positionSaved.waitFor({ state: 'attached' });
+  const latestOutlinePosition = () => state.saved.filter(saved => saved.p_document_id === outlinedId).at(-1).p_position;
+  assert.deepEqual(latestOutlinePosition(), {
+    version: 1, format: 'pdf', page: 4, view: { mode: 'manual', scale: 3 }, layout: { spread: true, continuous: false },
+  });
+
+  await page.getByRole('button', { name: 'Back to library', exact: true }).click();
+  await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
+  await go('/read/' + pdfId);
+  await fitWidth.waitFor();
+  assert.equal(await fitWidth.getAttribute('aria-pressed'), 'true');
+  assert.equal(await spreadView.getAttribute('aria-pressed'), 'false');
+  assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'true');
+  assert.equal(await pdfPage.inputValue(), '2');
+
+  await go('/read/' + outlinedId);
+  await rail.waitFor();
+  assert.equal(await pdfPage.inputValue(), '4');
+  assert.equal(await pdfZoom.inputValue(), '300');
+  assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
+  assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  await fitPage.click();
+  await positionSaved.waitFor({ state: 'attached' });
+  assert.deepEqual(latestOutlinePosition().view, { mode: 'page' });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await fitPage.waitFor();
+  assert.equal(await fitPage.getAttribute('aria-pressed'), 'true');
+  assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
+  assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  assert.equal(await pdfPage.inputValue(), '4');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  console.log('PASS: PDFs restore per-book layout, page, manual zoom and fit modes after Back and reload.');
 
   await rail.getByRole('button', { name: 'Switch to dark reader theme' }).click();
   await page.getByRole('button', { name: 'Back to library', exact: true }).click();

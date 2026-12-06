@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { parsePosition, fraction, type ReaderPosition } from '@/domain/reading-position';
+import { parsePosition, fraction, type PdfLayout, type PdfView, type ReaderPosition } from '@/domain/reading-position';
 import { PdfSession } from './pdf-session';
 import { destinationPage } from './pdf-links';
 
-export type PdfScaleMode = 'width' | 'page' | 'manual';
 export type PdfSize = { width: number; height: number };
 export interface PdfContentsEntry { title: string; page: number | null; children: PdfContentsEntry[] }
 
@@ -44,10 +43,10 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const [page, setPage] = useState(1);
   const currentPage = useRef(1);
   const hasLoaded = useRef(false);
-  const [spread, setSpread] = useState(false);
-  const [continuous, setContinuous] = useState(true);
-  const [scaleMode, setScaleMode] = useState<PdfScaleMode>(saved?.view.mode ?? 'manual');
-  const [manualZoom, setManualZoom] = useState(saved?.view.mode === 'manual' ? saved.view.scale : 1);
+  const [layout, setLayout] = useState<PdfLayout>(saved?.layout ?? { spread: false, continuous: true });
+  const [view, setView] = useState<PdfView>(saved?.view ?? { mode: 'manual', scale: 1 });
+  const { spread, continuous } = layout;
+  const scaleMode = view.mode;
   const [target, setTarget] = useState({ page: 1 });
   const [sizes, setSizes] = useState<Record<number, PdfSize>>({});
   const [viewport, setViewport] = useState({ width: 0, height: 0, gutter: 0 });
@@ -138,15 +137,13 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
 
   const fit = rowFit(fitPages);
   const minZoom = fit.page;
-  const manualScale = Math.min(maxZoom, manualZoom);
-  const zoom = scaleMode === 'manual' ? manualScale : fit[scaleMode];
-  const scaleForRow = (row: number[]) => scaleMode === 'manual' ? manualScale : rowFit(row)[scaleMode];
+  const zoom = view.mode === 'manual' ? Math.min(maxZoom, view.scale) : fit[view.mode];
+  const scaleForRow = (row: number[]) => view.mode === 'manual' ? zoom : rowFit(row)[view.mode];
 
-  function reportPosition(number: number, mode = scaleMode, scale = zoom) {
+  function reportPosition(number: number, nextView = view, nextLayout = layout) {
     if (!totalPages) return;
-    onPositionChange?.({ version: 1, format: 'pdf', page: number,
-      view: mode === 'width' ? { mode: 'width' } : { mode: 'manual', scale } },
-    totalPages === 1 ? 1 : (number - 1) / (totalPages - 1));
+    onPositionChange?.({ version: 1, format: 'pdf', page: number, view: nextView, layout: nextLayout },
+      totalPages === 1 ? 1 : (number - 1) / (totalPages - 1));
   }
 
   function goToPage(number: number, scroll = true) {
@@ -162,24 +159,22 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   function changeZoom(scale: number) {
     if (!Number.isFinite(scale)) return;
     const next = Math.min(maxZoom, Math.max(minZoom, scale));
-    setManualZoom(next);
-    setScaleMode('manual');
-    reportPosition(currentPage.current, 'manual', next);
+    changeView({ mode: 'manual', scale: next });
+  }
+
+  function changeView(next: PdfView) {
+    setView(next);
+    reportPosition(currentPage.current, next);
     setTarget({ page: currentPage.current });
   }
 
-  function changeFit(mode: 'width' | 'page') {
-    setScaleMode(mode);
-    reportPosition(currentPage.current, mode, fit[mode]);
-    setTarget({ page: currentPage.current });
-  }
-
-  function toggleLayout(mode: 'spread' | 'continuous') {
-    const toggle = mode === 'spread' ? setSpread : setContinuous;
-    toggle(current => !current);
+  function toggleLayout(mode: keyof PdfLayout) {
+    const next = { ...layout, [mode]: !layout[mode] };
+    setLayout(next);
+    reportPosition(currentPage.current, view, next);
     setTarget({ page: currentPage.current });
   }
 
   return { document, error, retry: () => setAttempt(current => current + 1), areaRef, viewport, totalPages, page, target,
-    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeFit, minZoom, zoom, scaleForRow, changeZoom, goToPage };
+    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeView, minZoom, zoom, scaleForRow, changeZoom, goToPage };
 }

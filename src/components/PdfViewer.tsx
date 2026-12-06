@@ -122,8 +122,8 @@ export function PdfViewer(props: PdfViewerProps & {
   }
 
   const viewControls = [
-    { label: 'Fit width', Icon: MoveHorizontal, active: pdf.scaleMode === 'width', action: () => pdf.changeFit('width') },
-    { label: 'Fit page', Icon: Maximize, active: pdf.scaleMode === 'page', action: () => pdf.changeFit('page') },
+    { label: 'Fit width', Icon: MoveHorizontal, active: pdf.scaleMode === 'width', action: () => pdf.changeView({ mode: 'width' }) },
+    { label: 'Fit page', Icon: Maximize, active: pdf.scaleMode === 'page', action: () => pdf.changeView({ mode: 'page' }) },
     { label: 'Two-page view', Icon: BookOpen, active: spread, action: () => pdf.toggleLayout('spread') },
     { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
   ];
