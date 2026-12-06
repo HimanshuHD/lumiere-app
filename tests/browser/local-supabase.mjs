@@ -95,7 +95,7 @@ try {
   await page.getByRole('button', { name: 'Remove bookmark', exact: true }).waitFor();
   assert.equal(check(await owner.from('bookmarks').select('id').eq('document_id', document.id)).length, 1);
   assert.deepEqual(check(await other.from('bookmarks').select('id').eq('document_id', document.id)), []);
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Next chapter', exact: true }).click();
   await until(async () => check(await owner.from('reading_progress').select('position').eq('document_id', document.id)).at(0)?.position?.chapterIndex === 1);
   await page.reload();
   await page.getByText('Second synthetic section.', { exact: true }).waitFor();
@@ -129,21 +129,25 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Open Local quality fixture', exact: true }).count(), 0);
 
   await page.goto(origin + '/read/' + document.id);
+  const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
+  const actions = page.getByRole('dialog', { name: 'Book actions', exact: true });
+  await bookActions.click();
   const statusSelector = 'select[aria-label="Reading status for Local quality fixture"]';
   const waitForReadingStatus = (status) => page.waitForFunction(
     ({ selector, expected }) => document.querySelector(selector)?.value === expected,
     { selector: statusSelector, expected: status },
   );
   await waitForReadingStatus('reading');
-  await page.getByRole('button', { name: 'Remove Local quality fixture from My Library', exact: true }).waitFor();
+  await actions.getByRole('button', { name: 'Remove Local quality fixture from My Library', exact: true }).waitFor();
   assert.equal(check(await other.from('document_library_memberships').select('document_id').eq('document_id', document.id)).length, 1);
-  const status = page.getByRole('combobox', { name: 'Reading status for Local quality fixture' });
+  const status = actions.getByRole('combobox', { name: 'Reading status for Local quality fixture' });
   await status.selectOption('finished');
   await waitForReadingStatus('finished');
   const reopened = page.waitForResponse(response => response.url().endsWith('/rpc/change_document_reading_status') &&
     response.request().postDataJSON()?.p_action === 'opened' && response.ok());
   await page.reload();
   await reopened;
+  await bookActions.click();
   await waitForReadingStatus('finished');
   assert.deepEqual(check(await other.from('document_reading_statuses').select('status').eq('document_id', document.id)), [{ status: 'finished' }]);
   check(await other.from('document_library_memberships').upsert(
