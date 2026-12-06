@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { Location as EpubLocation } from 'epubjs';
 import type EpubBook from 'epubjs/types/book';
+import type { NavItem } from 'epubjs/types/navigation';
 import type EpubRendition from 'epubjs/types/rendition';
 import type { ReaderPosition } from '@/domain/reading-position';
 const epubFileRequests = new Map<string, Promise<ArrayBuffer>>();
@@ -33,7 +34,9 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
   const [epubLoading, setEpubLoading] = useState(false);
   const [epubError, setEpubError] = useState<string | null>(null);
   const [epubLoadAttempt, setEpubLoadAttempt] = useState(0);
-  const [epubPosition, setEpubPosition] = useState({ page: 1, total: 1 });
+  const [epubPosition, setEpubPosition] = useState({ page: 1, total: 1, progress: 0 });
+  const [epubContents, setEpubContents] = useState<NavItem[]>([]);
+  const [epubSection, setEpubSection] = useState('');
   const [epubAtStart, setEpubAtStart] = useState(true);
   const [epubAtEnd, setEpubAtEnd] = useState(false);
   const epubViewerRef = useRef<HTMLDivElement>(null);
@@ -51,15 +54,18 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     let rendition: EpubRendition | undefined;
     let book: EpubBook | undefined;
     let restorationComplete = false;
+    let resizeObserver: ResizeObserver | undefined;
     epubInteractionRef.current = false;
 
     setEpubReady(false);
     setEpubLoading(true);
     setEpubError(null);
     setEpubPositionWarning(null);
+    setEpubContents([]);
+    setEpubSection('');
     setEpubAtStart(true);
     setEpubAtEnd(false);
-    setEpubPosition({ page: 1, total: 1 });
+    setEpubPosition({ page: 1, total: 1, progress: 0 });
     container.replaceChildren();
 
     const loadEpub = async () => {
@@ -72,28 +78,35 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         await book.ready;
         if (cancelled) return;
         const spine = await book.loaded.spine;
+        const navigation = await book.loaded.navigation;
         if (cancelled) return;
 
+        setEpubContents(navigation.toc);
+        let width = container.clientWidth;
+        let height = container.clientHeight;
         rendition = book.renderTo(container, {
           width: '100%',
           height: '100%',
         });
         epubRenditionRef.current = rendition;
+        rendition.on('resized', () => { epubInteractionRef.current = false; });
         rendition.on('click', () => { epubInteractionRef.current = true; });
         rendition.on('relocated', (location: EpubLocation) => {
           if (cancelled) return;
+          setEpubSection(location.start.href);
           setEpubAtStart(location.atStart);
           setEpubAtEnd(location.atEnd);
-          setEpubPosition({
-            page: location.start.displayed.page,
-            total: location.start.displayed.total,
-          });
           const pages = Math.max(1, location.start.displayed.total);
           const sectionProgress = Math.max(0, (location.start.displayed.page - 1) / pages);
           const position: Extract<ReaderPosition, { format: 'epub' }> = {
             version: 1, format: 'epub', cfi: location.start.cfi,
             approximateProgress: location.atEnd ? 1 : Math.min(1, Math.max(0, (location.start.index + sectionProgress) / Math.max(1, spine.length))),
           };
+          setEpubPosition({
+            page: location.start.displayed.page,
+            total: location.start.displayed.total,
+            progress: position.approximateProgress,
+          });
           epubLocationRef.current = position;
           if (restorationComplete && epubInteractionRef.current) onPosition(position);
         });
@@ -107,7 +120,18 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           await rendition.display();
         }
         restorationComplete = true;
-        if (!cancelled) { setEpubReady(true); setEpubLoading(false); }
+        if (cancelled) return;
+        setEpubReady(true);
+        setEpubLoading(false);
+        resizeObserver = new ResizeObserver(() => {
+          const nextWidth = container.clientWidth;
+          const nextHeight = container.clientHeight;
+          if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
+          width = nextWidth;
+          height = nextHeight;
+          rendition?.resize(width, height);
+        });
+        resizeObserver.observe(container);
       } catch (err) {
         if (cancelled) return;
         setEpubError(err instanceof Error ? err.message : 'Could not open this EPUB file.');
@@ -119,6 +143,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
 
     return () => {
       cancelled = true;
+      resizeObserver?.disconnect();
       if (epubRenditionRef.current === rendition) epubRenditionRef.current = null;
       rendition?.destroy();
       book?.destroy();
@@ -137,5 +162,17 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     }
   }, []);
 
-  return { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage };
+  const goToEpubSection = useCallback(async (href: string) => {
+    const rendition = epubRenditionRef.current;
+    if (!rendition) return;
+    try {
+      epubInteractionRef.current = true;
+      await rendition.display(href);
+    } catch {
+      setEpubPositionWarning('This contents entry is unavailable.');
+    }
+  }, []);
+
+  return { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+    epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection };
 }

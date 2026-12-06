@@ -1,6 +1,9 @@
+export type PdfView = { mode: 'width' } | { mode: 'page' } | { mode: 'manual'; scale: number };
+export type PdfLayout = { spread: boolean; continuous: boolean };
+
 export type ReaderPosition =
   | { version: 1; format: 'txt'; chapterIndex: number; chapterProgress: number }
-  | { version: 1; format: 'pdf'; page: number; view: { mode: 'width' } | { mode: 'manual'; scale: number } }
+  | { version: 1; format: 'pdf'; page: number; view: PdfView; layout?: PdfLayout }
   | { version: 1; format: 'epub'; cfi: string; approximateProgress: number };
 
 export const fraction = (value: unknown): number =>
@@ -18,8 +21,18 @@ export function parsePosition(value: unknown): ReaderPosition | null {
   }
   if (p.format === 'pdf') {
     const view = p.view as Record<string, unknown> | undefined;
-    return { version: 1, format: 'pdf', page: integer(p.page, 1), view: view?.mode === 'manual' && typeof view.scale === 'number' && Number.isFinite(view.scale) && view.scale > 0
-      ? { mode: 'manual', scale: Math.min(10, Math.max(0.01, view.scale)) } : { mode: 'width' } };
+    const layout = p.layout as Record<string, unknown> | undefined;
+    const position: Extract<ReaderPosition, { format: 'pdf' }> = {
+      version: 1, format: 'pdf', page: integer(p.page, 1), view: { mode: 'width' },
+    };
+    if (view?.mode === 'page') position.view = { mode: 'page' };
+    if (view?.mode === 'manual' && typeof view.scale === 'number' && Number.isFinite(view.scale) && view.scale > 0) {
+      position.view = { mode: 'manual', scale: Math.min(10, Math.max(0.01, view.scale)) };
+    }
+    if (typeof layout?.spread === 'boolean' && typeof layout.continuous === 'boolean') {
+      position.layout = { spread: layout.spread, continuous: layout.continuous };
+    }
+    return position;
   }
   return null;
 }

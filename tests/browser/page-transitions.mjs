@@ -75,6 +75,7 @@ try {
   });
   assert.equal(surfaces.page, loaderBackground);
   assert.equal(surfaces.header, surfaces.footer);
+  assert.equal((await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()).height, 56);
   assert.notEqual(surfaces.header, surfaces.page);
   assert.equal(await page.locator('.header-brand-logo svg').count(), 1);
   assert.equal(await page.locator('.header-brand-logo img').count(), 0);

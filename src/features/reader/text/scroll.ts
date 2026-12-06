@@ -1,5 +1,5 @@
 import { fraction } from '../../../domain/reading-position.ts';
-/** Window scroll coordinates, with the sticky application/reader toolbar excluded. */
+/** Chapter bounds in scrollport coordinates, excluding any toolbar over the content. */
 export function textScrollRange(contentTop: number, contentHeight: number, viewportHeight: number, documentHeight: number, toolbarHeight: number) {
   const maximum = Math.max(0, documentHeight - viewportHeight);
   const start = Math.min(maximum, Math.max(0, contentTop - toolbarHeight));
