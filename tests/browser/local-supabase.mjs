@@ -130,7 +130,7 @@ try {
 
   await page.goto(origin + '/read/' + document.id);
   const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
-  const actions = page.getByRole('dialog', { name: 'Book actions', exact: true });
+  const actions = page.getByRole('complementary', { name: 'Book actions', exact: true });
   await bookActions.click();
   const statusSelector = 'select[aria-label="Reading status for Local quality fixture"]';
   const waitForReadingStatus = (status) => page.waitForFunction(

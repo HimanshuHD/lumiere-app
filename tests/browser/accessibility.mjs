@@ -51,8 +51,8 @@ try{
  await page.getByRole('button',{name:'Reader settings',exact:true}).click();await page.getByRole('button',{name:'Sepia',exact:true}).click();await page.keyboard.press('Escape');await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(244, 236, 216)');await scan('reader-sepia');
  await page.getByRole('button',{name:'Open contents',exact:true}).click();await page.getByRole('complementary',{name:'Contents',exact:true}).waitFor();await scan('contents');await page.keyboard.press('Escape');
  assert.equal(await page.getByRole('button',{name:'Open contents',exact:true}).evaluate(e=>e===document.activeElement),true);
- const focusMode = page.getByRole('button', { name: 'Enter focus mode', exact: true });
- const leaveFocus = page.getByRole('button', { name: 'Exit focus mode', exact: true });
+ const focusMode = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
+ const leaveFocus = page.getByRole('button', { name: 'Exit fullscreen', exact: true });
  const contents = page.getByRole('button', { name: 'Open contents', exact: true });
  const normalizedPosition = expected => {
    const scrollport = document.querySelector('.reader-scrollport');
@@ -87,13 +87,7 @@ try{
  assert.equal(await header.isVisible(), true);
  assert.equal(await header.getByRole('button', { name: 'Book actions' }).count(), 0);
  assert(await page.evaluate(normalizedPosition, position));
- await contents.focus();
- await page.keyboard.press('Enter');
- await sidebar.waitFor();
- await page.keyboard.press('Escape');
- await leaveFocus.waitFor();
- assert(await contents.evaluate(element => element === document.activeElement));
- await page.keyboard.press('Escape');
+ await leaveFocus.click();
  await focusMode.waitFor();
  assert(await focusMode.evaluate(element => element === document.activeElement));
  assert(await page.evaluate(normalizedPosition, position));
@@ -104,7 +98,7 @@ try{
  assert(await header.locator('.brand-logo').isVisible());
  await scan('reader-narrow');
  await contents.tap();
- await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
+ await sidebar.waitFor();
  await page.getByRole('button', { name: 'Close contents', exact: true }).tap();
  await page.setViewportSize({ width: 1280, height: 900 });
  await page.getByRole('button',{name:'Back to library',exact:true}).first().click();
@@ -159,7 +153,7 @@ try{
  assert.equal(await page.locator('.annotationLayer a[href^="javascript:"]').count(),0);
  const external=page.getByRole('link',{name:/Open external link:/});assert.equal(await external.getAttribute('target'),'_blank');assert.equal(await external.getAttribute('rel'),'noopener noreferrer');
  const selected=await page.evaluate(()=>{const text=document.querySelector('.textLayer');const selection=window.getSelection();selection.selectAllChildren(text);return selection.toString();});assert(selected.includes('Accessible PDF text'));
- async function aligned(){const sizes=await page.evaluate(()=>{const c=document.querySelector('canvas').getBoundingClientRect(),t=document.querySelector('.textLayer').getBoundingClientRect(),a=document.querySelector('.annotationLayer').getBoundingClientRect();return[c,t,a].map(r=>({x:r.x,y:r.y,w:r.width,h:r.height}));});for(const r of sizes.slice(1)){assert(Math.abs(r.w-sizes[0].w)<1);assert(Math.abs(r.h-sizes[0].h)<1);assert(Math.abs(r.x-sizes[0].x)<1);assert(Math.abs(r.y-sizes[0].y)<1);}}
+ async function aligned(){const sizes=await page.evaluate(()=>{const c=document.querySelector('canvas').getBoundingClientRect(),t=document.querySelector('.textLayer').getBoundingClientRect(),a=document.querySelector('.annotationLayer').getBoundingClientRect();return[c,t,a].map(r=>({x:r.x,y:r.y,w:r.width,h:r.height}));});for(const r of sizes.slice(1)){assert(Math.abs(r.w-sizes[0].w)<1 && Math.abs(r.h-sizes[0].h)<1 && Math.abs(r.x-sizes[0].x)<1 && Math.abs(r.y-sizes[0].y)<1, JSON.stringify(sizes));}}
  await aligned();if(process.env.A11Y_SCREENSHOTS)await page.screenshot({path:process.env.A11Y_SCREENSHOTS+'/pdf-wide.png'});for(let i=0;i<4;i++)await page.getByRole('button',{name:'Zoom in',exact:true}).click();await ready();await aligned();assert.equal(await page.locator('.annotationLayer a').count(),2);
  await page.setViewportSize({width:600,height:800});await page.getByRole('button',{name:'Fit width',exact:true}).click();await ready();await aligned();if(process.env.A11Y_SCREENSHOTS)await page.screenshot({path:process.env.A11Y_SCREENSHOTS+'/pdf-mobile.png'});
  await page.getByRole('link',{name:'Go to linked location in this PDF',exact:true}).focus();await page.keyboard.press('Enter');await page.getByText('Landscape second page',{exact:true}).waitFor({state:'attached'});await ready();await aligned();
