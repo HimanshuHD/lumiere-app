@@ -102,7 +102,7 @@ function AppContent() {
     <div className="app-frame flex min-h-dvh flex-col">
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
-      <nav className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
+      <nav className={`app-header theme-scope z-40 border-b border-stone-200 ${activeDoc ? 'relative' : 'sticky top-0'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-wrap gap-3 items-center justify-between">
           <div className="flex items-center gap-4 lg:gap-8">
             <button

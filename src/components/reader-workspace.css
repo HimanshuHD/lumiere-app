@@ -1,0 +1,81 @@
+.reader-workspace {
+  min-block-size: 100dvh;
+}
+
+.app-frame:has(.reader-workspace[data-focus-mode="true"]) > .app-header {
+  display: none;
+}
+
+.reader-toolbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 30;
+}
+
+.reader-toolbar-layout {
+  display: grid;
+  grid-template-areas: "navigation title view" "book book book";
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+  max-inline-size: 70rem;
+  margin-inline: auto;
+  padding: 0.125rem clamp(0.375rem, 2vw, 1rem);
+}
+
+.reader-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.reader-navigation { grid-area: navigation; }
+.reader-title { grid-area: title; }
+.reader-view-actions { grid-area: view; }
+.reader-book-actions { grid-area: book; justify-content: center; }
+.reader-book-actions[hidden] { display: none; }
+
+.reader-icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 0.5rem;
+}
+
+.reader-book-actions :is(button, select) { min-block-size: 2.75rem; }
+.reader-book-actions .reader-membership { min-inline-size: 2.75rem; justify-content: center; }
+
+@media (min-width: 48rem) {
+  .reader-toolbar-layout {
+    grid-template-areas: "navigation title view book";
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+}
+
+.reader-settings-panel,
+.reader-contents-panel {
+  position: absolute;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.reader-settings-panel {
+  inset-block-start: clamp(0.5rem, 15dvh, 7rem);
+  inset-inline-end: 0.5rem;
+  inline-size: min(20rem, calc(100% - 1rem));
+  max-block-size: calc(100% - clamp(0.5rem, 15dvh, 7rem) - 0.5rem);
+}
+
+.reader-contents-panel {
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: min(20rem, 100%);
+}
+
+.reader-epub-stage {
+  block-size: max(15rem, calc(100dvh - 9rem));
+}

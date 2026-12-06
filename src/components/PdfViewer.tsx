@@ -50,23 +50,23 @@ export function PdfViewer(props: PdfViewerProps) {
       aria-label={`${title} PDF reader`}
     >
       {/* PDF controls bar */}
-      <div className="flex flex-wrap items-center justify-center gap-3 py-2 bg-white border-b border-stone-200 flex-shrink-0">
+      <div className="flex flex-wrap items-center justify-center gap-1 px-1 py-2 sm:gap-3 bg-white border-b border-stone-200 flex-shrink-0">
         <button
           onClick={() => goToPage(pageNum - 1)}
           aria-label="Previous PDF page"
           disabled={pageNum <= 1}
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronLeft aria-hidden="true" className="w-4 h-4" />
         </button>
-        <span className="text-sm text-stone-600 font-medium min-w-[80px] text-center">
+        <span className="text-sm text-stone-600 font-medium min-w-12 sm:min-w-[80px] text-center">
           {pageNum} / {totalPages}
         </span>
         <button
           onClick={() => goToPage(pageNum + 1)}
           aria-label="Next PDF page"
           disabled={pageNum >= totalPages}
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronRight aria-hidden="true" className="w-4 h-4" />
         </button>
@@ -74,22 +74,22 @@ export function PdfViewer(props: PdfViewerProps) {
         <button
           onClick={() => adjustZoom(-0.2)}
           aria-label="Zoom out"
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
+          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
         >
           <ZoomOut aria-hidden="true" className="w-4 h-4" />
         </button>
-        <span className="text-xs text-stone-600 min-w-[40px] text-center">{Math.round(displayScale * 100)}%</span>
+        <span className="text-xs text-stone-600 min-w-9 sm:min-w-[40px] text-center">{Math.round(displayScale * 100)}%</span>
         <button
           onClick={() => adjustZoom(0.2)}
           aria-label="Zoom in"
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
+          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
         >
           <ZoomIn aria-hidden="true" className="w-4 h-4" />
         </button>
         <button
           onClick={fitToWidth}
           aria-pressed={fitMode === 'width'}
-          className="px-2 py-1 rounded text-xs text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-200"
+          className="min-h-11 px-2 rounded text-xs text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-200"
         >
           Fit width
         </button>

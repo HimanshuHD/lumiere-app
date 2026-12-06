@@ -17,11 +17,9 @@ function isTextDoc(doc: Document): boolean {
     (!doc.file_storage_path && !doc.file_url && doc.chapters.length > 0 && doc.chapters[0]?.content.length > 200);
 }
 
-export function useReaderController(doc: Document) {
+export function useReaderController(doc: Document, focusMode: boolean) {
   const { preferences } = useIntegrations();
   const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings(preferences));
-  const [showSettings, setShowSettings] = useState(false);
-  const [showToc, setShowToc] = useState(false);
 
   const [positionReady, setPositionReady] = useState(false);
   const textRestoreRef = useRef({ chapterIndex: 0, chapterProgress: 0 });
@@ -44,9 +42,8 @@ export function useReaderController(doc: Document) {
   }, [doc.id, savePosition]);
   const onTextFlush = useCallback(() => { void flushProgress(doc.id); }, [doc.id, flushProgress]);
   const { chapterIndex, setChapterIndex, setScrollPercent, contentRef, toolbarRef,
-    textReady, goToChapter: changeChapter, prevChapter, nextChapter, totalProgress } = useTextController(
-      doc.chapters.length, !locked && textMode, positionReady, textRestoreRef, onTextPosition, onTextFlush);
-  const goToChapter = (index: number) => { changeChapter(index); setShowToc(false); };
+    textReady, goToChapter, prevChapter, nextChapter, totalProgress } = useTextController(
+      doc.chapters.length, !locked && textMode, positionReady, focusMode, textRestoreRef, onTextPosition, onTextFlush);
   const chapter = doc.chapters[chapterIndex];
 
   // Restore once per document session. Save acknowledgements must not re-run restoration.
@@ -88,5 +85,5 @@ export function useReaderController(doc: Document) {
   };
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark };
+  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark };
 }

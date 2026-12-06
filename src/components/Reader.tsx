@@ -1,10 +1,11 @@
+import './reader-workspace.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { ArrowLeft, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Moon, Sun, ScrollText, Maximize, Minimize } from 'lucide-react';
 import type { Document } from '@/domain/documents';
 import { type FontSize, type ReadingTheme, type LineSpacing, fontSizeMap, lineHeightMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
@@ -17,7 +18,12 @@ export function Reader(props: ReaderProps) {
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
 function ReaderSession({ document: doc, onBack, backDestination = 'library' }: ReaderProps) {
-  const { settings, setSettings, showSettings, setShowSettings, showToc, setShowToc, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark } = useReaderController(doc);
+  const [focusMode, setFocusMode] = useState(false);
+  const [panel, setPanel] = useState<'contents' | 'settings' | null>(null);
+  const focusToggle = useRef<HTMLButtonElement>(null);
+  const showToc = panel === 'contents';
+  const showSettings = panel === 'settings';
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark } = useReaderController(doc, focusMode);
 
   const { change } = useReadingStatuses(false);
   const opened = useRef(false);
@@ -36,6 +42,17 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
       markOpened();
     }
   }, [chapter, epubReady, locked, markOpened, positionReady, textMode, textReady]);
+
+  useEffect(() => {
+    if (!focusMode || panel) return;
+    function exitOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || window.document.querySelector('dialog[open]')) return;
+      setFocusMode(false);
+      focusToggle.current?.focus({ preventScroll: true });
+    }
+    window.addEventListener('keydown', exitOnEscape);
+    return () => window.removeEventListener('keydown', exitOnEscape);
+  }, [focusMode, panel]);
 
   if (locked) {
     return (
@@ -69,43 +86,64 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
   return (
-    <div className={`${theme.bg} transition-colors duration-300 min-h-screen`}>
-      {/* Reader toolbar (sits below main app nav) */}
-      <div ref={toolbarRef} className={`sticky top-16 z-30 ${theme.headerBg} backdrop-blur-md border-b ${theme.border} transition-colors duration-300`}>
-        <div className="max-w-4xl mx-auto px-4 h-12 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+    <div className={`reader-workspace ${theme.bg} transition-colors duration-300`} data-focus-mode={focusMode}>
+      <div ref={toolbarRef} className={`reader-toolbar ${theme.headerBg} backdrop-blur-md border-b ${theme.border} transition-colors duration-300`}>
+        <div className="reader-toolbar-layout" role="group" aria-label="Reader controls">
+          <div className="reader-toolbar-group reader-navigation">
             <button
               onClick={onBack}
-              aria-label={`Back to ${backDestination}`}
-              className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text} transition-colors`}
+              aria-label={`Back to ${backDestination}`} title={`Back to ${backDestination}`}
+              className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}
             >
               <ArrowLeft aria-hidden="true" className="w-4 h-4" />
             </button>
             {textMode && (
               <button
-                onClick={() => setShowToc(true)}
-                aria-label="Open contents" aria-expanded={showToc}
-                className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text} transition-colors`}
+                onClick={() => setPanel('contents')}
+                aria-label="Open contents" title="Contents" aria-expanded={showToc} aria-controls={showToc ? "reader-contents" : undefined}
+                className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}
               >
                 <List aria-hidden="true" className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          <div className={`flex min-w-0 items-center gap-2 text-sm font-medium ${theme.subText} max-w-[200px]`}>
-            <span className="truncate">{doc.title}</span>
+          <div className={`reader-title flex items-center gap-2 text-sm font-medium ${theme.subText}`}>
+            <span className="truncate" title={doc.title}>{doc.title}</span>
             <DemoBadge document={doc} />
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="reader-toolbar-group reader-view-actions">
+            {textMode && (
+              <button
+                onClick={() => setPanel('settings')}
+                aria-label="Reader settings" title="Reader settings" aria-expanded={showSettings} aria-controls={showSettings ? "reader-settings" : undefined}
+                className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}
+              >
+                <Settings aria-hidden="true" className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              ref={focusToggle}
+              onClick={() => setFocusMode(active => !active)}
+              aria-label={focusMode ? 'Exit focus mode' : 'Enter focus mode'}
+              title={focusMode ? 'Exit focus mode' : 'Enter focus mode'}
+              className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}
+            >
+              {focusMode ? <Minimize aria-hidden="true" className="w-4 h-4" /> : <Maximize aria-hidden="true" className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="reader-toolbar-group reader-book-actions" hidden={focusMode}>
             <ReadingStatusControl book={doc} />
-            <LibraryMembershipButton document={doc} className={`${theme.hoverBg} ${theme.text}`} />
+            <LibraryMembershipButton document={doc} className={`reader-membership ${theme.hoverBg} ${theme.text}`} />
             <button
               onClick={handleBookmark}
               disabled={isBookmarkPending(doc.id)}
               aria-label={isBookmarked(doc.id) ? "Remove bookmark" : "Bookmark document"}
+              title={isBookmarked(doc.id) ? "Remove bookmark" : "Bookmark document"}
               aria-pressed={isBookmarked(doc.id)}
-              className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text} transition-colors`}
+              className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}
             >
               {isBookmarked(doc.id) ? (
                 <BookmarkCheck aria-hidden="true" className="w-4 h-4 text-amber-600" />
@@ -113,15 +151,6 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                 <Bookmark aria-hidden="true" className="w-4 h-4" />
               )}
             </button>
-            {textMode && (
-              <button
-                onClick={() => setShowSettings(!showSettings)}
-                aria-label="Reader settings" aria-expanded={showSettings} aria-controls={showSettings ? "reader-settings" : undefined}
-                className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text} transition-colors`}
-              >
-                <Settings aria-hidden="true" className="w-4 h-4" />
-              </button>
-            )}
           </div>
         </div>
         <div className={`flex flex-wrap justify-center items-center gap-2 px-3 pb-1 text-xs ${theme.subText}`}>
@@ -146,10 +175,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
       {textMode && showSettings && (
         <Modal label="Reader settings"
           className="fixed inset-0 z-50"
-          onClose={() => setShowSettings(false)}
+          onClose={() => setPanel(null)}
         >
-          <div id="reader-settings" className={`absolute top-28 right-4 w-72 ${theme.cardBg} border ${theme.border} rounded-xl p-5 z-50`} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4"><h2 className={`font-semibold ${theme.text}`}>Reader settings</h2><button aria-label="Close reader settings" onClick={() => setShowSettings(false)} className={`p-2 rounded ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
+          <div id="reader-settings" className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl p-4 sm:p-5`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4"><h2 className={`font-semibold ${theme.text}`}>Reader settings</h2><button aria-label="Close reader settings" onClick={() => setPanel(null)} className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
             <div className="space-y-5">
               {/* Font Size */}
               <div>
@@ -163,7 +192,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                       key={size}
                       onClick={() => setSettings({ ...settings, fontSize: size })}
                       aria-pressed={settings.fontSize === size}
-                      className={`flex-1 py-2 rounded-lg text-xs font-medium capitalize transition-all ${
+                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium capitalize transition-all ${
                         settings.fontSize === size
                           ? 'bg-amber-700 text-white'
                           : `${theme.text} ${theme.hoverBg}`
@@ -190,7 +219,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                       key={key}
                       onClick={() => setSettings({ ...settings, theme: key })}
                       aria-pressed={settings.theme === key}
-                      className={`flex-1 py-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
+                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 ${
                         settings.theme === key
                           ? 'bg-amber-700 text-white'
                           : `${theme.text} ${theme.hoverBg}`
@@ -214,7 +243,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                       key={spacing}
                       onClick={() => setSettings({ ...settings, lineSpacing: spacing })}
                       aria-pressed={settings.lineSpacing === spacing}
-                      className={`flex-1 py-2 rounded-lg text-xs font-medium capitalize transition-all ${
+                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium capitalize transition-all ${
                         settings.lineSpacing === spacing
                           ? 'bg-amber-700 text-white'
                           : `${theme.text} ${theme.hoverBg}`
@@ -232,14 +261,15 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
 
       {/* TOC Drawer (text mode only) */}
       {textMode && showToc && (
-        <Modal label="Contents" className="fixed inset-0 z-50" onClose={() => setShowToc(false)}>
+        <Modal label="Contents" className="fixed inset-0 z-50" onClose={() => setPanel(null)}>
           <div
-            className={`absolute left-0 top-0 bottom-0 w-80 ${theme.sidebarBg} border-r ${theme.border} overflow-y-auto`}
+            id="reader-contents"
+            className={`reader-contents-panel ${theme.sidebarBg} border-r ${theme.border}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`p-4 border-b ${theme.border} flex items-center justify-between`}>
               <h3 className={`font-serif font-bold ${theme.text} text-lg`}>Contents</h3>
-              <button aria-label="Close contents" onClick={() => setShowToc(false)} className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text}`}>
+              <button aria-label="Close contents" onClick={() => setPanel(null)} className={`p-1.5 rounded-lg ${theme.hoverBg} ${theme.text}`}>
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
@@ -253,9 +283,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
               {doc.chapters.map((ch, idx) => (
                 <button
                   key={idx}
-                  onClick={() => goToChapter(idx)}
+                  onClick={() => { goToChapter(idx); setPanel(null); }}
                   aria-current={idx === chapterIndex ? "location" : undefined}
-                  className={`w-full text-left px-3 py-2.5 rounded-lg text-sm transition-all flex items-center gap-3 ${
+                  className={`min-h-11 w-full text-left px-3 py-2.5 rounded-lg text-sm transition-all flex items-center gap-3 ${
                     idx === chapterIndex
                       ? (settings.theme === 'dark' ? 'bg-amber-400/10 text-amber-300 font-medium' : 'bg-amber-700/10 text-amber-900 font-medium')
                       : `${theme.text} ${theme.hoverBg}`
@@ -298,7 +328,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
       {epubPositionWarning && <p role="status" className="bg-amber-50 p-2 text-center text-sm text-amber-900">{epubPositionWarning}</p>}
       {/* EPUB Reader (epub.js) */}
       {!textMode && doc.file_format === 'epub' && (
-        <div className="relative h-[calc(100vh-7rem)]">
+        <div className="reader-epub-stage relative">
           {fileUrl && <div ref={epubViewerRef} className="w-full h-full" />}
           {!fileUrl && (
             <p className="py-12 text-center text-sm text-stone-500">
@@ -313,7 +343,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                 onClick={() => void turnEpubPage('previous')}
                 disabled={epubAtStart}
                 aria-label="Previous EPUB page"
-                className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-stone-200 bg-white/90 p-2 text-stone-700 shadow-md transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:left-6"
+                className="absolute left-2 top-1/2 z-10 -translate-y-1/2 reader-icon-button !rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:left-6"
               >
                 <ChevronLeft aria-hidden="true" className="h-5 w-5" />
               </button>
@@ -321,11 +351,11 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
                 onClick={() => void turnEpubPage('next')}
                 disabled={epubAtEnd}
                 aria-label="Next EPUB page"
-                className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-stone-200 bg-white/90 p-2 text-stone-700 shadow-md transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:right-6"
+                className="absolute right-2 top-1/2 z-10 -translate-y-1/2 reader-icon-button !rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 sm:right-6"
               >
                 <ChevronRight aria-hidden="true" className="h-5 w-5" />
               </button>
-              <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-white/90 px-3 py-1 text-xs text-stone-500 shadow">
+              <div className="absolute bottom-3 left-1/2 z-10 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 rounded-full bg-white/90 px-3 py-1 text-center text-xs text-stone-600 shadow">
                 Page {epubPosition.page} of {epubPosition.total} in this section · Overall progress is approximate
               </div>
             </>
@@ -357,7 +387,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library' }: R
       {/* Text Content (TXT files) */}
       {textMode && !chapter && <p className="p-12 text-center" role="status">This document has no readable chapters.</p>}
       {textMode && chapter && (
-        <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className={`pt-8 pb-24 ${theme.bg} transition-colors duration-300`}>
+        <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className={`reader-text-content pt-8 pb-24 ${theme.bg} transition-colors duration-300`}>
           <div className="max-w-2xl mx-auto px-6 sm:px-8">
             {/* Title section (only on first chapter) */}
             {chapterIndex === 0 && (
