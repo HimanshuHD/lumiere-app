@@ -27,6 +27,7 @@ import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
 import { BrandLogo } from '@/shared/ui/brand-logo';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
+import { useDiscoverHoverSound } from '@/components/discover/useDiscoverHoverSound';
 
 const ReaderLoader = lazy(() => import('@/components/ReaderLoader').then(module => ({ default: module.ReaderLoader })));
 const UploadPanel = lazy(() => import('@/components/UploadPanel').then(module => ({ default: module.UploadPanel })));
@@ -42,6 +43,7 @@ function AppContent() {
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const route = useAppRoute();
   const view = route.kind === 'view' ? route.view : null;
+  const { unlockSound, playHoverSound } = useDiscoverHoverSound();
   const libraryFilters: LibraryFilters = route.kind === 'view' && route.view === 'library' ? route
     : view === 'reading-list' ? { status: 'to_read' } : {};
   const updateLibraryFilters = (change: LibraryFilters, replace = false) => {
@@ -101,7 +103,8 @@ function AppContent() {
   ];
 
   return (
-    <div className={`app-frame flex flex-col ${activeDoc ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+    <div className={`app-frame flex flex-col ${activeDoc ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}
+      onClickCapture={view === 'discover' ? unlockSound : undefined}>
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
       {!activeDoc && <nav aria-label="Main navigation" className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
@@ -126,7 +129,8 @@ function AppContent() {
               {navItems.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
-                  onClick={() => {
+                  onClick={event => {
+                    if (key === 'discover') unlockSound(event);
                     if (mobileNav.open) {
                       mobileNav.setOpen(false);
                       mobileNav.triggerRef.current?.focus();
@@ -214,6 +218,7 @@ function AppContent() {
               {route.kind === 'view' && route.view === 'discover' && (
                 <DiscoverPage
                   filters={route.filters ?? emptyDiscoverFilters}
+                  onHoverSound={playHoverSound}
                   onChange={filters => navigate({ kind: 'view', view: 'discover', filters }, { transition: false })}
                   onRead={documentId => navigate({ kind: 'reader', documentId })}
                 />

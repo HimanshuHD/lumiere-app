@@ -50,11 +50,31 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript(initial => {
     if (location.origin !== 'null') localStorage.setItem('sb-127-auth-token', JSON.stringify(initial));
-    window.hoverPops = 0;
+    window.hoverNotes = [];
     const createOscillator = AudioContext.prototype.createOscillator;
     AudioContext.prototype.createOscillator = function () {
-      window.hoverPops += 1;
-      return createOscillator.call(this);
+      const oscillator = createOscillator.call(this);
+      const note = {};
+      window.hoverNotes.push(note);
+      const setFrequency = oscillator.frequency.setValueAtTime.bind(oscillator.frequency);
+      oscillator.frequency.setValueAtTime = (value, time) => {
+        note.pitch = value;
+        return setFrequency(value, time);
+      };
+      return oscillator;
+    };
+    const createGain = AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain = function () {
+      const gain = createGain.call(this);
+      const note = window.hoverNotes.at(-1);
+      if (note) {
+        const ramp = gain.gain.exponentialRampToValueAtTime.bind(gain.gain);
+        gain.gain.exponentialRampToValueAtTime = (value, time) => {
+          note.peak = Math.max(note.peak || 0, value);
+          return ramp(value, time);
+        };
+      }
+      return gain;
     };
   }, session);
 
@@ -163,6 +183,9 @@ try {
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  await coverTrack.locator('.discover-pick[data-position="0"]').hover();
+  await page.waitForFunction(() => window.hoverNotes.length > 0);
+
   const featureTitle = page.locator('.discover-feature-title h3');
   await featureTitle.hover();
   assert.equal(await page.getByRole('tooltip').count(), 0, 'A title that fits does not show a tooltip');
@@ -198,25 +221,42 @@ try {
   // to check that a hover alone cannot play audio.
   await page.reload();
   await categoryTile.hover();
-  assert.equal(await page.evaluate(() => window.hoverPops), 0);
+  assert.equal(await page.evaluate(() => window.hoverNotes.length), 0);
   assert.equal((await itemAppearance(categoryTile)).translate, 'none');
-  await page.getByRole('heading', { name: 'All Categories', exact: true }).click();
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await page.getByRole('button', { name: 'Dark theme' }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const tile of [categoryTile, firstBookTile, featuredTile]) {
-    const priorPops = await page.evaluate(() => window.hoverPops);
+    const priorPops = await page.evaluate(() => window.hoverNotes.length);
     await tile.hover();
     await page.waitForFunction(() => {
       const item = [...document.querySelectorAll('.discover-pick:hover, .discover-category:hover, .discover-book-card:hover')].at(-1);
-      return item && getComputedStyle(item).translate === '0px -4px';
+      return item && getComputedStyle(item).translate.startsWith('0px -5px');
     });
     assert.equal((await itemAppearance(tile)).borderColor, 'rgb(128, 80, 25)');
-    await page.waitForFunction(previous => window.hoverPops === previous + 1, priorPops);
+    await page.waitForFunction(previous => window.hoverNotes.length === previous + 1, priorPops);
     if (tile === categoryTile) {
       const label = tile.locator('span').last();
       await label.hover();
-      assert.equal(await page.evaluate(() => window.hoverPops), priorPops + 1);
+      assert.equal(await page.evaluate(() => window.hoverNotes.length), priorPops + 1);
     }
   }
+  async function hear(tile) {
+    await page.mouse.move(4, 4);
+    // Allow the quiet previous note to finish before measuring another hover.
+    await page.waitForTimeout(110);
+    const before = await page.evaluate(() => window.hoverNotes.length);
+    await tile.hover();
+    await page.waitForFunction(count => window.hoverNotes.length > count, before);
+    return page.evaluate(() => window.hoverNotes.at(-1));
+  }
+  const categoryRail = page.locator('#discover-categories');
+  const lowNote = await hear(categoryRail.getByRole('button', { name: 'All', exact: true }));
+  const highNote = await hear(categoryRail.getByRole('button', { name: 'Others', exact: true }));
+  const buttonNote = await hear(page.getByRole('button', { name: 'Search', exact: true }));
+  assert.ok(highNote.pitch > lowNote.pitch && highNote.peak > lowNote.peak);
+  assert.ok(buttonNote.peak < lowNote.peak);
+  assert.equal(await categoryRail.locator('.discover-rail-track').evaluate(track => parseFloat(getComputedStyle(track).gap)), 12.4);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.mouse.move(4, 4);
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });

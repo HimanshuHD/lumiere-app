@@ -314,7 +314,7 @@
   display: flex;
   width: max-content;
   min-width: 100%;
-  gap: 0.65rem;
+  gap: calc(0.65rem + 2px);
   padding: 0.65rem 0.65rem 1.15rem;
 }
 
@@ -589,7 +589,7 @@
   .discover-feature-track {
     --mobile-pick-width: min(57vw, 15rem);
     justify-content: flex-start;
-    gap: 0.6rem;
+    gap: calc(0.6rem + 2px);
     padding: 1rem calc(50% - var(--mobile-pick-width) / 2);
     overflow-x: auto;
     scroll-snap-type: x mandatory;
@@ -652,11 +652,30 @@
 }
 
 .discover-page :is(.discover-pick, .discover-category, .discover-book-card):is(:hover, :focus-visible, :has(:focus-visible)) {
-  translate: 0 -4px;
+  translate: 0 -5px;
   border-color: var(--discover-gold);
   box-shadow: 0 0 0 1px var(--discover-gold),
     0 0 var(--discover-slider-glow, 0.75rem) color-mix(in srgb, var(--discover-gold) 50%, transparent),
     var(--discover-slider-shadow);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .discover-page :is(.discover-category, .discover-book-card) {
+    transition-property: translate, transform, box-shadow, border-color;
+  }
+
+  .discover-page :is(.discover-category, .discover-book-card):is(:hover, :focus-visible, :has(:focus-visible)) {
+    z-index: 1;
+    transform: perspective(650px) translateZ(14px);
+    box-shadow: 0 0 0 1px var(--discover-gold), 0 0 0.75rem color-mix(in srgb, var(--discover-gold) 45%, transparent),
+      0 0.65rem 1rem var(--discover-pick-shadow), 0 0.2rem 0.35rem rgb(0 0 0 / 10%);
+  }
+}
+
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .discover-page .discover-pick:is(:hover, :focus-visible, :has(:focus-visible)) {
+    translate: 0 -5px 14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
