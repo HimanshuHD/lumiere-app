@@ -48,3 +48,20 @@ export const outlinedPdf = makePdf([
   '<< /Title (Section two) /Parent 9 0 R /Dest [4 0 R /Fit] >>',
   '<< /Title (Part two) /Parent 8 0 R /Prev 9 0 R /Dest [5 0 R /Fit] >>',
 ]);
+
+const longPageCount = 129;
+const longPages = Array.from({ length: longPageCount }, (_, index) => {
+  const box = index % 3 === 1 ? '720 300' : '320 560';
+  const rotation = index % 3 === 2 ? '/Rotate 90' : '';
+  const stream = `BT /F1 18 Tf 32 100 Td (Fixture page ${index + 1}) Tj ET\n`;
+  return [
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box}] ${rotation} /Resources << /Font << /F1 3 0 R >> >> /Contents ${index * 2 + 5} 0 R >>`,
+    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+  ];
+});
+export const longMixedPdf = makePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  `<< /Type /Pages /Count ${longPageCount} /Kids [${longPages.map((_, index) => `${index * 2 + 4} 0 R`).join(' ')}] >>`,
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ...longPages.flat(),
+]);

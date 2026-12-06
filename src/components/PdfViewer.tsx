@@ -1,11 +1,14 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdf-viewer.css';
 import './reader-workspace.css';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronLeft, ChevronRight, Loader2, Maximize, Moon, MoveHorizontal, MoveVertical, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { pdfPageGap, usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
 import { PdfPageCanvas } from './PdfPageCanvas';
+
+const wheelTurnThreshold = 36;
+const wheelGestureGap = 180;
 
 function PdfNumberInput({ label, value, onCommit, suffix, suffixLabel, digits = 3 }: {
   label: string;
@@ -16,17 +19,24 @@ function PdfNumberInput({ label, value, onCommit, suffix, suffixLabel, digits = 
   digits?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+
+  function commit() {
+    const text = draft?.trim();
+    if (text && /^-?\d+(\.\d+)?$/.test(text)) onCommit(Number(text));
+    setDraft(null);
+  }
+
   return (
     <label className="reader-number-field">
       <input type="text" inputMode="numeric" aria-label={label} value={draft ?? value} style={{ inlineSize: `${digits + 0.25}ch` }}
         onFocus={event => event.currentTarget.select()}
         onChange={event => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft?.trim() && /^-?\d+(\.\d+)?$/.test(draft.trim())) onCommit(Number(draft));
-          setDraft(null);
-        }}
+        onBlur={commit}
         onKeyDown={event => {
-          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
           if (event.key === 'Escape' && draft !== null) {
             event.stopPropagation();
             setDraft(null);
@@ -52,11 +62,10 @@ export function PdfViewer(props: PdfViewerProps & {
   const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
   const listRef = useRef<HTMLDivElement>(null);
   const lastRequest = useRef<typeof requestedPage>(null);
-  const lastTarget = useRef<typeof target>();
-  const visiblePage = useRef(page);
-  visiblePage.current = page;
+  const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
+  const turnDirection = useRef<-1 | 1>();
+  const wheelGesture = useRef({ lastEvent: -Infinity, distance: 0, turned: false });
   const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
-  const manualScale = pdf.scaleMode === 'manual' ? zoom : 0;
   const firstRow = continuous ? 1 : rowStart;
   const rows = useMemo(() => {
     const count = continuous ? Math.ceil(totalPages / columns) : totalPages ? 1 : 0;
@@ -79,12 +88,61 @@ export function PdfViewer(props: PdfViewerProps & {
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!area || !viewport.width) return;
-    const pageToKeep = lastTarget.current === target ? visiblePage.current : target.page;
-    lastTarget.current = target;
-    const item = listRef.current?.children.item(Math.floor((pageToKeep - 1) / columns)) as HTMLElement | null;
-    area.scrollTop = continuous && item ? item.offsetTop : 0;
-    area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
-  }, [areaRef, columns, continuous, document, target, viewport, manualScale]);
+    const previous = anchor.current;
+    const reposition = previous?.target !== target || previous.viewport !== viewport;
+    const active = reposition && previous?.target !== target ? target.page : page;
+    const row = Math.floor((active - 1) / columns);
+    const item = listRef.current?.children.item(continuous ? row : 0) as HTMLElement | null;
+    const top = continuous && item ? item.offsetTop : 0;
+
+    if (reposition) {
+      area.scrollTop = top;
+      area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
+    } else if (previous.row === row && top !== previous.top) {
+      // Replacing estimated sizes above the reader must keep the same point in the current row.
+      area.scrollTop = top + previous.offset;
+    }
+    anchor.current = { target, viewport, row, top, offset: area.scrollTop - top };
+    if (previous?.row !== row && turnDirection.current && item) {
+      const direction = turnDirection.current;
+      turnDirection.current = undefined;
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        item.animate([{ transform: `translateY(${direction * 18}px)`, opacity: 0.65 }, { transform: 'none', opacity: 1 }],
+          { duration: 170, easing: 'ease-out' });
+      }
+    }
+  }, [areaRef, columns, continuous, page, pdf.sizes, target, viewport]);
+
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || continuous || pdf.scaleMode !== 'page') return;
+
+    function handleWheel(event: WheelEvent) {
+      const { deltaMode, deltaX, deltaY } = event;
+      if (!area || !isFittedPage(area) || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+      event.preventDefault();
+
+      // Trackpad inertia emits more wheel events after the gesture has already turned a page.
+      const gesture = wheelGesture.current;
+      if (event.timeStamp - gesture.lastEvent > wheelGestureGap) {
+        gesture.distance = 0;
+        gesture.turned = false;
+      }
+      gesture.lastEvent = event.timeStamp;
+      if (gesture.turned) return;
+
+      const unit = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : deltaMode === WheelEvent.DOM_DELTA_PAGE ? area.clientHeight : 1;
+      gesture.distance += deltaY * unit;
+      if (Math.abs(gesture.distance) < wheelTurnThreshold) return;
+      gesture.turned = true;
+      turnPage(gesture.distance < 0 ? -1 : 1, true);
+    }
+
+    area.addEventListener('wheel', handleWheel, { passive: false });
+    return () => area.removeEventListener('wheel', handleWheel);
+  });
 
   const areaWidthReady = viewport.width > 0;
   if (!document) {
@@ -121,6 +179,36 @@ export function PdfViewer(props: PdfViewerProps & {
     const firstPage = low * columns + 1;
     // Stay on the chosen leaf while its spread is still visible.
     if (page < firstPage || page >= firstPage + columns) goToPage(firstPage, false);
+    else if (anchor.current?.row === low) anchor.current.offset = area.scrollTop - anchor.current.top;
+  }
+
+  function isFittedPage(area: HTMLDivElement) {
+    return !continuous && pdf.scaleMode === 'page' &&
+      area.scrollHeight <= area.clientHeight + 1 && area.scrollWidth <= area.clientWidth + 1;
+  }
+
+  function turnPage(direction: -1 | 1, animate: boolean) {
+    if (direction === -1 ? rowStart <= 1 : rowEnd >= totalPages) return;
+    if (animate) turnDirection.current = direction;
+    goToPage(direction === -1 ? rowStart - columns : rowEnd + 1);
+  }
+
+  function handleReadingKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const { clientWidth, scrollWidth } = event.currentTarget;
+    const canPan = pdf.scaleMode === 'manual' && scrollWidth > clientWidth;
+    const fittedPage = isFittedPage(event.currentTarget);
+    const previous = (!canPan && event.key === 'ArrowLeft') || (!continuous && event.key === 'PageUp') ||
+      (fittedPage && event.key === 'ArrowUp');
+    const next = (!canPan && event.key === 'ArrowRight') || (!continuous && event.key === 'PageDown') ||
+      (fittedPage && event.key === 'ArrowDown');
+
+    if (event.key === 'Home') goToPage(1);
+    else if (event.key === 'End') goToPage(totalPages);
+    else if (previous) turnPage(-1, fittedPage);
+    else if (next) turnPage(1, fittedPage);
+    else return;
+    event.preventDefault();
   }
 
   const viewControls = [
@@ -189,7 +277,7 @@ export function PdfViewer(props: PdfViewerProps & {
       {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
       {rail}
       <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
-        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage}>
+        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
         <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
           {rows.map((row, index) => {
             const last = continuous && index === rows.length - 1;
