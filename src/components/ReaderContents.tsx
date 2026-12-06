@@ -39,7 +39,7 @@ export function ReaderContents({ entries, score, onNavigate, open }: {
     if (!active) return;
     // Reopen a manually collapsed ancestor when navigation moves to a new entry.
     setExpanded(current => {
-      const closedAncestors = Object.keys(current).filter(path => !current[path] && active.startsWith(`${path}.`));
+      const closedAncestors = Object.keys(current).filter(path => !current[path] && (active === path || active.startsWith(`${path}.`)));
       if (!closedAncestors.length) return current;
       const next = { ...current };
       closedAncestors.forEach(path => { delete next[path]; });
@@ -63,7 +63,7 @@ export function ReaderContents({ entries, score, onNavigate, open }: {
       {nodes.map((entry, index) => {
         const path = `${parent}${index}`;
         const children = entry.children ?? [];
-        const isExpanded = expanded[path] ?? active.startsWith(`${path}.`);
+        const isExpanded = expanded[path] ?? (active === path || active.startsWith(`${path}.`));
         const branchId = `${id}-${path}`;
         return (
           <li key={path}>
@@ -83,7 +83,7 @@ export function ReaderContents({ entries, score, onNavigate, open }: {
                 {entry.page !== undefined && <span>{entry.page}</span>}
               </button>
             </div>
-            {children.length > 0 && <div id={branchId} hidden={!isExpanded}>{renderList(children, `${path}.`)}</div>}
+            {children.length > 0 && <div id={branchId} hidden={!isExpanded}>{isExpanded && renderList(children, `${path}.`)}</div>}
           </li>
         );
       })}

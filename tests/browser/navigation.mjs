@@ -206,8 +206,8 @@ try{
   assert.equal(await pdfPage.inputValue(), '1');
   await contentsEntries.getByRole('button', { name: 'Expand Part one', exact: true }).click();
   await sectionTwo.click();
-  assert.equal(await pdfPage.inputValue(), '2');
   await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
+  assert.equal(await pdfPage.inputValue(), '2');
   assert.equal(await progress.getAttribute('aria-valuenow'), '50');
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true }).click();
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
