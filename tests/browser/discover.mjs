@@ -30,7 +30,7 @@ const shared = {
   ...demo, id: '53000000-0000-4000-8000-000000000008', title: 'Shared Astronomy',
   category: 'Science', origin: 'user_upload', uploaded_by: uploader,
 };
-const ownUpload = { ...shared, id: '53000000-0000-4000-8000-000000000009', title: 'My Astronomy Notes', uploaded_by: account };
+const ownUpload = { ...shared, id: '53000000-0000-4000-8000-000000000009', title: 'My Astronomy Notes', uploaded_by: account, file_format: 'pdf' };
 const categories = [
   { id: 'fiction', slug: 'fiction', label: 'Fiction', sort_order: 10, active: true },
   { id: 'science', slug: 'science', label: 'Science', sort_order: 20, active: true },
@@ -103,6 +103,9 @@ try {
         response = [{ ...book, can_save: book === shared, is_saved: book === shared && saved }];
       }
     }
+    if (path.endsWith('/reading_progress')) {
+      response = [{ id: ownUpload.id, user_id: account, document_id: ownUpload.id, scroll_percent: 0.4 }];
+    }
     if (path.endsWith('/document_reading_statuses')) {
       response = Array.from(statuses, ([document_id, status]) => ({ document_id, status }));
     }
@@ -120,9 +123,14 @@ try {
       return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/documents')) {
-      libraryReads += 1;
-      const id = new URL(request.url()).searchParams.get('id');
-      response = id ? [demo, shared].filter(book => `eq.${book.id}` === id) : [demo, shared];
+      const params = new URL(request.url()).searchParams;
+      if (params.get('select') === 'id,chapter_count') {
+        response = [{ id: ownUpload.id, chapter_count: ownUpload.chapter_count }];
+      } else {
+        libraryReads += 1;
+        const id = params.get('id');
+        response = id ? [demo, shared].filter(book => `eq.${book.id}` === id) : [demo, shared];
+      }
     }
     if (path.endsWith('/document_library_memberships')) {
       if (request.method() === 'POST') {
@@ -178,12 +186,21 @@ try {
   const detailsTarget = recent.getByRole('button', { name: /^Shared Astronomy/ });
   await detailsTarget.hover();
   assert.equal(await page.getByRole('tooltip').count(), 0, 'Rail cards have no hover tooltip');
+  const chipSurface = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
+  assert.equal(await chipSurface(saveButton(recent)), 'rgb(255, 252, 243)');
+  await saveButton(recent).hover();
+  assert.equal(await chipSurface(saveButton(recent)), 'rgb(234, 230, 215)');
   await saveButton(recent).click();
   const undo = recent.getByRole('button', { name: 'Added to library Undo: Shared Astronomy' });
+  assert.equal(await chipSurface(undo), 'rgb(234, 230, 215)');
   await undo.click();
   await saveButton(recent).click();
   await undo.waitFor();
   await removeButton(recent).waitFor();
+  await page.mouse.move(4, 4);
+  assert.equal(await chipSurface(removeButton(recent)), 'rgb(255, 252, 243)');
+  await removeButton(recent).hover();
+  assert.equal(await chipSurface(removeButton(recent)), 'rgb(234, 230, 215)');
   await removeButton(scienceRail).waitFor();
   await removeButton(scienceRail).click();
   await saveButton(recent).waitFor();
@@ -215,6 +232,35 @@ try {
     assert.deepEqual(palette, theme === 'dark'
       ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
       : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
+    const readWithProgress = ownedCard.getByRole('button', { name: 'Continue Reading 40%', exact: true });
+    await readWithProgress.waitFor();
+    const cardPalette = await ownedCard.evaluate(card => {
+      const style = (selector, pseudo) => getComputedStyle(card.querySelector(selector), pseudo);
+      const read = style('.discover-book-read');
+      return {
+        surface: getComputedStyle(card).backgroundColor,
+        border: getComputedStyle(card).borderColor,
+        title: style('.discover-book-copy strong').color,
+        author: style('.discover-book-author').color,
+        category: style('.discover-book-meta b').color,
+        fade: style('.discover-cover', '::after').backgroundImage,
+        read: read.backgroundImage,
+        readInk: read.color,
+        badge: style('.discover-own-upload').backgroundColor,
+      };
+    });
+    const dark = theme === 'dark';
+    const surface = dark ? 'rgb(8, 39, 27)' : 'rgb(255, 252, 243)';
+    assert.equal(cardPalette.surface, surface);
+    assert.equal(cardPalette.border, dark ? 'rgb(231, 212, 161)' : 'rgb(215, 204, 175)');
+    assert.equal(cardPalette.title, dark ? 'rgb(255, 244, 223)' : 'rgb(36, 44, 33)');
+    assert.equal(cardPalette.author, dark ? 'rgb(255, 244, 223)' : 'rgb(85, 89, 75)');
+    assert.equal(cardPalette.category, dark ? 'rgb(255, 209, 115)' : 'rgb(128, 80, 25)');
+    assert.ok(cardPalette.fade.includes(surface));
+    assert.equal(cardPalette.badge, surface);
+    assert.equal(cardPalette.readInk, dark ? 'rgb(9, 39, 26)' : 'rgb(255, 255, 255)');
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(255, 201, 96) 40%' : 'rgb(128, 80, 25) 40%'));
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(248, 234, 208) 40%' : 'rgb(36, 44, 33) 40%'));
     const [chrome, , primary] = palette;
     const [border, ink, hover, activeInk] = theme === 'dark'
       ? ['rgb(54, 82, 65)', 'rgb(209, 211, 187)', 'rgb(18, 47, 34)', 'rgb(35, 25, 15)']

@@ -362,13 +362,33 @@
 .discover-category[aria-pressed="true"] svg { color: #ffcb83; }
 
 .discover-book-card {
-  --collection-card-border: #e7d4a1;
-  --collection-card-surface: #08271b;
-  --collection-card-ink: #fff4df;
+  --discover-book-author: var(--app-muted);
+  --discover-book-category: var(--app-accent);
+  --discover-book-read-base: var(--app-ink);
+  --discover-book-read-progress: var(--app-primary-bg);
+  --discover-book-read-ink: var(--app-primary-ink);
+  --discover-book-chip: var(--app-surface);
+  --discover-book-chip-hover: var(--app-soft);
+  --discover-book-chip-border: var(--app-border);
+  --discover-book-chip-ink: var(--app-ink);
   position: relative;
   display: flex;
   flex-direction: column;
   width: clamp(11.5rem, 15.5vw, 15.5rem);
+}
+:root[data-app-theme="dark"] .discover-book-card {
+  --collection-card-border: #e7d4a1;
+  --collection-card-surface: #08271b;
+  --collection-card-ink: #fff4df;
+  --discover-book-author: #fff4df;
+  --discover-book-category: #ffd173;
+  --discover-book-read-base: #f8ead0;
+  --discover-book-read-progress: #ffc960;
+  --discover-book-read-ink: #09271a;
+  --discover-book-chip: #08271b;
+  --discover-book-chip-hover: var(--discover-book-chip);
+  --discover-book-chip-border: #f8ead0;
+  --discover-book-chip-ink: #fff4df;
 }
 .discover-book-open {
   position: relative;
@@ -387,7 +407,11 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 55%, #08271b);
+  background: linear-gradient(transparent 45%,
+    color-mix(in srgb, var(--app-surface) 94%, transparent) 76%, var(--app-surface));
+}
+:root[data-app-theme="dark"] .discover-book-open .discover-cover::after {
+  background: linear-gradient(transparent 55%, var(--collection-card-surface));
 }
 .discover-book-copy {
   position: relative;
@@ -401,9 +425,9 @@
   min-block-size: 2lh;
   font-size: clamp(1rem, 1.25vw, 1.3rem);
 }
-.discover-book-copy .discover-book-author { color: #fff4df; font-size: 0.82rem; }
+.discover-book-copy .discover-book-author { color: var(--discover-book-author); font-size: 0.82rem; }
 .discover-book-meta { font-size: 0.76rem; }
-.discover-book-meta b { color: #ffd173; }
+.discover-book-meta b { color: var(--discover-book-category); }
 .discover-book-read {
   display: flex;
   align-items: center;
@@ -413,8 +437,9 @@
   margin: 0.35rem 0.6rem 0.6rem;
   padding: 0.4rem 0.55rem;
   border-radius: 2rem;
-  background: linear-gradient(90deg, #ffc960 var(--reading-progress), #f8ead0 var(--reading-progress));
-  color: #09271a;
+  background: linear-gradient(90deg, var(--discover-book-read-progress) var(--reading-progress),
+    var(--discover-book-read-base) var(--reading-progress));
+  color: var(--discover-book-read-ink);
   font: 700 0.92rem/1.4 var(--font-serif);
 }
 .discover-card-membership { position: absolute; inset: 0.5rem 0.5rem auto auto; z-index: 1; }
@@ -426,18 +451,18 @@
   min-height: 2.1rem;
   margin-inline-start: auto;
   padding: 0.25rem 0.45rem;
-  border: 1px solid #f8ead0;
+  border: 1px solid var(--discover-book-chip-border);
   border-radius: 0.55rem;
-  background: #08271b;
-  color: #fff4df;
+  background: var(--discover-book-chip);
+  color: var(--discover-book-chip-ink);
   font: 700 0.8rem/1.25 var(--font-serif);
 }
 .discover-own-upload {
-  border: 1px solid #f8ead0;
+  border: 1px solid var(--discover-book-chip-border);
   border-radius: 2rem;
   padding: 0.3rem 0.65rem;
-  background: #08271b;
-  color: #fff4df;
+  background: var(--discover-book-chip);
+  color: var(--discover-book-chip-ink);
   font: 700 0.8rem/1.25 var(--font-serif);
   pointer-events: none;
 }
@@ -454,6 +479,7 @@
 .discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) {
   border-radius: 2rem;
   padding-inline: 0.7rem;
+  background: var(--discover-book-chip-hover);
 }
 .discover-card-save:is(:hover, :focus-visible, [data-undo="true"]) .discover-card-save-label {
   max-inline-size: 9rem;
@@ -468,7 +494,7 @@
   .discover-card-save, .discover-card-save-label { transition: none; }
 }
 .discover-card-save-label u { margin-inline-start: 0.3rem; }
-.discover-card-membership > p { max-width: 11rem; padding: 0.3rem; background: #08271b; font-size: 0.8rem; }
+.discover-card-membership > p { max-width: 11rem; padding: 0.3rem; background: var(--discover-book-chip); color: var(--discover-book-chip-ink); font-size: 0.8rem; }
 .discover-save > p { padding-block: 0.25rem; color: var(--discover-ink); font-size: 0.8rem; }
 
 .discover-more { display: grid; align-content: center; justify-items: start; gap: 0.35rem; min-width: 10rem; }
