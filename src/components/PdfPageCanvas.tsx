@@ -35,7 +35,7 @@ export function PdfPageCanvas({ document, page, scale, onNavigate, onOpened, onB
     }), number => callbacks.current.onNavigate(number), setHasText, setLinkError);
     let active = true;
     void queue.current.request({ document, page, scale, canvas: canvas.current, layers,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 2) }, {
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2), maxPixels: 6_000_000 }, {
       onStart: () => {
         if (!active) return;
         callbacks.current.onBusy(true);

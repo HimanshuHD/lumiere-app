@@ -9,6 +9,7 @@ export interface PdfRenderRequest {
   fitWidth?: number;
   canvas: HTMLCanvasElement;
   pixelRatio: number;
+  maxPixels?: number;
   layers?: PageLayers;
 }
 export interface PdfRenderCallbacks {
@@ -49,7 +50,7 @@ export class PdfRenderQueue {
         const context = canvas.getContext('2d');
         if (!context) throw new Error('A canvas drawing context is unavailable.');
         // Bound each bitmap so a zoomed spread or scroll viewport does not exhaust canvas memory.
-        const ratio = Math.min(request.pixelRatio, Math.sqrt(6_000_000 / (viewport.width * viewport.height)));
+        const ratio = Math.min(request.pixelRatio, Math.sqrt((request.maxPixels ?? Infinity) / (viewport.width * viewport.height)));
         canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
         canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
         canvas.style.width = `${viewport.width}px`;
