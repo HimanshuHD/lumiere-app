@@ -200,8 +200,16 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    const second = viewport.querySelector('[data-pdf-page="2"]').parentElement;
+    return Math.abs(viewport.scrollTop - second.offsetTop) < 2 && second.getBoundingClientRect().width < 375;
+  });
   assert.equal(await pdfPage.inputValue(), '2');
   await page.setViewportSize({ width: 1280, height: 900 });
+  const positionSaved = page.getByText('Position saved', { exact: true });
+  await positionSaved.waitFor({ state: 'attached' });
+  assert.equal(state.saved.filter(saved => saved.p_document_id === pdfId).at(-1).p_position.page, 2);
 
   await go('/read/' + outlinedId);
   const contentsToggle = page.getByRole('button', { name: 'Open contents', exact: true });
@@ -258,7 +266,6 @@ try{
     return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
   }));
 
-  const positionSaved = page.getByText('Position saved', { exact: true });
   await positionSaved.waitFor({ state: 'attached' });
   await continuousScroll.click();
   await positionSaved.waitFor({ state: 'attached' });

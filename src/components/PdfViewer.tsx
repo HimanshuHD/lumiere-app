@@ -84,7 +84,7 @@ export function PdfViewer(props: PdfViewerProps & {
     const item = listRef.current?.children.item(Math.floor((pageToKeep - 1) / columns)) as HTMLElement | null;
     area.scrollTop = continuous && item ? item.offsetTop : 0;
     area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
-  }, [areaRef, columns, continuous, document, target, viewport.width, viewport.height, manualScale]);
+  }, [areaRef, columns, continuous, document, target, viewport, manualScale]);
 
   const areaWidthReady = viewport.width > 0;
   if (!document) {
@@ -106,6 +106,8 @@ export function PdfViewer(props: PdfViewerProps & {
     const area = areaRef.current;
     const pages = listRef.current?.children;
     if (!continuous || !area || !pages?.length) return;
+    // Resizing can clamp scrollTop before the new layout restores the current page.
+    if (area.clientWidth !== viewport.width || area.clientHeight !== viewport.height) return;
     // Find the first page whose bottom is below the viewport's top reading edge.
     let low = 0;
     let high = pages.length - 1;
