@@ -1,14 +1,18 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdf-viewer.css';
-import { ChevronLeft, ChevronRight, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import './reader-workspace.css';
+import { createPortal } from 'react-dom';
+import { ChevronLeft, ChevronRight, Loader2, ZoomIn, ZoomOut, MoveHorizontal } from 'lucide-react';
 import { usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
 
-export function PdfViewer(props: PdfViewerProps) {
-  const { url, title } = props;
+export function PdfViewer(props: PdfViewerProps & { controlsTarget?: HTMLElement | null }) {
+  const { url, title, controlsTarget } = props;
+  const embedded = controlsTarget !== undefined;
+  const viewerLayout = embedded ? 'h-full min-h-0' : 'h-[calc(100vh-7rem)]';
   const { pageRef, textRef, linksRef, hasText, linkError, canvasRef, canvasAreaRef, pageNum, totalPages, displayScale, fitMode, fitToWidth, loading, error, rendering, renderError, setLoadAttempt, setRenderAttempt, adjustZoom, goToPage } = usePdfController(props);
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-7rem)]">
+      <div className={`flex items-center justify-center ${viewerLayout}`}>
         <div className="flex flex-col items-center gap-3">
           <Loader2 aria-hidden="true" className="w-8 h-8 text-amber-700 animate-spin" />
           <p className="text-sm text-stone-600">Loading PDF...</p>
@@ -19,7 +23,7 @@ export function PdfViewer(props: PdfViewerProps) {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-7rem)] px-4">
+      <div className={`flex items-center justify-center px-4 ${viewerLayout}`}>
         <div className="text-center max-w-md">
           <p role="alert" className="text-red-600 text-sm font-medium mb-2">Failed to load PDF</p>
           <p className="text-stone-600 text-xs">{error}</p>
@@ -42,58 +46,44 @@ export function PdfViewer(props: PdfViewerProps) {
     );
   }
 
-  return (
-    <div
-      className="flex flex-col h-[calc(100vh-7rem)]"
-      role="region"
-      aria-busy={rendering}
-      aria-label={`${title} PDF reader`}
-    >
-      {/* PDF controls bar */}
-      <div className="flex flex-wrap items-center justify-center gap-1 px-1 py-2 sm:gap-3 bg-white border-b border-stone-200 flex-shrink-0">
-        <button
-          onClick={() => goToPage(pageNum - 1)}
-          aria-label="Previous PDF page"
-          disabled={pageNum <= 1}
-          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        >
-          <ChevronLeft aria-hidden="true" className="w-4 h-4" />
+  const fitWidth = (
+    <button type="button" onClick={fitToWidth} aria-pressed={fitMode === 'width'}
+      className={embedded ? 'reader-fit-button' : 'min-h-11 rounded px-2 text-xs text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-200'}>
+      {embedded && <MoveHorizontal aria-hidden="true" className="h-4 w-4" />}
+      Fit width
+    </button>
+  );
+  const controls = (
+    <div className={embedded ? 'reader-pdf-navigation' : 'flex flex-wrap items-center justify-center gap-1 border-b border-stone-200 bg-white px-1 py-2 sm:gap-3'}>
+      <div className="reader-page-controls" role="group" aria-label="PDF page navigation">
+        <button type="button" onClick={() => goToPage(pageNum - 1)} aria-label="Previous PDF page"
+          disabled={pageNum <= 1} className="reader-icon-button">
+          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
         </button>
-        <span className="text-sm text-stone-600 font-medium min-w-12 sm:min-w-[80px] text-center">
-          {pageNum} / {totalPages}
-        </span>
-        <button
-          onClick={() => goToPage(pageNum + 1)}
-          aria-label="Next PDF page"
-          disabled={pageNum >= totalPages}
-          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        >
-          <ChevronRight aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <div className="w-px h-5 bg-stone-200 mx-1" />
-        <button
-          onClick={() => adjustZoom(-0.2)}
-          aria-label="Zoom out"
-          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
-        >
-          <ZoomOut aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <span className="text-xs text-stone-600 min-w-9 sm:min-w-[40px] text-center">{Math.round(displayScale * 100)}%</span>
-        <button
-          onClick={() => adjustZoom(0.2)}
-          aria-label="Zoom in"
-          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
-        >
-          <ZoomIn aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <button
-          onClick={fitToWidth}
-          aria-pressed={fitMode === 'width'}
-          className="min-h-11 px-2 rounded text-xs text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-200"
-        >
-          Fit width
+        <span className="reader-page-number">{pageNum} / {totalPages}</span>
+        <button type="button" onClick={() => goToPage(pageNum + 1)} aria-label="Next PDF page"
+          disabled={pageNum >= totalPages} className="reader-icon-button">
+          <ChevronRight aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
+      <div className="reader-page-controls" role="group" aria-label="PDF zoom">
+        <button type="button" onClick={() => adjustZoom(-0.2)} aria-label="Zoom out" className="reader-icon-button">
+          <ZoomOut aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <span className="reader-page-number">{Math.round(displayScale * 100)}%</span>
+        <button type="button" onClick={() => adjustZoom(0.2)} aria-label="Zoom in" className="reader-icon-button">
+          <ZoomIn aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+      {!embedded && fitWidth}
+    </div>
+  );
+
+  return (
+    <div className={`relative flex flex-col ${viewerLayout}`} role="region"
+      aria-busy={rendering} aria-label={`${title} PDF reader`}>
+      {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
+      {embedded && <div className="reader-fit-rail" role="group" aria-label="PDF page fit">{fitWidth}</div>}
 
       {renderError && (
         <div role="alert" className="bg-red-50 border-b border-red-200 p-3 text-sm text-red-800 text-center">
@@ -113,7 +103,8 @@ export function PdfViewer(props: PdfViewerProps) {
       {hasText === false && !rendering && <p role="status" className="p-2 text-sm text-stone-700">This page has no extractable text. It may be an image; text selection and screen-reader text are unavailable.</p>}
       {linkError && <p role="alert" className="p-2 text-sm text-red-700">{linkError}</p>}
       {/* Coordinated canvas, selectable text and document links */}
-      <div ref={canvasAreaRef} className="flex-1 overflow-auto bg-stone-100 p-4" style={{ scrollbarGutter: 'stable' }}>
+      <div ref={canvasAreaRef} className={`reader-pdf-scrollport min-h-0 flex-1 overflow-auto p-4 ${embedded ? '' : 'bg-stone-100'}`}
+        tabIndex={0} role="region" aria-label="PDF reading area" style={{ scrollbarGutter: 'stable' }}>
         <div ref={pageRef} className="pdf-page relative mx-auto bg-white shadow-lg" style={{width:"fit-content"}}>
           <canvas ref={canvasRef} aria-hidden="true" className="block" />
           <div ref={textRef} />

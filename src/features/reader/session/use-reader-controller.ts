@@ -17,7 +17,7 @@ function isTextDoc(doc: Document): boolean {
     (!doc.file_storage_path && !doc.file_url && doc.chapters.length > 0 && doc.chapters[0]?.content.length > 200);
 }
 
-export function useReaderController(doc: Document, focusMode: boolean) {
+export function useReaderController(doc: Document) {
   const { preferences } = useIntegrations();
   const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings(preferences));
 
@@ -41,9 +41,9 @@ export function useReaderController(doc: Document, focusMode: boolean) {
     savePosition(doc.id, position, position.chapterIndex, progress);
   }, [doc.id, savePosition]);
   const onTextFlush = useCallback(() => { void flushProgress(doc.id); }, [doc.id, flushProgress]);
-  const { chapterIndex, setChapterIndex, setScrollPercent, contentRef, toolbarRef,
+  const { chapterIndex, setChapterIndex, setScrollPercent, contentRef, scrollRef,
     textReady, goToChapter, prevChapter, nextChapter, totalProgress } = useTextController(
-      doc.chapters.length, !locked && textMode, positionReady, focusMode, textRestoreRef, onTextPosition, onTextFlush);
+      doc.chapters.length, !locked && textMode, positionReady, textRestoreRef, onTextPosition, onTextFlush);
   const chapter = doc.chapters[chapterIndex];
 
   // Restore once per document session. Save acknowledgements must not re-run restoration.
@@ -75,7 +75,7 @@ export function useReaderController(doc: Document, focusMode: boolean) {
     savePosition(doc.id, position, 0, position.approximateProgress);
   }, [doc.id, savePosition]);
   const { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
-    epubViewerRef, epubPositionWarning, turnEpubPage } = useEpubController(fileUrl,
+    epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection } = useEpubController(fileUrl,
       !locked && positionReady && !progressLoading && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition);
 
   const handleBookmark = async () => {
@@ -85,5 +85,5 @@ export function useReaderController(doc: Document, focusMode: boolean) {
   };
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, toolbarRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, handleBookmark };
+  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, theme, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark };
 }

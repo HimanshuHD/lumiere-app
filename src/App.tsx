@@ -49,6 +49,7 @@ function AppContent() {
   };
   const isLibraryView = view === 'library' || view === 'reading-list';
   const { documents, loading: docsLoading, error: docsError, refetch } = useDocuments(view !== 'discover');
+  const [readerHeader, setReaderHeader] = useState<HTMLDivElement | null>(null);
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const readerDestination = activeDoc ? readerReturnDestination() : 'library';
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
@@ -99,10 +100,10 @@ function AppContent() {
   ];
 
   return (
-    <div className="app-frame flex min-h-dvh flex-col">
+    <div className={`app-frame flex flex-col ${activeDoc ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
-      <nav className={`app-header theme-scope z-40 border-b border-stone-200 ${activeDoc ? 'relative' : 'sticky top-0'}`}>
+      {!activeDoc && <nav className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-wrap gap-3 items-center justify-between">
           <div className="flex items-center gap-4 lg:gap-8">
             <button
@@ -160,11 +161,12 @@ function AppContent() {
             </button>
           ))}
         </div>
-      </nav>
+      </nav>}
+      {activeDoc && <div className="shrink-0" ref={setReaderHeader} />}
 
       {/* Main content */}
       {!activeDoc && (isLibraryView || view === 'all-documents') && <QueryNotice error={docsError} retry={refetch} label="library" />}
-      <main id="main-content" tabIndex={-1} className={activeDoc ? "grow" : "theme-scope grow"}>
+      <main id="main-content" tabIndex={-1} className={activeDoc ? "min-h-0 grow" : "theme-scope grow"}>
         <DeferredContent key={routeIdentity}>
           <PageArrival ready={!activeDoc && view !== 'profile' && (!(isLibraryView || view === 'all-documents') || !docsLoading)} />
           {route.kind === 'not-found' ? (
@@ -192,7 +194,7 @@ function AppContent() {
               </div>
             )
           ) : activeDoc ? (
-            <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination}
+            <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination} headerTarget={readerHeader}
               onBack={returnFromReader} />
           ) : (
             <>
