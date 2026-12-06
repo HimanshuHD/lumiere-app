@@ -1,7 +1,7 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdf-viewer.css';
 import './reader-workspace.css';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronLeft, ChevronRight, Loader2, Maximize, Moon, MoveHorizontal, MoveVertical, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { pdfPageGap, usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
@@ -16,17 +16,24 @@ function PdfNumberInput({ label, value, onCommit, suffix, suffixLabel, digits = 
   digits?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+
+  function commit() {
+    const text = draft?.trim();
+    if (text && /^-?\d+(\.\d+)?$/.test(text)) onCommit(Number(text));
+    setDraft(null);
+  }
+
   return (
     <label className="reader-number-field">
       <input type="text" inputMode="numeric" aria-label={label} value={draft ?? value} style={{ inlineSize: `${digits + 0.25}ch` }}
         onFocus={event => event.currentTarget.select()}
         onChange={event => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft?.trim() && /^-?\d+(\.\d+)?$/.test(draft.trim())) onCommit(Number(draft));
-          setDraft(null);
-        }}
+        onBlur={commit}
         onKeyDown={event => {
-          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
           if (event.key === 'Escape' && draft !== null) {
             event.stopPropagation();
             setDraft(null);
@@ -52,11 +59,8 @@ export function PdfViewer(props: PdfViewerProps & {
   const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
   const listRef = useRef<HTMLDivElement>(null);
   const lastRequest = useRef<typeof requestedPage>(null);
-  const lastTarget = useRef<typeof target>();
-  const visiblePage = useRef(page);
-  visiblePage.current = page;
+  const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
   const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
-  const manualScale = pdf.scaleMode === 'manual' ? zoom : 0;
   const firstRow = continuous ? 1 : rowStart;
   const rows = useMemo(() => {
     const count = continuous ? Math.ceil(totalPages / columns) : totalPages ? 1 : 0;
@@ -79,12 +83,22 @@ export function PdfViewer(props: PdfViewerProps & {
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!area || !viewport.width) return;
-    const pageToKeep = lastTarget.current === target ? visiblePage.current : target.page;
-    lastTarget.current = target;
-    const item = listRef.current?.children.item(Math.floor((pageToKeep - 1) / columns)) as HTMLElement | null;
-    area.scrollTop = continuous && item ? item.offsetTop : 0;
-    area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
-  }, [areaRef, columns, continuous, document, target, viewport, manualScale]);
+    const previous = anchor.current;
+    const reposition = previous?.target !== target || previous.viewport !== viewport;
+    const active = reposition && previous?.target !== target ? target.page : page;
+    const row = Math.floor((active - 1) / columns);
+    const item = listRef.current?.children.item(continuous ? row : 0) as HTMLElement | null;
+    const top = continuous && item ? item.offsetTop : 0;
+
+    if (reposition) {
+      area.scrollTop = top;
+      area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
+    } else if (previous.row === row && top !== previous.top) {
+      // Replacing estimated sizes above the reader must keep the same point in the current row.
+      area.scrollTop = top + previous.offset;
+    }
+    anchor.current = { target, viewport, row, top, offset: area.scrollTop - top };
+  }, [areaRef, columns, continuous, page, pdf.sizes, target, viewport]);
 
   const areaWidthReady = viewport.width > 0;
   if (!document) {
@@ -121,6 +135,22 @@ export function PdfViewer(props: PdfViewerProps & {
     const firstPage = low * columns + 1;
     // Stay on the chosen leaf while its spread is still visible.
     if (page < firstPage || page >= firstPage + columns) goToPage(firstPage, false);
+    else if (anchor.current?.row === low) anchor.current.offset = area.scrollTop - anchor.current.top;
+  }
+
+  function handleReadingKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const { clientWidth, scrollWidth } = event.currentTarget;
+    const canPan = pdf.scaleMode === 'manual' && scrollWidth > clientWidth;
+    const previous = (!canPan && event.key === 'ArrowLeft') || (!continuous && event.key === 'PageUp');
+    const next = (!canPan && event.key === 'ArrowRight') || (!continuous && event.key === 'PageDown');
+
+    if (event.key === 'Home') goToPage(1);
+    else if (event.key === 'End') goToPage(totalPages);
+    else if (previous) goToPage(rowStart - columns);
+    else if (next) goToPage(rowEnd + 1);
+    else return;
+    event.preventDefault();
   }
 
   const viewControls = [
@@ -189,7 +219,7 @@ export function PdfViewer(props: PdfViewerProps & {
       {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
       {rail}
       <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
-        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage}>
+        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
         <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
           {rows.map((row, index) => {
             const last = continuous && index === rows.length - 1;

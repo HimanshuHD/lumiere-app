@@ -12,7 +12,10 @@
 .pdf-page .annotationLayer { z-index: 2; }
 .pdf-page .annotationLayer a:focus-visible { outline: 3px solid #1d4ed8 !important; outline-offset: 2px; background: rgb(37 99 235 / 0.12); }
 
-.reader-pdf-scrollport { scrollbar-gutter: stable both-edges; }
+.reader-pdf-scrollport {
+  scrollbar-gutter: stable both-edges;
+  overflow-anchor: none;
+}
 .pdf-page-list {
   position: relative;
   display: flex;
