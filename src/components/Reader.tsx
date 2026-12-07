@@ -1,18 +1,17 @@
-import type { ReadingWidth, Typeface } from '@/domain/reader-preferences';
+import { readerTypefaces, type ReadingWidth, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Maximize, Minimize } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Maximize, Minimize, BookOpen, MoveVertical, Sun, Moon, Coffee } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
 import { type FontSize, type LineSpacing, fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
 import type { PdfContentsEntry } from '@/features/reader/pdf';
 import { setAppTheme, useAppTheme } from '@/shared/ui/app-theme';
-import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { ReaderHeader } from '@/components/ReaderHeader';
 import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
@@ -41,7 +40,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
   const surfaceTheme = (textMode || doc.file_format === 'epub') && settings.theme === 'sepia' ? 'sepia' : readerTheme;
@@ -143,10 +142,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
-  const showPageControls = (textMode && !!chapter) || isEpub;
+  const showPageControls = (textMode && !!chapter) || (isEpub && epubMode !== 'continuous');
   const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
   const pageCount = textMode ? doc.chapters.length : epubPosition.total;
-  const pageLabel = textMode ? 'chapter' : 'EPUB page';
   const showSaveAction = saveState?.status === 'error' || saveState?.status === 'conflict' || (saveState?.storageError && pending);
 
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
@@ -181,24 +179,46 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     if (window.innerWidth < 768) setPanel(null);
   }
 
+  const themeControls = (
+    <>
+      <button type="button" className="reader-fit-button"
+        aria-label={readerTheme === 'dark' ? 'Switch to light reader theme' : 'Switch to dark reader theme'}
+        data-tooltip={readerTheme === 'dark' ? 'Light mode' : 'Dark mode'}
+        onClick={() => {
+          const nextTheme = readerTheme === 'dark' ? 'light' : 'dark';
+          setAppTheme(nextTheme);
+          setSettings(previous => ({ ...previous, theme: nextTheme }));
+        }}>
+        {readerTheme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+      </button>
+      <button type="button" className="reader-fit-button" aria-label="Sepia"
+        data-tooltip="Sepia" aria-pressed={surfaceTheme === 'sepia'}
+        onClick={() => setSettings(previous => ({ ...previous, theme: surfaceTheme === 'sepia' ? readerTheme : 'sepia' }))}>
+        <Coffee aria-hidden="true" />
+      </button>
+    </>
+  );
+
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
       <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
-            <button type="button" aria-label={`Previous ${pageLabel}`} className="reader-icon-button"
-              disabled={textMode ? chapterIndex === 0 : !epubReady || epubAtStart}
-              onClick={textMode ? prevChapter : () => void turnEpubPage('previous')}>
-              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-            </button>
+            {textMode && (
+              <button type="button" className="reader-icon-button" aria-label="Previous chapter"
+                disabled={chapterIndex === 0} onClick={prevChapter}>
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
             <span className="reader-page-number" title={textMode ? 'Chapter' : 'Page in this section'}>
               {isEpub && !epubReady ? '– / –' : `${currentPage} / ${pageCount}`}
             </span>
-            <button type="button" aria-label={`Next ${pageLabel}`} className="reader-icon-button"
-              disabled={textMode ? chapterIndex === pageCount - 1 : !epubReady || epubAtEnd}
-              onClick={textMode ? nextChapter : () => void turnEpubPage('next')}>
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            </button>
+            {textMode && (
+              <button type="button" className="reader-icon-button" aria-label="Next chapter"
+                disabled={chapterIndex === pageCount - 1} onClick={nextChapter}>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
         {doc.file_format === 'pdf' && <div className="reader-pdf-controls" ref={setPdfControls} />}
@@ -263,7 +283,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 <div className="flex gap-1.5">
                   {(['small', 'medium', 'large'] as FontSize[]).map((size) => (
                     <button
-                      key={size}
+                      key={size === 'medium' ? 'Medium (default)' : size}
                       onClick={() => setSettings({ ...settings, fontSize: size })}
                       aria-pressed={settings.fontSize === size}
                       className={`min-h-11 flex-1 rounded-lg text-xs font-medium capitalize transition-all ${
@@ -272,31 +292,19 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                           : `${theme.text} ${theme.hoverBg}`
                       } ${theme.border} border`}
                     >
-                      {size}
+                      {size === 'medium' ? 'Medium (default)' : size}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <fieldset className="reader-surface-options">
-                <legend>Reading surface</legend>
-                <div onChange={() => setSettings({ ...settings, theme: readerTheme })}>
-                  <ThemePreference />
-                </div>
-                <button type="button" className="reader-icon-button"
-                  aria-pressed={settings.theme === 'sepia'}
-                  onClick={() => setSettings({ ...settings, theme: settings.theme === 'sepia' ? readerTheme : 'sepia' })}>
-                  Sepia
-                </button>
-              </fieldset>
-
               <div className="reader-setting-select">
                 <label htmlFor="reader-setting-typeface">Typeface</label>
                 <select id="reader-setting-typeface" value={settings.typeface}
                   onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
-                  <option value="original">Original</option>
-                  <option value="serif">Serif</option>
-                  <option value="sans">Sans serif</option>
+                  {Object.entries(readerTypefaces).map(([value, { label }]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
                 </select>
               </div>
 
@@ -305,8 +313,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 <select id="reader-setting-width" value={settings.readingWidth}
                   onChange={(event) => setSettings({ ...settings, readingWidth: event.target.value as ReadingWidth })}>
                   <option value="narrow">Narrow</option>
-                  <option value="standard">Standard</option>
                   <option value="wide">Wide</option>
+                  <option value="full">Full width</option>
                 </select>
               </div>
 
@@ -316,7 +324,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                   Line Spacing
                 </span>
                 <div className="flex gap-1.5">
-                  {(['comfortable', 'compact'] as LineSpacing[]).map((spacing) => (
+                  {(['compact', 'comfortable', 'spacious'] as LineSpacing[]).map((spacing) => (
                     <button
                       key={spacing}
                       onClick={() => setSettings({ ...settings, lineSpacing: spacing })}
@@ -403,6 +411,33 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme}>
             {epubPositionWarning && <p role="status" className="reader-epub-warning">{epubPositionWarning}</p>}
             {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth} />}
+            {fileUrl && (
+              <>
+                <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-previous"
+                  aria-label="Previous EPUB page" title="Previous EPUB page" disabled={!epubReady || epubAtStart}
+                  onClick={() => void turnEpubPage('previous')}>
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-next"
+                  aria-label="Next EPUB page" title="Next EPUB page" disabled={!epubReady || epubAtEnd}
+                  onClick={() => void turnEpubPage('next')}>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </>
+            )}
+            <div className="reader-fit-rail reader-epub-rail" role="group" aria-label="EPUB view controls">
+              <button type="button" className="reader-fit-button" aria-label="Two-page view" data-tooltip="Two-page view"
+                aria-pressed={epubMode === 'spread'} disabled={!epubReady || epubFixedLayout}
+                onClick={() => setEpubMode(epubMode === 'spread' ? 'single' : 'spread')}>
+                <BookOpen aria-hidden="true" />
+              </button>
+              <button type="button" className="reader-fit-button" aria-label="Continuous scroll" data-tooltip="Continuous scroll"
+                aria-pressed={epubMode === 'continuous'} disabled={!epubReady || epubFixedLayout}
+                onClick={() => setEpubMode(epubMode === 'continuous' ? 'single' : 'continuous')}>
+                <MoveVertical aria-hidden="true" />
+              </button>
+              {themeControls}
+            </div>
             {!fileUrl && (
               <p className="py-12 text-center text-sm text-stone-500">
                 {fileAccessError || (!doc.file_storage_path && !doc.file_url
@@ -434,12 +469,19 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
 
         {textMode && (
+          <div className="reader-fit-rail reader-text-rail" role="group" aria-label="TXT view controls">
+            {themeControls}
+          </div>
+        )}
+
+        {textMode && (
           <div ref={scrollRef} className="reader-surface reader-scrollport" data-reading-surface={surfaceTheme} tabIndex={0} role="region" aria-label="Reading area">
             {chapter && !textReady && <p role="status" className="reader-text-loading">Restoring your reading position…</p>}
             {!chapter && <p className="reader-notice" role="status">This document has no readable chapters.</p>}
             {chapter && (
               <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className="reader-text-content">
-                <article className="reader-prose" data-reading-width={settings.readingWidth} data-typeface={settings.typeface}>
+                <article className="reader-prose" data-reading-width={settings.readingWidth} data-typeface={settings.typeface}
+                  style={{ fontFamily: readerTypefaces[settings.typeface].family || undefined }}>
                   <div className="reader-chapter-heading">
                     <p className={`mb-2 text-xs font-medium uppercase tracking-widest ${surfaceColors.subText}`}>
                       Chapter {chapterIndex + 1} of {doc.chapters.length}
