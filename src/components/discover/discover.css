@@ -11,7 +11,7 @@
 }
 
 :root[data-app-theme="dark"] .discover-page {
-  --discover-pick-shadow: rgb(0 0 0 / 34%);
+  --discover-pick-shadow: color-mix(in srgb, var(--app-ink) 14%, transparent);
 }
 
 .discover-page {
@@ -358,14 +358,11 @@
   z-index: -1;
   inset: 0;
   content: "";
-  background: linear-gradient(180deg, transparent,
-    color-mix(in srgb, var(--app-surface) 94%, transparent) 63%, var(--app-surface));
-  box-shadow: inset 0 0 0.8rem var(--app-soft);
-}
-
-:root[data-app-theme="dark"] .discover-category::after {
-  background: linear-gradient(180deg, #091e1522, #091e15d9 75%, #091e15);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 0 0.85rem rgb(0 0 0 / 55%);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--app-chrome) 9%, transparent),
+    color-mix(in srgb, var(--app-chrome) 25%, transparent) 50%,
+    color-mix(in srgb, var(--app-chrome) 82%, transparent) 82%, var(--app-chrome));
+  box-shadow: inset 0 0 0.85rem color-mix(in srgb, var(--app-chrome) 34%, transparent);
 }
 
 .discover-page .discover-category[aria-pressed="true"] {
@@ -377,9 +374,11 @@
 :root[data-app-theme="dark"] .discover-category[aria-pressed="true"] svg { color: #ffcb83; }
 
 .discover-book-card {
+  --collection-card-radius: 28px;
+  --collection-card-surface: var(--app-chrome);
   --discover-book-author: var(--app-muted);
   --discover-book-category: var(--app-accent);
-  --discover-book-read-base: var(--app-ink);
+  --discover-book-read-base: var(--app-bg-dark);
   --discover-book-read-progress: var(--app-primary-bg);
   --discover-book-read-ink: var(--app-primary-ink);
   --discover-book-chip: var(--app-surface);
@@ -397,9 +396,8 @@
   --collection-card-ink: #fff4df;
   --discover-book-author: #fff4df;
   --discover-book-category: #ffd173;
-  --discover-book-read-base: #f8ead0;
-  --discover-book-read-progress: #ffc960;
-  --discover-book-read-ink: #09271a;
+  --discover-book-read-base: var(--app-bg-light);
+  --discover-book-read-ink: var(--app-bg-dark);
   --discover-book-chip: #08271b;
   --discover-book-chip-hover: var(--discover-book-chip);
   --discover-book-chip-border: #f8ead0;
@@ -416,17 +414,19 @@
 .discover-book-open .discover-cover {
   height: auto;
   aspect-ratio: 1.24;
-  border-radius: 0.8rem 0.8rem 0 0;
+  border-radius: calc(var(--collection-card-radius) - 1px) calc(var(--collection-card-radius) - 1px) 0 0;
 }
 .discover-book-open .discover-cover::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 45%,
-    color-mix(in srgb, var(--app-surface) 94%, transparent) 76%, var(--app-surface));
+  background: linear-gradient(transparent 43%,
+    color-mix(in srgb, var(--app-chrome) 55%, transparent) 70%, var(--app-chrome) 95%);
+  box-shadow: inset 0 -1rem 1.1rem -1rem var(--app-chrome);
 }
 :root[data-app-theme="dark"] .discover-book-open .discover-cover::after {
   background: linear-gradient(transparent 55%, var(--collection-card-surface));
+  box-shadow: none;
 }
 .discover-book-copy {
   position: relative;
@@ -668,7 +668,7 @@
     z-index: 1;
     transform: perspective(650px) translateZ(14px);
     box-shadow: 0 0 0 1px var(--discover-gold), 0 0 0.75rem color-mix(in srgb, var(--discover-gold) 45%, transparent),
-      0 0.85rem 1.45rem 0.2rem var(--discover-pick-shadow), 0 0.2rem 0.35rem rgb(0 0 0 / 10%);
+      0 0.85rem 1.45rem 0.2rem var(--discover-pick-shadow), 0 0.2rem 0.35rem var(--discover-pick-shadow);
   }
 }
 

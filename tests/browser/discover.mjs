@@ -286,6 +286,8 @@ try {
       const read = style('.discover-book-read');
       return {
         surface: getComputedStyle(card).backgroundColor,
+        radius: getComputedStyle(card).borderTopLeftRadius,
+        coverRadius: style('.discover-cover').borderTopLeftRadius,
         border: getComputedStyle(card).borderColor,
         title: style('.discover-book-copy strong').color,
         author: style('.discover-book-author').color,
@@ -297,17 +299,19 @@ try {
       };
     });
     const dark = theme === 'dark';
-    const surface = dark ? 'rgb(8, 39, 27)' : 'rgb(255, 252, 243)';
+    const surface = dark ? 'rgb(8, 39, 27)' : 'rgb(255, 255, 255)';
+    assert.equal(cardPalette.radius, '28px');
+    assert.equal(cardPalette.coverRadius, '27px');
     assert.equal(cardPalette.surface, surface);
     assert.equal(cardPalette.border, dark ? 'rgb(231, 212, 161)' : 'rgb(215, 204, 175)');
     assert.equal(cardPalette.title, dark ? 'rgb(255, 244, 223)' : 'rgb(36, 44, 33)');
     assert.equal(cardPalette.author, dark ? 'rgb(255, 244, 223)' : 'rgb(85, 89, 75)');
     assert.equal(cardPalette.category, dark ? 'rgb(255, 209, 115)' : 'rgb(128, 80, 25)');
     assert.ok(cardPalette.fade.includes(surface));
-    assert.equal(cardPalette.badge, surface);
-    assert.equal(cardPalette.readInk, dark ? 'rgb(9, 39, 26)' : 'rgb(255, 255, 255)');
-    assert.ok(cardPalette.read.includes(dark ? 'rgb(255, 201, 96) 40%' : 'rgb(128, 80, 25) 40%'));
-    assert.ok(cardPalette.read.includes(dark ? 'rgb(248, 234, 208) 40%' : 'rgb(36, 44, 33) 40%'));
+    assert.equal(cardPalette.badge, dark ? surface : 'rgb(255, 252, 243)');
+    assert.equal(cardPalette.readInk, dark ? 'rgb(10, 34, 24)' : 'rgb(255, 255, 255)');
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(235, 180, 118) 40%' : 'rgb(128, 80, 25) 40%'));
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(248, 244, 233) 40%' : 'rgb(10, 34, 24) 40%'));
     const [chrome, , primary] = palette;
     const [border, ink, hover, activeInk] = theme === 'dark'
       ? ['rgb(54, 82, 65)', 'rgb(209, 211, 187)', 'rgb(18, 47, 34)', 'rgb(35, 25, 15)']
