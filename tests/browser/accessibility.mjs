@@ -54,10 +54,15 @@ try{
  const focusMode = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
  const leaveFocus = page.getByRole('button', { name: 'Exit fullscreen', exact: true });
  const contents = page.getByRole('button', { name: 'Open contents', exact: true });
- const normalizedPosition = expected => {
+ const anchor = await page.evaluate(() => {
+   const paragraphs = document.querySelectorAll('[data-reading-paragraph]');
+   return { index: Math.floor(paragraphs.length / 2), fraction: 0.3 };
+ });
+ const atReadingAnchor = ({ index, fraction }) => {
    const scrollport = document.querySelector('.reader-scrollport');
-   const position = scrollport.scrollTop / (scrollport.scrollHeight - scrollport.clientHeight);
-   return expected === undefined ? position : Math.abs(position - expected) < 0.02;
+   const paragraph = scrollport.querySelectorAll('[data-reading-paragraph]')[index].getBoundingClientRect();
+   const offset = scrollport.getBoundingClientRect().top - paragraph.top;
+   return Math.abs(offset - paragraph.height * fraction) <= 2;
  };
  const header = page.getByRole('banner');
  const readingArea = page.getByRole('region', { name: 'Reading area' });
@@ -67,34 +72,36 @@ try{
  const sidebar = page.getByRole('complementary', { name: 'Contents', exact: true });
  assert.equal(await header.count(), 1);
  assert.equal(await header.getByRole('button', { name: 'Library', exact: true }).count(), 0);
- await readingArea.evaluate(element => {
-   element.scrollTo({ top: (element.scrollHeight - element.clientHeight) / 2, behavior: 'instant' });
- });
+ await readingArea.evaluate((element, { index, fraction }) => {
+   const paragraph = element.querySelectorAll('[data-reading-paragraph]')[index].getBoundingClientRect();
+   const offset = paragraph.top - element.getBoundingClientRect().top;
+   element.scrollTo({ top: element.scrollTop + offset + paragraph.height * fraction, behavior: 'instant' });
+ }, anchor);
  await page.waitForFunction(() => parseFloat(document.querySelector('.reader-progress > div').style.width) > 0);
- const position = await page.evaluate(normalizedPosition);
+ await page.waitForFunction(atReadingAnchor, anchor);
  await contents.click();
  await sidebar.waitFor();
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert(await readingArea.evaluate(element => element.clientWidth) < closedWidth);
  assert.equal(await header.evaluate(element => element.getBoundingClientRect().top), headerTop);
  assert(await page.evaluate(() => window.scrollY === 0 && document.documentElement.scrollHeight <= innerHeight));
  await page.keyboard.press('Escape');
  await contents.waitFor();
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert.equal(await readingArea.evaluate(element => element.clientWidth), closedWidth);
  await focusMode.focus();
  await page.keyboard.press('Enter');
  await leaveFocus.waitFor();
  assert.equal(await header.isVisible(), true);
  assert.equal(await header.getByRole('button', { name: 'Book actions' }).count(), 0);
- assert(await page.evaluate(normalizedPosition, position));
+ await page.waitForFunction(atReadingAnchor, anchor);
  await leaveFocus.click();
  await focusMode.waitFor();
  assert(await focusMode.evaluate(element => element === document.activeElement));
- assert(await page.evaluate(normalizedPosition, position));
+ await page.waitForFunction(atReadingAnchor, anchor);
  await page.setViewportSize({ width: 320, height: 640 });
  // Chromium can report the new viewport before the reader's resize observer restores its scroll.
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
  assert(await header.locator('.brand-logo').isVisible());
  assert.equal((await header.boundingBox()).height, 56);
