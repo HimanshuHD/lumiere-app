@@ -4,8 +4,9 @@ import type EpubContents from 'epubjs/types/contents';
 import type EpubBook from 'epubjs/types/book';
 import type { NavItem } from 'epubjs/types/navigation';
 import type EpubRendition from 'epubjs/types/rendition';
-import { readerTypefaces, type ReaderSettings } from '@/domain/reader-preferences';
+import type { ReaderSettings } from '@/domain/reader-preferences';
 import type { ReaderPosition } from '@/domain/reading-position';
+import { applyEpubTypography, measureEpubPages } from './pagination';
 export type EpubReadingMode = 'single' | 'spread' | 'continuous';
 
 const epubFileRequests = new Map<string, Promise<ArrayBuffer>>();
@@ -41,7 +42,9 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
   const [epubLoading, setEpubLoading] = useState(false);
   const [epubError, setEpubError] = useState<string | null>(null);
   const [epubLoadAttempt, setEpubLoadAttempt] = useState(0);
-  const [epubPosition, setEpubPosition] = useState({ page: 1, total: 1, progress: 0 });
+  const [epubPosition, setEpubPosition] = useState({ section: 0, page: 1, progress: 0 });
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [bookPagination, setBookPagination] = useState<Awaited<ReturnType<typeof measureEpubPages>> | null>(null);
   const [epubContents, setEpubContents] = useState<NavItem[]>([]);
   const [epubSection, setEpubSection] = useState('');
   const [epubAtStart, setEpubAtStart] = useState(true);
@@ -73,7 +76,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     setEpubSection('');
     setEpubAtStart(true);
     setEpubAtEnd(false);
-    setEpubPosition({ page: 1, total: 1, progress: 0 });
+    setEpubPosition({ section: 0, page: 1, progress: 0 });
     container.replaceChildren();
 
     const markScrollInteraction = () => {
@@ -139,8 +142,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
             approximateProgress: location.atEnd ? 1 : Math.min(1, Math.max(0, (location.start.index + sectionProgress) / Math.max(1, spine.length))),
           };
           setEpubPosition({
+            section: location.start.index,
             page: location.start.displayed.page,
-            total: location.start.displayed.total,
             progress: position.approximateProgress,
           });
           if (!epubLocationRef.current || (restorationComplete && epubInteractionRef.current)) epubLocationRef.current = position;
@@ -162,6 +165,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         }
         restorationComplete = true;
         if (cancelled) return;
+        setViewport({ width, height });
         setEpubReady(true);
         setEpubLoading(false);
         resizeObserver = new ResizeObserver(() => {
@@ -170,6 +174,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
           width = nextWidth;
           height = nextHeight;
+          setViewport({ width, height });
           epubInteractionRef.current = false;
           // epub.js accepts a CFI in its resize event, but its published type omits it.
           const resize = rendition?.resize as ((width: number, height: number, cfi?: string) => void) | undefined;
@@ -204,20 +209,41 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     };
   }, [fileUrl, enabled, epubLoadAttempt, onPosition, initialPosition, epubMode]);
 
-  const { fontSize, lineSpacing, typeface } = settings;
+  const { fontSize, lineSpacing, typeface, readingWidth } = settings;
+  useEffect(() => {
+    setBookPagination(null);
+    const source = epubSource.current;
+    if (!epubReady || source?.url !== fileUrl || !viewport.width || !viewport.height || epubMode === 'continuous') return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void measureEpubPages(source.data, {
+        ...viewport, flow: 'paginated',
+        spread: !epubFixedLayout && epubMode === 'spread' ? 'auto' : 'none',
+        minSpreadWidth: 600,
+      }, { fontSize, lineSpacing, typeface }, epubFixedLayout, controller.signal)
+        .then(result => { if (!controller.signal.aborted) setBookPagination(result); })
+        .catch(() => { /* The reader remains usable if a section cannot be measured. */ });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [epubReady, fileUrl, viewport, epubMode, epubFixedLayout, fontSize, lineSpacing, typeface]);
   useEffect(() => {
     const rendition = epubRenditionRef.current;
     if (!epubReady || !rendition || epubFixedLayoutRef.current) return;
 
     const cfi = epubLocationRef.current?.cfi;
     epubInteractionRef.current = false;
-    rendition.themes.fontSize({ small: '90%', medium: '', large: '125%' }[fontSize]);
-    rendition.themes.override('line-height', { compact: '1.35', comfortable: '', spacious: '2' }[lineSpacing], true);
-    rendition.themes.override('font-family', readerTypefaces[typeface].family, true);
+    applyEpubTypography(rendition, { fontSize, lineSpacing, typeface });
+    if (epubMode === 'continuous') {
+      const measure = { narrow: '42rem', wide: '88rem', full: '100%' }[readingWidth];
+      rendition.themes.override('padding-inline', `max(3.25rem, (100% - ${measure}) / 2)`, true);
+    }
     if (cfi) void rendition.display(cfi).catch(() => {
       if (epubRenditionRef.current === rendition) setEpubPositionWarning('Could not restore the exact location after changing the reading settings.');
     });
-  }, [epubReady, fontSize, lineSpacing, typeface]);
+  }, [epubReady, fontSize, lineSpacing, typeface, epubMode, readingWidth]);
 
   const turnEpubPage = useCallback(async (direction: 'previous' | 'next') => {
     const rendition = epubRenditionRef.current;
@@ -242,6 +268,12 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     }
   }, []);
 
-  return { epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+  const section = bookPagination?.pages.get(epubPosition.section);
+  const wholeBookPosition = {
+    page: section ? section.offset + Math.min(section.count, Math.max(1, epubPosition.page)) : null,
+    total: bookPagination?.total ?? null,
+    progress: epubPosition.progress,
+  };
+  return { epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition: wholeBookPosition, epubAtStart, epubAtEnd,
     epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection };
 }
