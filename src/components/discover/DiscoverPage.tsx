@@ -1,6 +1,6 @@
 import { CollectionNotice } from '@/shared/ui/collection-notice';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Atom, BookOpen, Compass, Cpu, Grid2X2, Landmark, Lightbulb, Mountain, Search, Text, Volume2, VolumeX } from 'lucide-react';
+import { Atom, BookOpen, Compass, Cpu, Grid2X2, Landmark, Lightbulb, Mountain, Search, Text } from 'lucide-react';
 import { useReadingProgress } from '@/hooks/useData';
 import { getDiscoverChapterCounts, listBookCategories, listDiscoverFeatured } from '@/app/discover-reads';
 import { DISCOVER_ORIGINS, discoverQuery, emptyDiscoverFilters, parseDiscoverFilters, type DiscoverFilters } from '@/domain/discover';
@@ -91,12 +91,10 @@ function DiscoverFilterForm({ filters, onChange }: { filters: DiscoverFilters; o
   );
 }
 
-export function DiscoverPage({ filters, onChange, onRead, musicPlaying, onToggleMusic }: {
+export function DiscoverPage({ filters, onChange, onRead }: {
   filters: DiscoverFilters;
   onChange: (filters: DiscoverFilters) => void;
   onRead: (id: string) => void;
-  musicPlaying: boolean;
-  onToggleMusic: () => void;
 }) {
   const { progress } = useReadingProgress();
   const progressById = new Map(progress.map(row => [row.document_id, row]));
@@ -126,11 +124,7 @@ export function DiscoverPage({ filters, onChange, onRead, musicPlaying, onToggle
     }}>
       <div className="collection-shell discover-page">
         <h1 className="sr-only">Discover</h1>
-        <button type="button" data-discover-music className="discover-music app-action-secondary"
-          aria-label={musicPlaying ? 'Mute Discover music' : 'Play Discover music'}
-          title={musicPlaying ? 'Mute Discover music' : 'Play Discover music'} onClick={onToggleMusic}>
-          {musicPlaying ? <Volume2 size={19} aria-hidden="true" /> : <VolumeX size={19} aria-hidden="true" />}
-        </button>
+        {/* Discover music and its control are paused for now. */}
         {featured.state.status === 'success' && featured.state.data.length ? (
           <FeaturedDiscover books={featured.state.data} paused={Boolean(detailId)} onDetails={setDetailId} onRead={onRead} />
         ) : (

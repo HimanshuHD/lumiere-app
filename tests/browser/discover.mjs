@@ -50,19 +50,14 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript(initial => {
     if (location.origin !== 'null') localStorage.setItem('sb-127-auth-token', JSON.stringify(initial));
-    window.musicTracks = [];
-    window.hoverOscillators = 0;
-    const AudioConstructor = window.Audio;
-    window.Audio = function (source) {
-      const track = new AudioConstructor(source);
-      window.musicTracks.push(track);
-      return track;
-    };
-    const oscillator = AudioContext.prototype.createOscillator;
-    AudioContext.prototype.createOscillator = function () {
-      window.hoverOscillators++;
-      return oscillator.call(this);
-    };
+    window.discoverAudioStarts = 0;
+    for (const [prototype, method] of [[HTMLMediaElement.prototype, 'play'], [AudioContext.prototype, 'createOscillator']]) {
+      const original = prototype[method];
+      prototype[method] = function (...args) {
+        window.discoverAudioStarts++;
+        return original.apply(this, args);
+      };
+    }
   }, session);
 
   const reads = [];
@@ -169,29 +164,16 @@ try {
   const header = page.getByRole('navigation', { name: 'Main navigation' });
   assert(await header.evaluate(nav => {
     const { width } = nav.getBoundingClientRect();
-    const links = [...nav.querySelectorAll('.app-header-navigation button')].map(button => button.getBoundingClientRect().width);
-    return width === innerWidth && Math.min(...links) > 100 && Math.max(...links) - Math.min(...links) < 1;
+    const links = nav.querySelector('.app-header-navigation').getBoundingClientRect();
+    const tools = nav.querySelector('.theme-toggle').getBoundingClientRect();
+    return width === innerWidth && tools.left - links.right > 100;
   }));
   await discover.click();
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
   await coverTrack.locator('.discover-pick[data-position="0"]').hover();
-  const muteMusic = page.getByRole('button', { name: 'Mute Discover music' });
-  const playMusic = page.getByRole('button', { name: 'Play Discover music' });
-  await muteMusic.waitFor();
-  assert(await muteMusic.evaluate(control => getComputedStyle(control).position === 'fixed'));
-  assert(await page.evaluate(() => window.musicTracks.length === 1 &&
-    window.musicTracks[0].loop && window.musicTracks[0].volume === 0.32 && window.musicTracks[0].duration > 30));
-  await muteMusic.click();
-  await playMusic.waitFor();
-  await page.reload();
-  await playMusic.waitFor();
-  assert(await page.evaluate(() => localStorage.getItem('lumiere:discover-music-muted') === 'true' &&
-    window.musicTracks.every(track => track.paused)));
-  await playMusic.click();
-  await muteMusic.waitFor();
-
+  assert.equal(await page.locator('[data-discover-music]').count(), 0);
   const featureTitle = page.locator('.discover-feature-title h3');
   await featureTitle.hover();
   assert.equal(await page.getByRole('tooltip').count(), 0, 'A title that fits does not show a tooltip');
@@ -234,7 +216,7 @@ try {
     });
     assert.equal((await itemAppearance(tile)).borderColor, 'rgb(128, 80, 25)');
   }
-  assert.equal(await page.evaluate(() => window.hoverOscillators), 0);
+  assert.equal(await page.evaluate(() => window.discoverAudioStarts), 0);
   const categoryRail = page.locator('#discover-categories');
   assert.equal(await categoryRail.locator('.discover-rail-track').evaluate(track => parseFloat(getComputedStyle(track).gap)), 12.4);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -499,7 +481,6 @@ try {
   assert.equal(await sharedCard.evaluate(element => element === document.activeElement), true);
 
   await page.getByRole('button', { name: 'Library', exact: true }).click();
-  await page.waitForFunction(() => window.musicTracks.every(track => track.paused));
   await page.getByText(shared.title, { exact: true }).first().waitFor();
   await page.goBack();
   await sharedCard.click();

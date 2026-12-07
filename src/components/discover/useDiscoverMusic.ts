@@ -1,3 +1,4 @@
+// Kept disconnected from the app while Discover music is paused.
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import trackUrl from './discover-focus.mp3';
 
