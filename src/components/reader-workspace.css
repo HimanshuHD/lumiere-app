@@ -40,20 +40,7 @@
   border-block-end: 1px solid var(--reader-control-border);
 }
 
-.reader-header-layout {
-  display: flex;
-  align-items: center;
-  block-size: 100%;
-  gap: 0.4rem;
-  padding-inline: clamp(0.5rem, 2vw, 1.75rem);
-}
-
-.reader-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font: 700 1.4rem/1 Georgia, serif;
-}
+.reader-header-layout { gap: 0.4rem; }
 
 .reader-title {
   flex: 1 1 8rem;
@@ -356,10 +343,6 @@
   border-block-end: 1px solid currentColor;
   opacity: 0.3;
   margin: 1.5rem auto 0;
-}
-
-@media (max-width: 55rem) {
-  .reader-brand-name { display: none; }
 }
 
 @media (max-width: 36rem) {

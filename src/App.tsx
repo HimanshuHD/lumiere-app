@@ -25,7 +25,7 @@ import { navigate, readerReturnDestination, returnFromReader, useAppRoute } from
 import { DeferredContent } from '@/app/DeferredContent';
 import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
-import { BrandLogo } from '@/shared/ui/brand-logo';
+import { BrandLogo, HeaderBrand } from '@/shared/ui/brand-logo';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
 
 const ReaderLoader = lazy(() => import('@/components/ReaderLoader').then(module => ({ default: module.ReaderLoader })));
@@ -105,20 +105,15 @@ function AppContent() {
       <a href="#main-content" className="skip-link">Skip to content</a>
       {/* Navigation */}
       {!activeDoc && <nav aria-label="Main navigation" className="app-header theme-scope sticky top-0 z-40 border-b border-stone-200">
-        <div className="max-w-7xl mx-auto h-full px-2 sm:px-6 lg:px-8 flex gap-2 items-center justify-between">
+        <div className="app-header-layout gap-4 justify-between">
           <div ref={mobileNav.rootRef} onKeyDown={mobileNav.onKeyDown} onBlur={mobileNav.onBlur} className="flex min-w-0 items-center gap-1 sm:gap-4 lg:gap-8">
+            <button type="button" onClick={() => navigateToView('library')} aria-label="Lumiere" className="shrink-0">
+              <HeaderBrand />
+            </button>
             <button type="button" ref={mobileNav.triggerRef} aria-label="Navigation menu"
               aria-expanded={mobileNav.open} aria-controls={mobileNav.id} onClick={() => mobileNav.setOpen(!mobileNav.open)}
               className="app-nav-link xl:hidden grid h-10 w-10 shrink-0 place-items-center rounded-lg">
               <Menu aria-hidden="true" className="h-5 w-5" />
-            </button>
-            <button
-              onClick={() => navigateToView('library')}
-              aria-label="Lumiere"
-              className="flex items-center gap-1.5 shrink-0"
-            >
-              <BrandLogo className="header-brand-logo w-9 h-9 sm:w-12" />
-              <span className="hidden min-[390px]:inline font-serif font-bold text-stone-900 text-xl tracking-tight">Lumiere</span>
             </button>
 
             <div id={mobileNav.id}
@@ -134,7 +129,7 @@ function AppContent() {
                     navigateToView(key);
                   }}
                   aria-current={view === key && !activeDoc ? 'page' : undefined}
-                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium"
+                  className="app-nav-link flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap"
                 >
                   <Icon className="w-4 h-4" />
                   {label}

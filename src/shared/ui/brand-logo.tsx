@@ -6,3 +6,12 @@ export function BrandLogo({ className = '' }: { className?: string }) {
       dangerouslySetInnerHTML={{ __html: logo }} />
   );
 }
+
+export function HeaderBrand() {
+  return (
+    <span className="header-brand">
+      <BrandLogo className="header-brand-logo" />
+      <span className="header-brand-name">Lumiere</span>
+    </span>
+  );
+}

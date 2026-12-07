@@ -124,6 +124,7 @@ export function DiscoverPage({ filters, onChange, onRead }: {
     }}>
       <div className="collection-shell discover-page">
         <h1 className="sr-only">Discover</h1>
+        {/* Discover music and its control are paused for now. */}
         {featured.state.status === 'success' && featured.state.data.length ? (
           <FeaturedDiscover books={featured.state.data} paused={Boolean(detailId)} onDetails={setDetailId} onRead={onRead} />
         ) : (
