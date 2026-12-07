@@ -364,3 +364,36 @@
   background: white;
   filter: invert(1) hue-rotate(180deg) brightness(0.9);
 }
+
+.reader-setting-select,
+.reader-surface-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.reader-setting-select select {
+  min-block-size: 2.75rem;
+  padding-inline: 0.75rem;
+  color: var(--app-text);
+  background: var(--app-secondary-bg);
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+}
+
+.reader-prose[data-typeface="sans"] { font-family: system-ui, sans-serif; }
+.reader-prose[data-reading-width="narrow"] { max-inline-size: 54ch; }
+.reader-prose[data-reading-width="wide"] { max-inline-size: 92ch; }
+
+.reader-epub-view { inline-size: 100%; margin-inline: auto; }
+.reader-epub-view[data-reading-width="narrow"] { max-inline-size: 42rem; }
+.reader-epub-view[data-reading-width="wide"] { max-inline-size: 88rem; }
+
+.reader-surface[data-reading-surface="sepia"] { background: #f4ecd8; }
+.reader-epub-stage[data-reading-surface="sepia"] iframe {
+  background: white;
+  filter: sepia(0.35) brightness(0.94);
+}

@@ -1,3 +1,4 @@
+import type { ReadingWidth, Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
@@ -43,7 +44,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
+  const surfaceTheme = (textMode || doc.file_format === 'epub') && settings.theme === 'sepia' ? 'sepia' : readerTheme;
   const theme = themeMap[readerTheme];
+  const surfaceColors = themeMap[surfaceTheme];
 
   const { change } = useReadingStatuses(false);
   const opened = useRef(false);
@@ -207,7 +210,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           </button>
           {!focusMode && (
             <>
-              {textMode && (
+              {(textMode || isEpub) && (
                 <button type="button" onClick={() => setPanel('settings')} aria-label="Reader settings" title="Reader settings"
                   aria-expanded={showSettings} className="reader-icon-button">
                   <Settings aria-hidden="true" className="h-4 w-4" />
@@ -243,7 +246,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         aria-valuenow={Math.round(progress)}><div style={{ width: `${progress}%` }} /></div>
 
       {/* Settings Panel (text mode only) */}
-      {textMode && showSettings && (
+      {(textMode || isEpub) && showSettings && (
         <Modal label="Reader settings"
           className="fixed inset-0 z-50"
           onClose={() => setPanel(null)}
@@ -275,7 +278,37 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 </div>
               </div>
 
-              <ThemePreference />
+              <fieldset className="reader-surface-options">
+                <legend>Reading surface</legend>
+                <div onChange={() => setSettings({ ...settings, theme: readerTheme })}>
+                  <ThemePreference />
+                </div>
+                <button type="button" className="reader-icon-button"
+                  aria-pressed={settings.theme === 'sepia'}
+                  onClick={() => setSettings({ ...settings, theme: settings.theme === 'sepia' ? readerTheme : 'sepia' })}>
+                  Sepia
+                </button>
+              </fieldset>
+
+              <label className="reader-setting-select">
+                Typeface
+                <select value={settings.typeface}
+                  onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
+                  <option value="original">Original</option>
+                  <option value="serif">Serif</option>
+                  <option value="sans">Sans serif</option>
+                </select>
+              </label>
+
+              <label className="reader-setting-select">
+                Reading width
+                <select value={settings.readingWidth}
+                  onChange={(event) => setSettings({ ...settings, readingWidth: event.target.value as ReadingWidth })}>
+                  <option value="narrow">Narrow</option>
+                  <option value="standard">Standard</option>
+                  <option value="wide">Wide</option>
+                </select>
+              </label>
 
               {/* Line Spacing */}
               <div>
@@ -367,9 +400,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
 
         {/* EPUB Reader (epub.js) */}
         {!textMode && doc.file_format === 'epub' && (
-          <div className="reader-surface reader-epub-stage">
+          <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme}>
             {epubPositionWarning && <p role="status" className="reader-epub-warning">{epubPositionWarning}</p>}
-            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" />}
+            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth} />}
             {!fileUrl && (
               <p className="py-12 text-center text-sm text-stone-500">
                 {fileAccessError || (!doc.file_storage_path && !doc.file_url
@@ -401,27 +434,27 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
 
         {textMode && (
-          <div ref={scrollRef} className="reader-surface reader-scrollport" tabIndex={0} role="region" aria-label="Reading area">
+          <div ref={scrollRef} className="reader-surface reader-scrollport" data-reading-surface={surfaceTheme} tabIndex={0} role="region" aria-label="Reading area">
             {chapter && !textReady && <p role="status" className="reader-text-loading">Restoring your reading position…</p>}
             {!chapter && <p className="reader-notice" role="status">This document has no readable chapters.</p>}
             {chapter && (
               <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className="reader-text-content">
-                <article className="reader-prose">
+                <article className="reader-prose" data-reading-width={settings.readingWidth} data-typeface={settings.typeface}>
                   <div className="reader-chapter-heading">
-                    <p className={`mb-2 text-xs font-medium uppercase tracking-widest ${theme.subText}`}>
+                    <p className={`mb-2 text-xs font-medium uppercase tracking-widest ${surfaceColors.subText}`}>
                       Chapter {chapterIndex + 1} of {doc.chapters.length}
                     </p>
-                    <h1 className={`font-serif text-3xl font-bold italic tracking-tight sm:text-4xl ${theme.text}`}>
+                    <h1 className={`font-serif text-3xl font-bold italic tracking-tight sm:text-4xl ${surfaceColors.text}`}>
                       {chapter.title}
                     </h1>
                   </div>
-                  <div className={`${theme.text} ${fontSizeMap[settings.fontSize]} ${lineHeightMap[settings.lineSpacing]}`}>
+                  <div className={`${surfaceColors.text} ${fontSizeMap[settings.fontSize]} ${lineHeightMap[settings.lineSpacing]}`}>
                     {chapter.content.split('\n\n').map((paragraph, index) => (
                       <p key={index} className="mb-6 whitespace-pre-line">{paragraph}</p>
                     ))}
                   </div>
                   {chapterIndex === doc.chapters.length - 1 && (
-                    <p className={`mt-12 text-center text-sm italic ${theme.subText}`}>The End</p>
+                    <p className={`mt-12 text-center text-sm italic ${surfaceColors.subText}`}>The End</p>
                   )}
                 </article>
               </div>
