@@ -475,13 +475,14 @@ try{
   const epubScroller = page.locator('.reader-epub-view .epub-container');
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.reader-epub-view .epub-container');
-    return viewport && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
+    if (!viewport || !['scroll', 'auto'].includes(getComputedStyle(viewport).overflowY)) return false;
+    const screenRight = document.documentElement.clientWidth;
+    return Math.abs(viewport.getBoundingClientRect().right - screenRight) < 2
+      && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
   });
   const scrollStart = await epubScroller.evaluate(element => element.scrollTop);
   assert.equal(await page.getByRole('button', { name: 'Next EPUB page', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Previous EPUB page', exact: true }).count(), 0);
-  const scrollRight = await epubScroller.evaluate(element => element.getBoundingClientRect().right);
-  assert.ok(Math.abs(scrollRight - 1280) < 2);
   await epubScroller.hover({ position: { x: 60, y: 80 } });
   await page.mouse.wheel(0, 280);
   await page.waitForFunction(start => document.querySelector('.reader-epub-view .epub-container').scrollTop > start, scrollStart);

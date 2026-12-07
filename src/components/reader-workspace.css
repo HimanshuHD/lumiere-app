@@ -426,7 +426,11 @@
 
 .reader-epub-stage[data-epub-mode="continuous"] { padding-inline: 0; }
 .reader-epub-stage[data-epub-mode="continuous"] .reader-epub-view { max-inline-size: none; }
-.reader-epub-stage[data-epub-mode="continuous"] .epub-container { scrollbar-width: thin; }
+.reader-epub-stage[data-epub-mode="continuous"] .epub-container {
+  /* Keep the scroller flush with the stage while epub.js updates its pixel dimensions. */
+  inline-size: 100% !important;
+  scrollbar-width: thin;
+}
 
 .reader-epub-turn {
   position: absolute;
