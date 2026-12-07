@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { normalizeBase, parseBrowserRoute, browserRoutePath, type AppRoute } from '@/domain/navigation';
+import { normalizeBase, parseBrowserRoute, browserRoutePath, type AppRoute, type View } from '@/domain/navigation';
 
 import { beginPageTransition } from '@/shared/transitions';
 
@@ -21,18 +21,33 @@ export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options:
   if (snapshot() !== path) {
     if (options.transition !== false) beginPageTransition();
     const current = parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
-    const fromFilteredLibrary = !options.replace && route.kind === 'reader' && current.kind === 'view' &&
-      (current.view === 'reading-list' || (current.view === 'library' && !!current.status && current.status !== 'all'));
-    const fromDiscover = !options.replace && route.kind === 'reader' && current.kind === 'view' && current.view === 'discover';
-    window.history[options.replace ? 'replaceState' : 'pushState'](fromDiscover || fromFilteredLibrary ? { fromDiscover, fromFilteredLibrary } : null, '', path);
+    const readerOrigin = !options.replace && route.kind === 'reader' && current.kind === 'view' ? current.view : null;
+    window.history[options.replace ? 'replaceState' : 'pushState'](readerOrigin ? { readerOrigin } : null, '', path);
     window.dispatchEvent(new Event(changed));
   }
 }
 
-export function readerReturnDestination() {
-  return window.history.state?.fromDiscover === true ? 'Discover' : 'library';
+const readerOriginLabels: Partial<Record<View, string>> = {
+  discover: 'Discover',
+  library: 'library',
+  'reading-list': 'Reading List',
+  bookmarks: 'Bookmarks',
+  'all-documents': 'All Documents',
+};
+
+function readerOriginLabel() {
+  const state = window.history.state;
+  const origin = state?.readerOrigin;
+  if (typeof origin === 'string' && Object.prototype.hasOwnProperty.call(readerOriginLabels, origin)) return readerOriginLabels[origin as View];
+  if (state?.fromDiscover === true) return 'Discover';
+  if (state?.fromFilteredLibrary === true) return 'library';
 }
 
-export function readerReturnsByHistory() {
-  return window.history.state?.fromDiscover === true || window.history.state?.fromFilteredLibrary === true;
+export function readerReturnDestination() {
+  return readerOriginLabel() ?? 'library';
+}
+
+export function returnFromReader() {
+  if (readerOriginLabel()) window.history.back();
+  else navigate({ kind: 'view', view: 'library' }, { replace: true });
 }

@@ -17,7 +17,9 @@
     </script>
     <style>
 :root {
-  --app-bg: #f8f4e9;
+  --app-bg-light: #f8f4e9;
+  --app-bg-dark: #0a2218;
+  --app-bg: var(--app-bg-light);
   --app-ink: #242c21;
   --app-muted: #55594b;
   --app-accent: #805019;
@@ -34,7 +36,7 @@
   color-scheme: light;
 }
 :root[data-app-theme="dark"] {
-  --app-bg: #0a2218;
+  --app-bg: var(--app-bg-dark);
   --app-ink: #fff4df;
   --app-muted: #d1d3bb;
   --app-accent: #f0bd73;

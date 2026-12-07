@@ -30,7 +30,7 @@ const shared = {
   ...demo, id: '53000000-0000-4000-8000-000000000008', title: 'Shared Astronomy',
   category: 'Science', origin: 'user_upload', uploaded_by: uploader,
 };
-const ownUpload = { ...shared, id: '53000000-0000-4000-8000-000000000009', title: 'My Astronomy Notes', uploaded_by: account };
+const ownUpload = { ...shared, id: '53000000-0000-4000-8000-000000000009', title: 'My Astronomy Notes', uploaded_by: account, file_format: 'pdf' };
 const categories = [
   { id: 'fiction', slug: 'fiction', label: 'Fiction', sort_order: 10, active: true },
   { id: 'science', slug: 'science', label: 'Science', sort_order: 20, active: true },
@@ -50,6 +50,14 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript(initial => {
     if (location.origin !== 'null') localStorage.setItem('sb-127-auth-token', JSON.stringify(initial));
+    window.discoverAudioStarts = 0;
+    for (const [prototype, method] of [[HTMLMediaElement.prototype, 'play'], [AudioContext.prototype, 'createOscillator']]) {
+      const original = prototype[method];
+      prototype[method] = function (...args) {
+        window.discoverAudioStarts++;
+        return original.apply(this, args);
+      };
+    }
   }, session);
 
   const reads = [];
@@ -103,6 +111,9 @@ try {
         response = [{ ...book, can_save: book === shared, is_saved: book === shared && saved }];
       }
     }
+    if (path.endsWith('/reading_progress')) {
+      response = [{ id: ownUpload.id, user_id: account, document_id: ownUpload.id, scroll_percent: 0.4 }];
+    }
     if (path.endsWith('/document_reading_statuses')) {
       response = Array.from(statuses, ([document_id, status]) => ({ document_id, status }));
     }
@@ -120,9 +131,14 @@ try {
       return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/documents')) {
-      libraryReads += 1;
-      const id = new URL(request.url()).searchParams.get('id');
-      response = id ? [demo, shared].filter(book => `eq.${book.id}` === id) : [demo, shared];
+      const params = new URL(request.url()).searchParams;
+      if (params.get('select') === 'id,chapter_count') {
+        response = [{ id: ownUpload.id, chapter_count: ownUpload.chapter_count }];
+      } else {
+        libraryReads += 1;
+        const id = params.get('id');
+        response = id ? [demo, shared].filter(book => `eq.${book.id}` === id) : [demo, shared];
+      }
     }
     if (path.endsWith('/document_library_memberships')) {
       if (request.method() === 'POST') {
@@ -145,10 +161,19 @@ try {
   const discover = page.getByRole('button', { name: 'Discover', exact: true });
   await discover.waitFor();
   assert.equal(reads.length, 0);
+  const header = page.getByRole('navigation', { name: 'Main navigation' });
+  assert(await header.evaluate(nav => {
+    const { width } = nav.getBoundingClientRect();
+    const links = nav.querySelector('.app-header-navigation').getBoundingClientRect();
+    const tools = nav.querySelector('.theme-toggle').getBoundingClientRect();
+    return width === innerWidth && tools.left - links.right > 100;
+  }));
   await discover.click();
   await page.getByRole('heading', { name: 'Featured Picks' }).waitFor();
   const coverTrack = page.getByRole('group', { name: 'Featured book covers' });
   await coverTrack.waitFor();
+  await coverTrack.locator('.discover-pick[data-position="0"]').hover();
+  assert.equal(await page.locator('[data-discover-music]').count(), 0);
   const featureTitle = page.locator('.discover-feature-title h3');
   await featureTitle.hover();
   assert.equal(await page.getByRole('tooltip').count(), 0, 'A title that fits does not show a tooltip');
@@ -169,6 +194,33 @@ try {
   await page.getByRole('heading', { name: 'Science', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Fiction', exact: true }).waitFor();
   const recent = page.getByRole('region', { name: 'Recently added' });
+  const categoryTile = page.locator('#discover-categories .discover-category').filter({ hasText: 'Science' });
+  const firstBookTile = recent.locator('.discover-book-card').first();
+  const featuredTile = coverTrack.locator('.discover-pick[data-position="0"]');
+  const itemAppearance = tile => tile.evaluate(element => {
+    const { backgroundColor, borderColor, boxShadow, translate } = getComputedStyle(element);
+    return { backgroundColor, borderColor, boxShadow, translate };
+  });
+  for (const tile of [categoryTile, firstBookTile, featuredTile]) {
+    await tile.waitFor();
+    assert.notEqual((await itemAppearance(tile)).boxShadow, 'none');
+  }
+  await categoryTile.hover();
+  assert.equal((await itemAppearance(categoryTile)).translate, 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const tile of [categoryTile, firstBookTile, featuredTile]) {
+    await tile.hover();
+    await page.waitForFunction(() => {
+      const item = [...document.querySelectorAll('.discover-pick:hover, .discover-category:hover, .discover-book-card:hover')].at(-1);
+      return item && getComputedStyle(item).translate.startsWith('0px -5px');
+    });
+    assert.equal((await itemAppearance(tile)).borderColor, 'rgb(128, 80, 25)');
+  }
+  assert.equal(await page.evaluate(() => window.discoverAudioStarts), 0);
+  const categoryRail = page.locator('#discover-categories');
+  assert.equal(await categoryRail.locator('.discover-rail-track').evaluate(track => parseFloat(getComputedStyle(track).gap)), 12.4);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(4, 4);
   const scienceRail = page.getByRole('region', { name: 'Science', exact: true });
   const ownedCard = scienceRail.locator('article').filter({ hasText: ownUpload.title });
   await ownedCard.getByText('My Upload', { exact: true }).waitFor();
@@ -178,12 +230,21 @@ try {
   const detailsTarget = recent.getByRole('button', { name: /^Shared Astronomy/ });
   await detailsTarget.hover();
   assert.equal(await page.getByRole('tooltip').count(), 0, 'Rail cards have no hover tooltip');
+  const chipSurface = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
+  assert.equal(await chipSurface(saveButton(recent)), 'rgb(255, 252, 243)');
+  await saveButton(recent).hover();
+  assert.equal(await chipSurface(saveButton(recent)), 'rgb(234, 230, 215)');
   await saveButton(recent).click();
   const undo = recent.getByRole('button', { name: 'Added to library Undo: Shared Astronomy' });
+  assert.equal(await chipSurface(undo), 'rgb(234, 230, 215)');
   await undo.click();
   await saveButton(recent).click();
   await undo.waitFor();
   await removeButton(recent).waitFor();
+  await page.mouse.move(4, 4);
+  assert.equal(await chipSurface(removeButton(recent)), 'rgb(255, 252, 243)');
+  await removeButton(recent).hover();
+  assert.equal(await chipSurface(removeButton(recent)), 'rgb(234, 230, 215)');
   await removeButton(scienceRail).waitFor();
   await removeButton(scienceRail).click();
   await saveButton(recent).waitFor();
@@ -215,6 +276,42 @@ try {
     assert.deepEqual(palette, theme === 'dark'
       ? ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(235, 180, 118)']
       : ['rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(128, 80, 25)']);
+    const categoryPalette = await itemAppearance(categoryTile);
+    assert.equal(categoryPalette.backgroundColor, theme === 'dark' ? 'rgb(23, 56, 41)' : 'rgb(255, 252, 243)');
+    assert.equal(categoryPalette.borderColor, theme === 'dark' ? 'rgb(83, 103, 88)' : 'rgb(215, 204, 175)');
+    const readWithProgress = ownedCard.getByRole('button', { name: 'Continue Reading 40%', exact: true });
+    await readWithProgress.waitFor();
+    const cardPalette = await ownedCard.evaluate(card => {
+      const style = (selector, pseudo) => getComputedStyle(card.querySelector(selector), pseudo);
+      const read = style('.discover-book-read');
+      return {
+        surface: getComputedStyle(card).backgroundColor,
+        radius: getComputedStyle(card).borderTopLeftRadius,
+        coverRadius: style('.discover-cover').borderTopLeftRadius,
+        border: getComputedStyle(card).borderColor,
+        title: style('.discover-book-copy strong').color,
+        author: style('.discover-book-author').color,
+        category: style('.discover-book-meta b').color,
+        fade: style('.discover-cover', '::after').backgroundImage,
+        read: read.backgroundImage,
+        readInk: read.color,
+        badge: style('.discover-own-upload').backgroundColor,
+      };
+    });
+    const dark = theme === 'dark';
+    const surface = dark ? 'rgb(8, 39, 27)' : 'rgb(255, 255, 255)';
+    assert.equal(cardPalette.radius, '28px');
+    assert.equal(cardPalette.coverRadius, '27px');
+    assert.equal(cardPalette.surface, surface);
+    assert.equal(cardPalette.border, dark ? 'rgb(231, 212, 161)' : 'rgb(215, 204, 175)');
+    assert.equal(cardPalette.title, dark ? 'rgb(255, 244, 223)' : 'rgb(36, 44, 33)');
+    assert.equal(cardPalette.author, dark ? 'rgb(255, 244, 223)' : 'rgb(85, 89, 75)');
+    assert.equal(cardPalette.category, dark ? 'rgb(255, 209, 115)' : 'rgb(128, 80, 25)');
+    assert.ok(cardPalette.fade.includes(surface));
+    assert.equal(cardPalette.badge, dark ? surface : 'rgb(255, 252, 243)');
+    assert.equal(cardPalette.readInk, dark ? 'rgb(10, 34, 24)' : 'rgb(255, 255, 255)');
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(235, 180, 118) 40%' : 'rgb(128, 80, 25) 40%'));
+    assert.ok(cardPalette.read.includes(dark ? 'rgb(248, 244, 233) 40%' : 'rgb(10, 34, 24) 40%'));
     const [chrome, , primary] = palette;
     const [border, ink, hover, activeInk] = theme === 'dark'
       ? ['rgb(54, 82, 65)', 'rgb(209, 211, 187)', 'rgb(18, 47, 34)', 'rgb(35, 25, 15)']
@@ -273,6 +370,11 @@ try {
   const turn = await page.evaluate(() => window.featuredTurn);
   assert.ok(turn.selected.every(index => index === '0' || index === '2'), 'A two-place selection takes one turn');
   assert.ok(turn.widest <= 1360, 'Moving cards do not create horizontal page overflow');
+  await page.mouse.move(4, 4);
+  await page.waitForFunction(() => {
+    const active = document.querySelector('.discover-pick[data-position="0"]');
+    return active && !active.getAnimations().length;
+  });
   const geometry = await coverTrack.evaluate(track => {
     const card = track.querySelector('[data-position="0"]');
     const neighbor = track.querySelector('[data-position="1"]');
@@ -410,6 +512,8 @@ try {
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
   await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
+  const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
+  await bookActions.click();
   const readerStatus = page.getByRole('combobox', { name: `Reading status for ${demo.title}` });
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'reading',
     `Reading status for ${demo.title}`);
@@ -417,10 +521,12 @@ try {
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
     `Reading status for ${demo.title}`);
 
+  await page.getByRole('button', { name: 'Close book actions', exact: true }).click();
   await page.getByRole('button', { name: 'Back to Discover', exact: true }).click();
   await page.waitForURL('**/discover?q=No+matches&category=science&origin=user_upload&format=txt');
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
+  await bookActions.click();
   await readerStatus.waitFor();
   await page.waitForFunction(label => document.querySelector(`select[aria-label="${label}"]`)?.value === 'finished',
     `Reading status for ${demo.title}`);

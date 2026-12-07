@@ -11,14 +11,14 @@ export function ImportMenu({ onUpload, onOnlineLibrary }: ImportMenuProps) {
 
   return (
     <div className="relative" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button type="button" ref={triggerRef} aria-expanded={open} aria-controls={open ? id : undefined}
+      <button type="button" ref={triggerRef} aria-label="Import Books" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setOpen((v) => !v)}
         className="app-header-trigger flex items-center gap-2 p-1 pr-2 rounded-full text-sm font-medium"
       >
         <span className="app-header-trigger-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full">
           <Import aria-hidden="true" className="w-4 h-4" />
         </span>
-        Import Books
+        <span className="hidden sm:inline">Import Books</span>
         <ChevronDown aria-hidden="true" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 

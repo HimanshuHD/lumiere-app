@@ -22,5 +22,46 @@ export const epub=zip({
   'two.xhtml':'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><h1>Second chapter</h1><p>Next chapter regression.</p></body></html>',
 });
 const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>','<< /Length 0 >>\nstream\n\nendstream','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>'];
-let source='%PDF-1.4\n';const offsets=[0];objects.forEach((object,i)=>{offsets.push(source.length);source+=`${i+1} 0 obj\n${object}\nendobj\n`;});const xref=source.length;source+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`+offsets.slice(1).map(o=>`${String(o).padStart(10,'0')} 00000 n \n`).join('')+`trailer\n<< /Size ${objects.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-export const pdf=Buffer.from(source);
+function makePdf(objects) {
+  let source = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = source.length;
+    source += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const xref = source.length;
+  source += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  source += offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  source += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source);
+}
+export const pdf = makePdf(objects);
+
+const blankPage = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 7 0 R >>';
+export const outlinedPdf = makePdf([
+  '<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>',
+  blankPage, blankPage, blankPage.replace('300 400', '550 400'), blankPage,
+  '<< /Length 0 >>\nstream\n\nendstream',
+  '<< /Type /Outlines /First 9 0 R /Last 11 0 R /Count 3 >>',
+  '<< /Title (Part one) /Parent 8 0 R /First 10 0 R /Last 10 0 R /Count 1 /Next 11 0 R /Dest [3 0 R /Fit] >>',
+  '<< /Title (Section two) /Parent 9 0 R /Dest [4 0 R /Fit] >>',
+  '<< /Title (Part two) /Parent 8 0 R /Prev 9 0 R /Dest [5 0 R /Fit] >>',
+]);
+
+const longPageCount = 129;
+const longPages = Array.from({ length: longPageCount }, (_, index) => {
+  const box = index % 3 === 1 ? '720 300' : '320 560';
+  const rotation = index % 3 === 2 ? '/Rotate 90' : '';
+  const stream = `BT /F1 18 Tf 32 100 Td (Fixture page ${index + 1}) Tj ET\n`;
+  return [
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box}] ${rotation} /Resources << /Font << /F1 3 0 R >> >> /Contents ${index * 2 + 5} 0 R >>`,
+    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+  ];
+});
+export const longMixedPdf = makePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  `<< /Type /Pages /Count ${longPageCount} /Kids [${longPages.map((_, index) => `${index * 2 + 4} 0 R`).join(' ')}] >>`,
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ...longPages.flat(),
+]);

@@ -1,123 +1,313 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdf-viewer.css';
-import { ChevronLeft, ChevronRight, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
-import { usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
+import './reader-workspace.css';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { BookOpen, ChevronLeft, ChevronRight, Loader2, Maximize, Moon, MoveHorizontal, MoveVertical, Sun, ZoomIn, ZoomOut } from 'lucide-react';
+import { pdfPageGap, usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
+import { PdfPageCanvas } from './PdfPageCanvas';
 
-export function PdfViewer(props: PdfViewerProps) {
-  const { url, title } = props;
-  const { pageRef, textRef, linksRef, hasText, linkError, canvasRef, canvasAreaRef, pageNum, totalPages, displayScale, fitMode, fitToWidth, loading, error, rendering, renderError, setLoadAttempt, setRenderAttempt, adjustZoom, goToPage } = usePdfController(props);
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-[calc(100vh-7rem)]">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 aria-hidden="true" className="w-8 h-8 text-amber-700 animate-spin" />
-          <p className="text-sm text-stone-600">Loading PDF...</p>
-        </div>
-      </div>
-    );
-  }
+const wheelTurnThreshold = 36;
+const wheelGestureGap = 180;
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-[calc(100vh-7rem)] px-4">
-        <div className="text-center max-w-md">
-          <p role="alert" className="text-red-600 text-sm font-medium mb-2">Failed to load PDF</p>
-          <p className="text-stone-600 text-xs">{error}</p>
-          <button
-            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-            className="block mx-auto mt-4 px-4 py-2 rounded-lg bg-amber-700 text-white text-sm hover:bg-amber-800"
-          >
-            Retry loading PDF
-          </button>
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 mt-4 px-4 py-2 text-sm font-medium text-white bg-amber-700 hover:bg-amber-800 rounded-lg transition-all"
-          >
-            Open in new tab
-          </a>
-        </div>
-      </div>
-    );
+function PdfNumberInput({ label, value, onCommit, suffix, suffixLabel, digits = 3 }: {
+  label: string;
+  value: number;
+  onCommit: (value: number) => void;
+  suffix?: string;
+  suffixLabel?: string;
+  digits?: number;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function commit() {
+    const text = draft?.trim();
+    if (text && /^-?\d+(\.\d+)?$/.test(text)) onCommit(Number(text));
+    setDraft(null);
   }
 
   return (
-    <div
-      className="flex flex-col h-[calc(100vh-7rem)]"
-      role="region"
-      aria-busy={rendering}
-      aria-label={`${title} PDF reader`}
-    >
-      {/* PDF controls bar */}
-      <div className="flex flex-wrap items-center justify-center gap-3 py-2 bg-white border-b border-stone-200 flex-shrink-0">
-        <button
-          onClick={() => goToPage(pageNum - 1)}
-          aria-label="Previous PDF page"
-          disabled={pageNum <= 1}
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        >
-          <ChevronLeft aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <span className="text-sm text-stone-600 font-medium min-w-[80px] text-center">
-          {pageNum} / {totalPages}
-        </span>
-        <button
-          onClick={() => goToPage(pageNum + 1)}
-          aria-label="Next PDF page"
-          disabled={pageNum >= totalPages}
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        >
-          <ChevronRight aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <div className="w-px h-5 bg-stone-200 mx-1" />
-        <button
-          onClick={() => adjustZoom(-0.2)}
-          aria-label="Zoom out"
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
-        >
-          <ZoomOut aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <span className="text-xs text-stone-600 min-w-[40px] text-center">{Math.round(displayScale * 100)}%</span>
-        <button
-          onClick={() => adjustZoom(0.2)}
-          aria-label="Zoom in"
-          className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors"
-        >
-          <ZoomIn aria-hidden="true" className="w-4 h-4" />
-        </button>
-        <button
-          onClick={fitToWidth}
-          aria-pressed={fitMode === 'width'}
-          className="px-2 py-1 rounded text-xs text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-200"
-        >
-          Fit width
-        </button>
-      </div>
+    <label className="reader-number-field">
+      <input type="text" inputMode="numeric" aria-label={label} value={draft ?? value} style={{ inlineSize: `${digits + 0.25}ch` }}
+        onFocus={event => event.currentTarget.select()}
+        onChange={event => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={event => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+          if (event.key === 'Escape' && draft !== null) {
+            event.stopPropagation();
+            setDraft(null);
+          }
+        }} />
+      {suffix && <span aria-hidden="true">{suffix}</span>}
+      {suffixLabel && <span className="sr-only">{suffixLabel}</span>}
+    </label>
+  );
+}
 
-      {renderError && (
-        <div role="alert" className="bg-red-50 border-b border-red-200 p-3 text-sm text-red-800 text-center">
-          <p>Could not render this PDF page: {renderError}</p>
-          <button
-            onClick={() => setRenderAttempt((attempt) => attempt + 1)}
-            className="mt-2 rounded-lg bg-red-700 px-3 py-1.5 text-white hover:bg-red-600"
-          >
-            Retry rendering page
-          </button>
-        </div>
+export function PdfViewer(props: PdfViewerProps & {
+  controlsTarget?: HTMLElement | null;
+  dark?: boolean;
+  onToggleTheme?: () => void;
+  requestedPage?: { page: number } | null;
+  onPageChange?: (page: number, total: number) => void;
+}) {
+  const { url, title, controlsTarget, dark, onToggleTheme, requestedPage, onPageChange } = props;
+  const embedded = controlsTarget !== undefined;
+  const viewerLayout = embedded ? 'h-full min-h-0' : 'h-[calc(100vh-7rem)]';
+  const pdf = usePdfController(props);
+  const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
+  const listRef = useRef<HTMLDivElement>(null);
+  const lastRequest = useRef<typeof requestedPage>(null);
+  const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
+  const turnDirection = useRef<-1 | 1>();
+  const wheelGesture = useRef({ lastEvent: -Infinity, distance: 0, turned: false });
+  const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
+  const firstRow = continuous ? 1 : rowStart;
+  const rows = useMemo(() => {
+    const count = continuous ? Math.ceil(totalPages / columns) : totalPages ? 1 : 0;
+    return Array.from({ length: count }, (_, index) => {
+      const start = firstRow + index * columns;
+      return Array.from({ length: Math.min(columns, totalPages - start + 1) }, (_, offset) => start + offset);
+    });
+  }, [columns, continuous, firstRow, totalPages]);
+
+  useLayoutEffect(() => {
+    if (totalPages) onPageChange?.(page, totalPages);
+  }, [page, totalPages, onPageChange]);
+
+  useEffect(() => {
+    if (!document || !requestedPage || lastRequest.current === requestedPage) return;
+    lastRequest.current = requestedPage;
+    goToPage(requestedPage.page);
+  }, [document, requestedPage, goToPage]);
+
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    if (!area || !viewport.width) return;
+    const previous = anchor.current;
+    const reposition = previous?.target !== target || previous.viewport !== viewport;
+    const active = reposition && previous?.target !== target ? target.page : page;
+    const row = Math.floor((active - 1) / columns);
+    const item = listRef.current?.children.item(continuous ? row : 0) as HTMLElement | null;
+    const top = continuous && item ? item.offsetTop : 0;
+
+    if (reposition) {
+      area.scrollTop = top;
+      area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
+    } else if (previous.row === row && top !== previous.top) {
+      // Replacing estimated sizes above the reader must keep the same point in the current row.
+      area.scrollTop = top + previous.offset;
+    }
+    anchor.current = { target, viewport, row, top, offset: area.scrollTop - top };
+    if (previous?.row !== row && turnDirection.current && item) {
+      const direction = turnDirection.current;
+      turnDirection.current = undefined;
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        item.animate([{ transform: `translateY(${direction * 18}px)`, opacity: 0.65 }, { transform: 'none', opacity: 1 }],
+          { duration: 170, easing: 'ease-out' });
+      }
+    }
+  }, [areaRef, columns, continuous, page, pdf.sizes, target, viewport]);
+
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || continuous || pdf.scaleMode !== 'page') return;
+
+    function handleWheel(event: WheelEvent) {
+      const { deltaMode, deltaX, deltaY } = event;
+      if (!area || !isFittedPage(area) || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+      event.preventDefault();
+
+      // Trackpad inertia emits more wheel events after the gesture has already turned a page.
+      const gesture = wheelGesture.current;
+      if (event.timeStamp - gesture.lastEvent > wheelGestureGap) {
+        gesture.distance = 0;
+        gesture.turned = false;
+      }
+      gesture.lastEvent = event.timeStamp;
+      if (gesture.turned) return;
+
+      const unit = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : deltaMode === WheelEvent.DOM_DELTA_PAGE ? area.clientHeight : 1;
+      gesture.distance += deltaY * unit;
+      if (Math.abs(gesture.distance) < wheelTurnThreshold) return;
+      gesture.turned = true;
+      turnPage(gesture.distance < 0 ? -1 : 1, true);
+    }
+
+    area.addEventListener('wheel', handleWheel, { passive: false });
+    return () => area.removeEventListener('wheel', handleWheel);
+  });
+
+  const areaWidthReady = viewport.width > 0;
+  if (!document) {
+    return (
+      <div className={`flex items-center justify-center px-4 ${viewerLayout}`}>
+        {pdf.error ? <div className="text-center">
+          <p role="alert">Failed to load PDF. {pdf.error}</p>
+          <button type="button" className="mt-3 underline" onClick={pdf.retry}>Retry loading PDF</button>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="ml-4 underline">Open in new tab</a>
+        </div> : <div className="flex flex-col items-center gap-3" role="status">
+          <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin" />
+          <p>Loading PDF…</p>
+        </div>}
+      </div>
+    );
+  }
+
+  function activateVisiblePage() {
+    const area = areaRef.current;
+    const pages = listRef.current?.children;
+    if (!continuous || !area || !pages?.length) return;
+    // Resizing can clamp scrollTop before the new layout restores the current page.
+    if (area.clientWidth !== viewport.width || area.clientHeight !== viewport.height) return;
+    // Find the first page whose bottom is below the viewport's top reading edge.
+    let low = 0;
+    let high = pages.length - 1;
+    const readingEdge = area.scrollTop + pdfPageGap;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const item = pages[middle] as HTMLElement;
+      if (item.offsetTop + item.offsetHeight > readingEdge) high = middle;
+      else low = middle + 1;
+    }
+    const firstPage = low * columns + 1;
+    // Stay on the chosen leaf while its spread is still visible.
+    if (page < firstPage || page >= firstPage + columns) goToPage(firstPage, false);
+    else if (anchor.current?.row === low) anchor.current.offset = area.scrollTop - anchor.current.top;
+  }
+
+  function isFittedPage(area: HTMLDivElement) {
+    return !continuous && pdf.scaleMode === 'page' &&
+      area.scrollHeight <= area.clientHeight + 1 && area.scrollWidth <= area.clientWidth + 1;
+  }
+
+  function turnPage(direction: -1 | 1, animate: boolean) {
+    if (direction === -1 ? rowStart <= 1 : rowEnd >= totalPages) return;
+    if (animate) turnDirection.current = direction;
+    goToPage(direction === -1 ? rowStart - columns : rowEnd + 1);
+  }
+
+  function handleReadingKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const { clientWidth, scrollWidth } = event.currentTarget;
+    const canPan = pdf.scaleMode === 'manual' && scrollWidth > clientWidth;
+    const fittedPage = isFittedPage(event.currentTarget);
+    const previous = (!canPan && event.key === 'ArrowLeft') || (!continuous && event.key === 'PageUp') ||
+      (fittedPage && event.key === 'ArrowUp');
+    const next = (!canPan && event.key === 'ArrowRight') || (!continuous && event.key === 'PageDown') ||
+      (fittedPage && event.key === 'ArrowDown');
+
+    if (event.key === 'Home') goToPage(1);
+    else if (event.key === 'End') goToPage(totalPages);
+    else if (previous) turnPage(-1, fittedPage);
+    else if (next) turnPage(1, fittedPage);
+    else return;
+    event.preventDefault();
+  }
+
+  const viewControls = [
+    { label: 'Fit width', Icon: MoveHorizontal, active: pdf.scaleMode === 'width', action: () => pdf.changeView({ mode: 'width' }) },
+    { label: 'Fit page', Icon: Maximize, active: pdf.scaleMode === 'page', action: () => pdf.changeView({ mode: 'page' }) },
+    { label: 'Two-page view', Icon: BookOpen, active: spread, action: () => pdf.toggleLayout('spread') },
+    { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
+  ];
+  const rail = (
+    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} style={embedded ? { insetInlineEnd: viewport.gutter + 8 } : undefined} role="group" aria-label="PDF view controls">
+      {viewControls.map(({ label, Icon, active, action }) => (
+        <button key={label} type="button" className="reader-fit-button" aria-label={label}
+          data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>
+          <Icon aria-hidden="true" />
+          {!embedded && <span>{label}</span>}
+        </button>
+      ))}
+      {onToggleTheme && (
+        <button type="button" className="reader-fit-button" onClick={onToggleTheme}
+          data-tooltip={embedded ? (dark ? 'Light mode' : 'Dark mode') : undefined}
+          aria-label={dark ? 'Switch to light reader theme' : 'Switch to dark reader theme'}>
+          {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+          {!embedded && <span>{dark ? 'Light mode' : 'Dark mode'}</span>}
+        </button>
       )}
-      <div className="h-5 flex-shrink-0">
-        {rendering && <p role="status" className="text-center text-xs text-stone-600">Rendering page…</p>}
+    </div>
+  );
+  const canTurnBack = rowStart > 1;
+  const canTurnForward = rowEnd < totalPages;
+  const controls = (
+    <div className="reader-pdf-navigation">
+      <div className="reader-page-controls" role="group" aria-label="PDF page navigation">
+        <button type="button" aria-label="Previous PDF page" className="reader-icon-button" disabled={!canTurnBack}
+          onClick={() => goToPage(rowStart - columns)}>
+          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <div className="reader-page-number">
+          <PdfNumberInput label="Current PDF page" value={page} onCommit={goToPage}
+            digits={Math.max(2, String(totalPages).length)} suffix={` / ${totalPages}`} suffixLabel={`Total pages: ${totalPages}`} />
+        </div>
+        <button type="button" aria-label="Next PDF page" className="reader-icon-button" disabled={!canTurnForward}
+          onClick={() => goToPage(rowEnd + 1)}>
+          <ChevronRight aria-hidden="true" className="h-4 w-4" />
+        </button>
       </div>
+      <div className="reader-page-controls" role="group" aria-label="PDF zoom">
+        <button type="button" aria-label="Zoom out" className="reader-icon-button" disabled={zoom <= pdf.minZoom}
+          onClick={() => pdf.changeZoom(zoom - 0.2)}>
+          <ZoomOut aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <div className="reader-page-number">
+          <PdfNumberInput label="PDF zoom percentage" value={Math.round(zoom * 100)} suffix="%"
+            onCommit={percent => pdf.changeZoom(percent / 100)} />
+        </div>
+        <button type="button" aria-label="Zoom in" className="reader-icon-button" disabled={zoom >= 3}
+          onClick={() => pdf.changeZoom(zoom + 0.2)}>
+          <ZoomIn aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
 
-      {hasText === false && !rendering && <p role="status" className="p-2 text-sm text-stone-700">This page has no extractable text. It may be an image; text selection and screen-reader text are unavailable.</p>}
-      {linkError && <p role="alert" className="p-2 text-sm text-red-700">{linkError}</p>}
-      {/* Coordinated canvas, selectable text and document links */}
-      <div ref={canvasAreaRef} className="flex-1 overflow-auto bg-stone-100 p-4" style={{ scrollbarGutter: 'stable' }}>
-        <div ref={pageRef} className="pdf-page relative mx-auto bg-white shadow-lg" style={{width:"fit-content"}}>
-          <canvas ref={canvasRef} aria-hidden="true" className="block" />
-          <div ref={textRef} />
-          <div ref={linksRef} />
+  return (
+    <div className={`reader-pdf relative flex flex-col ${viewerLayout}`} role="region"
+      aria-busy={!areaWidthReady || busyPages.has(page)} aria-label={`${title} PDF reader`}>
+      {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
+      {rail}
+      <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
+        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
+        <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
+          {rows.map((row, index) => {
+            const last = continuous && index === rows.length - 1;
+            const rowScale = pdf.scaleForRow(row);
+            const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
+            return (
+              <div className="pdf-page-row" key={row[0]} style={{
+                gap: pdfPageGap,
+                marginBottom: last ? Math.max(0, viewport.height - rowHeight) : undefined,
+              }}>
+                {row.map(number => {
+                  const size = pdf.sizes[number] ?? pdf.defaultSize;
+                  const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
+                  return (
+                    <div className="pdf-page-slot" key={number} data-pdf-page={number}
+                      style={{ width: size.width * rowScale, height: size.height * rowScale }}>
+                      {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
+                        onNavigate={goToPage} onOpened={props.onOpened}
+                        onBusy={busy => setBusyPages(current => {
+                          if (current.has(number) === busy) return current;
+                          const next = new Set(current);
+                          if (busy) next.add(number); else next.delete(number);
+                          return next;
+                        })} />}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

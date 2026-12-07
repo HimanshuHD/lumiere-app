@@ -34,7 +34,7 @@ function pose(position: number) {
   const depth = [18, -78, -125, -290][slot];
   const tilt = [0, -26, -37, -55][slot] * side;
   const scale = [1, 0.94, 0.87, 0.6][slot];
-  return `translate3d(calc(-50% + ${x}%), -50%, ${depth}px) rotateY(${tilt}deg) scale(${scale})`;
+  return `translate3d(calc(-50% + ${x}% + ${slot * side * 2}px), -50%, ${depth}px) rotateY(${tilt}deg) scale(${scale})`;
 }
 
 function frame(position: number): Keyframe {
