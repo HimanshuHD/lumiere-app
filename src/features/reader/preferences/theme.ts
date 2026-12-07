@@ -6,8 +6,9 @@ export const fontSizeMap: Record<FontSize, string> = {
 };
 
 export const lineHeightMap: Record<LineSpacing, string> = {
-  comfortable: 'leading-loose',
-  compact: 'leading-relaxed',
+  comfortable: 'leading-relaxed',
+  compact: 'leading-normal',
+  spacious: 'leading-loose',
 };
 
 export interface ThemeColors {
