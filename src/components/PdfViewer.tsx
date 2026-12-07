@@ -276,38 +276,40 @@ export function PdfViewer(props: PdfViewerProps & {
       aria-busy={!areaWidthReady || busyPages.has(page)} aria-label={`${title} PDF reader`}>
       {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
       {rail}
-      <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
-        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
-        <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
-          {rows.map((row, index) => {
-            const last = continuous && index === rows.length - 1;
-            const rowScale = pdf.scaleForRow(row);
-            const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
-            return (
-              <div className="pdf-page-row" key={row[0]} style={{
-                gap: pdfPageGap,
-                marginBottom: last ? Math.max(0, viewport.height - rowHeight) : undefined,
-              }}>
-                {row.map(number => {
-                  const size = pdf.sizes[number] ?? pdf.defaultSize;
-                  const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
-                  return (
-                    <div className="pdf-page-slot" key={number} data-pdf-page={number}
-                      style={{ width: size.width * rowScale, height: size.height * rowScale }}>
-                      {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
-                        onNavigate={goToPage} onOpened={props.onOpened}
-                        onBusy={busy => setBusyPages(current => {
-                          if (current.has(number) === busy) return current;
-                          const next = new Set(current);
-                          if (busy) next.add(number); else next.delete(number);
-                          return next;
-                        })} />}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+      <div className="reader-pdf-scroll-frame">
+        <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
+          tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
+          <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
+            {rows.map((row, index) => {
+              const last = continuous && index === rows.length - 1;
+              const rowScale = pdf.scaleForRow(row);
+              const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
+              return (
+                <div className="pdf-page-row" key={row[0]} style={{
+                  gap: pdfPageGap,
+                  marginBottom: last ? Math.max(0, viewport.height - rowHeight) : undefined,
+                }}>
+                  {row.map(number => {
+                    const size = pdf.sizes[number] ?? pdf.defaultSize;
+                    const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
+                    return (
+                      <div className="pdf-page-slot" key={number} data-pdf-page={number}
+                        style={{ width: size.width * rowScale, height: size.height * rowScale }}>
+                        {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
+                          onNavigate={goToPage} onOpened={props.onOpened}
+                          onBusy={busy => setBusyPages(current => {
+                            if (current.has(number) === busy) return current;
+                            const next = new Set(current);
+                            if (busy) next.add(number); else next.delete(number);
+                            return next;
+                          })} />}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

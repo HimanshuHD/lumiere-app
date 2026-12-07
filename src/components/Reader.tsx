@@ -2,7 +2,6 @@ import { readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
-import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
 import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, MoveVertical, Sun, Moon, Coffee } from 'lucide-react';
@@ -33,6 +32,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number } | null>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const closeContents = useRef<HTMLButtonElement>(null);
+  const settingsToggle = useRef<HTMLButtonElement>(null);
+  const closeSettings = useRef<HTMLButtonElement>(null);
   const bookToggle = useRef<HTMLButtonElement>(null);
   const closeBook = useRef<HTMLButtonElement>(null);
   const previousPanel = useRef<typeof panel>(null);
@@ -40,7 +41,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
   const surfaceTheme = (textMode || doc.file_format === 'epub') && settings.theme === 'sepia' ? 'sepia' : readerTheme;
@@ -97,9 +98,11 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
 
   useLayoutEffect(() => {
     if (panel === 'contents') closeContents.current?.focus({ preventScroll: true });
+    if (panel === 'settings') closeSettings.current?.focus({ preventScroll: true });
     if (panel === 'book') closeBook.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'contents') contentsToggle.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'book') bookToggle.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'settings') settingsToggle.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
   }, [panel]);
 
@@ -142,9 +145,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
 
-  const showPageControls = (textMode && !!chapter) || (isEpub && epubMode !== 'continuous');
-  const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
-  const pageCount = textMode ? doc.chapters.length : epubPosition.total;
+  const showPageControls = (textMode && !!chapter) || isEpub;
+  const chapterLabel = textMode ? `${chapterIndex + 1} / ${doc.chapters.length}`
+    : !epubReady ? 'Loading chapter…'
+    : epubPosition.chapter ? `Chapter ${epubPosition.chapter} of ${epubPosition.total}` : 'Supplementary section';
   const showSaveAction = saveState?.status === 'error' || saveState?.status === 'conflict' || (saveState?.storageError && pending);
 
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
@@ -210,8 +214,8 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
-            <span className="reader-page-number" title={textMode ? 'Chapter' : 'Page in book'}>
-              {isEpub && !epubReady ? '– / –' : `${currentPage ?? '–'} / ${pageCount ?? '–'}`}
+            <span className="reader-page-number" title={textMode ? 'Chapter' : undefined} data-epub-chapter={isEpub ? '' : undefined}>
+              {chapterLabel}
             </span>
             {textMode && (
               <button type="button" className="reader-icon-button" aria-label="Next chapter"
@@ -231,8 +235,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           {!focusMode && (
             <>
               {(textMode || isEpub) && (
-                <button type="button" onClick={() => setPanel('settings')} aria-label="Reader settings" title="Reader settings"
-                  aria-expanded={showSettings} className="reader-icon-button">
+                <button ref={settingsToggle} type="button" onClick={() => setPanel(showSettings ? null : 'settings')}
+                  aria-label="Reader settings" title="Reader settings" aria-controls="reader-settings"
+                  aria-expanded={showSettings} data-reader-settings-toggle className="reader-icon-button">
                   <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                 </button>
               )}
@@ -265,14 +270,12 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
       <div className="reader-progress" role="progressbar" aria-label="Reading progress"
         aria-valuenow={Math.round(progress)}><div style={{ width: `${progress}%` }} /></div>
 
-      {/* Typography settings */}
-      {(textMode || isEpub) && showSettings && (
-        <Modal label="Reader settings"
-          className="fixed inset-0 z-50"
-          onClose={() => setPanel(null)}
-        >
-          <div id="reader-settings" className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl p-4 sm:p-5`} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4"><h2 className={`font-semibold ${theme.text}`}>Reader settings</h2><button aria-label="Close reader settings" onClick={() => setPanel(null)} className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
+      <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
+        data-pdf={doc.file_format === 'pdf'}>
+        {(textMode || isEpub) && showSettings && (
+          <section id="reader-settings" role="dialog" aria-labelledby="reader-settings-title"
+            className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl p-4 sm:p-5`}>
+            <div className="flex items-center justify-between mb-4"><h2 id="reader-settings-title" className={`font-semibold ${theme.text}`}>Reader settings</h2><button ref={closeSettings} type="button" aria-label="Close reader settings" onClick={() => setPanel(null)} className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
             <div className="reader-settings-fields">
               <div className="reader-setting-select">
                 <label className="reader-setting-label" htmlFor="reader-setting-typeface">
@@ -303,12 +306,9 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 </fieldset>
               ))}
             </div>
-          </div>
-        </Modal>
-      )}
+          </section>
+        )}
 
-      <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
-        data-pdf={doc.file_format === 'pdf'}>
         <button type="button" ref={contentsToggle} hidden={showToc} onClick={() => setPanel('contents')}
           className="reader-contents-toggle reader-icon-button" aria-label="Open contents" aria-expanded={showToc}
           aria-controls="reader-contents">
@@ -372,17 +372,19 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         {!textMode && doc.file_format === 'epub' && (
           <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme} data-epub-mode={epubMode}>
             {epubPositionWarning && <p role="status" className="reader-epub-warning">{epubPositionWarning}</p>}
-            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth} />}
+            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth}
+              data-loading={!epubReady || epubReflowing} tabIndex={0} role="region" aria-label="EPUB reading area"
+              aria-busy={!epubReady || epubReflowing} />}
             {fileUrl && epubMode !== 'continuous' && (
               <>
                 <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-previous"
-                  aria-label="Previous EPUB page" title="Previous EPUB page" disabled={!epubReady || epubAtStart}
-                  onClick={() => void turnEpubPage('previous')}>
+                  aria-label="Previous EPUB chapter" title="Previous EPUB chapter" disabled={!epubReady || epubReflowing || epubAtStart}
+                  onClick={() => void turnEpubChapter('previous')}>
                   <ChevronLeft aria-hidden="true" />
                 </button>
                 <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-next"
-                  aria-label="Next EPUB page" title="Next EPUB page" disabled={!epubReady || epubAtEnd}
-                  onClick={() => void turnEpubPage('next')}>
+                  aria-label="Next EPUB chapter" title="Next EPUB chapter" disabled={!epubReady || epubReflowing || epubAtEnd}
+                  onClick={() => void turnEpubChapter('next')}>
                   <ChevronRight aria-hidden="true" />
                 </button>
               </>
@@ -407,10 +409,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                   : 'Preparing secure document access...')}
               </p>
             )}
-            {epubLoading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white">
-                <div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
-                <p className="text-sm text-stone-500">Loading EPUB...</p>
+            {fileUrl && !epubError && (epubLoading || !epubReady || epubReflowing) && (
+              <div className="reader-epub-loading absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
+                <div className="h-8 w-8 rounded-full border-2 border-amber-600 border-t-transparent motion-safe:animate-spin" aria-hidden="true" />
+                <p className="text-sm">{epubReflowing ? 'Adjusting EPUB layout…' : 'Loading EPUB…'}</p>
               </div>
             )}
             {epubError && (
