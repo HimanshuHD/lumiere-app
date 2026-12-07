@@ -158,8 +158,10 @@ try{
   assert(await pdfArea.evaluate(element => {
     const area = element.getBoundingClientRect();
     const header = document.querySelector('.reader-header').getBoundingClientRect();
+    const progressBar = document.querySelector('.reader-progress').getBoundingClientRect();
     const canvas = element.querySelector('canvas').getBoundingClientRect();
-    return header.height === 56 && Math.abs(area.top - header.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
+    return header.height === 56 && progressBar.height === 3 && Math.abs(progressBar.top - header.bottom) < 1
+      && Math.abs(area.top - progressBar.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
   }));
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const pdfContents = page.getByRole('complementary', { name: 'Contents' });
