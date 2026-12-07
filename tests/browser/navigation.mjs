@@ -416,16 +416,22 @@ try{
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));
-  const bookPageNumber = page.locator('.reader-page-number[title="Page in book"]');
-  await page.waitForFunction(() => {
-    const [current, total] = document.querySelector('[title="Page in book"]')?.textContent.split(' / ') ?? [];
-    return Number(current) === 1 && Number(total) > 2;
-  });
-  const [, bookTotal] = (await bookPageNumber.innerText()).split(' / ');
-  await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
+  const epubChapter = page.locator('[data-epub-chapter]');
+  const epubArea = page.getByRole('region', { name: 'EPUB reading area' });
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 1 of 2');
+  assert.equal(await epubChapter.innerText(), 'Chapter 1 of 2');
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).click();
+  await page.keyboard.press('PageDown');
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
-  await page.waitForFunction(total => document.querySelector('[title="Page in book"]')?.textContent === `2 / ${total}`, bookTotal);
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await epubArea.press('ArrowRight');
+  await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 2 of 2');
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
@@ -481,8 +487,8 @@ try{
       && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
   });
   const scrollStart = await epubScroller.evaluate(element => element.scrollTop);
-  assert.equal(await page.getByRole('button', { name: 'Next EPUB page', exact: true }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Previous EPUB page', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).count(), 0);
   await epubScroller.hover({ position: { x: 60, y: 80 } });
   await page.mouse.wheel(0, 280);
   await page.waitForFunction(start => document.querySelector('.reader-epub-view .epub-container').scrollTop > start, scrollStart);
@@ -492,10 +498,10 @@ try{
   await secondChapter.waitFor();
   await go('/read/' + fixedEpubId);
   await page.frameLocator('.reader-epub-view iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Next EPUB page', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
   assert(await epubSpread.isDisabled());
   assert(await epubScroll.isDisabled());
-  console.log('PASS: EPUB whole-book pagination, spread, edge scrolling, sepia, and fixed-layout fallback.');
+  console.log('PASS: EPUB chapter navigation, spread, edge scrolling, sepia, and fixed-layout fallback.');
 
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();

@@ -40,7 +40,7 @@ function fixtures(server) { server.middlewares.use(async (req,res,next) => {
       return React.createElement('section',null,
         React.createElement('div',{ref:c.epubViewerRef,style:{width:600,height:400}}),
         React.createElement('p',null,c.epubError|| (c.epubLoading?'EPUB loading':'EPUB ready')),
-        React.createElement('button',{onClick:()=>c.turnEpubPage('next')},'Next EPUB'),
+        React.createElement('button',{onClick:()=>c.turnEpubChapter('next')},'Next EPUB'),
         React.createElement('button',{onClick:()=>setSettings({...settings,fontSize:'large'})},'Larger EPUB'));
     }
     function QA() { const [mode,setMode]=useState('pdf'); return React.createElement(React.Fragment,null,

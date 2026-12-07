@@ -46,7 +46,11 @@ try{
  const open=page.getByRole('button',{name:`Open ${docs[0].title}`,exact:true}).last();await open.focus();await page.keyboard.press('Enter');
  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();await scan('reader-light');
  await page.getByRole('button',{name:'Reader settings',exact:true}).focus();await page.keyboard.press('Enter');
- await page.getByRole('dialog',{name:'Reader settings',exact:true}).waitFor();await scan('reader-settings');
+ const readerSettings = page.getByRole('dialog',{name:'Reader settings',exact:true});
+ await readerSettings.waitFor();
+ assert.equal(await readerSettings.getAttribute('aria-modal'), null);
+ assert.equal(await page.getByRole('button',{name:'Reader settings',exact:true}).getAttribute('aria-expanded'), 'true');
+ await scan('reader-settings');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Switch to dark reader theme',exact:true}).click();
  await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='dark');
