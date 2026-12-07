@@ -432,6 +432,26 @@ try{
   await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
   await secondChapter.waitFor();
   await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 2 of 2');
+  const singleScroller = epubArea.locator('.epub-container');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-epub-mode="single"] .epub-container');
+    return viewport && viewport.scrollHeight > viewport.clientHeight + 100;
+  });
+  await singleScroller.hover({ position: { x: 60, y: 80 } });
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 0);
+  const beforePageDown = await singleScroller.evaluate(element => element.scrollTop);
+  // Focus is still on the reader chrome after the chapter jump.
+  await page.keyboard.press('PageDown');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > top, beforePageDown);
+  const beforeArrowUp = await singleScroller.evaluate(element => element.scrollTop);
+  await epubArea.press('ArrowUp');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop < top, beforeArrowUp);
+  assert.equal(await epubChapter.innerText(), 'Chapter 2 of 2');
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
@@ -445,11 +465,10 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
-  // The iframe can hold several columns. The active column and scrollport must fit the reading area.
   await page.waitForFunction(() => {
     const reader = document.querySelector('.reader-epub-view');
-    const column = parseFloat(reader?.querySelector('iframe')?.contentDocument?.body?.style.columnWidth);
-    return reader && reader.clientWidth <= innerWidth && column > 0 && column <= reader.clientWidth;
+    const viewport = reader?.querySelector('.epub-container');
+    return reader && viewport && reader.clientWidth <= innerWidth && Math.abs(viewport.getBoundingClientRect().width - reader.clientWidth) <= 2;
   });
   await secondChapter.waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -463,17 +482,13 @@ try{
   assert.match(await epubFrame.evaluate(iframe => getComputedStyle(iframe).filter), /sepia/);
   assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'light');
   await epubSepia.click();
-  await page.waitForFunction(() => {
-    const column = parseFloat(document.querySelector('.reader-epub-view iframe')?.contentDocument?.body?.style.columnWidth);
-    return column > 600;
-  });
-  const singleColumnWidth = await epubFrame.evaluate(iframe => parseFloat(iframe.contentDocument.body.style.columnWidth));
-  assert.ok(singleColumnWidth > 0);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view')?.clientWidth > 900);
   await epubSpread.click();
-  await page.waitForFunction(width => {
-    const style = document.querySelector('.reader-epub-view iframe')?.contentDocument?.body?.style;
-    return parseFloat(style?.columnWidth) > 0 && parseFloat(style.columnWidth) < width * 0.75;
-  }, singleColumnWidth);
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const column = parseFloat(reader?.querySelector('iframe')?.contentDocument?.body?.style.columnWidth);
+    return reader && column > 0 && column < reader.clientWidth * 0.75;
+  });
   await secondChapter.waitFor();
   assert.equal(await epubSpread.getAttribute('aria-pressed'), 'true');
   await epubScroll.click();
@@ -504,14 +519,14 @@ try{
   await page.waitForFunction(start => document.querySelector('.reader-epub-view .epub-container').scrollTop > start, scrollStart);
   await epubScroll.click();
   assert.equal(await epubScroll.getAttribute('aria-pressed'), 'false');
-  await page.waitForFunction(() => Boolean(document.querySelector('.reader-epub-view iframe')?.contentDocument?.body?.style.columnWidth));
+  await page.locator('[data-epub-mode="single"] .reader-epub-view[aria-busy="false"]').waitFor();
   await secondChapter.waitFor();
   await go('/read/' + fixedEpubId);
   await page.frameLocator('.reader-epub-view iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
   assert(await epubSpread.isDisabled());
   assert(await epubScroll.isDisabled());
-  console.log('PASS: EPUB chapter navigation, spread, edge scrolling, sepia, and fixed-layout fallback.');
+  console.log('PASS: EPUB chapter scrolling and keyboard movement, spread, edge scrolling, sepia, and fixed-layout fallback.');
 
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();

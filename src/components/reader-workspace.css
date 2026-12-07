@@ -134,7 +134,7 @@
 .reader-stage {
   position: relative;
   z-index: 0;
-  --reader-control-inset: 10px;
+  --reader-control-inset: 12px;
   --sidebar-width: min(21rem, 32%);
   display: flex;
   flex: 1;

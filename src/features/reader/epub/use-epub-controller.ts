@@ -69,6 +69,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     let rendition: EpubRendition | undefined;
     let book: EpubBook | undefined;
     let restorationComplete = false;
+    let scrollsVertically = false;
+    const workspace = container.closest('.reader-workspace');
     let resizeObserver: ResizeObserver | undefined;
     epubInteractionRef.current = false;
 
@@ -90,7 +92,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     };
     const handleReadingKey = (event: KeyboardEvent) => {
       if (!restorationComplete || !rendition || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      if ((event.target as Element | null)?.closest?.('input, select, textarea, button, a, [contenteditable]')) return;
+      if ((event.target as Element | null)?.closest?.('input, select, textarea, [contenteditable]')) return;
+      if (document.querySelector('dialog[open]') || workspace?.querySelector('#reader-settings, .reader-stage[data-sidebar]')) return;
       const metadata = book?.packaging.metadata;
       const rtl = metadata && 'direction' in metadata && metadata.direction === 'rtl';
       const previous = ['ArrowUp', 'PageUp', rtl ? 'ArrowRight' : 'ArrowLeft'].includes(event.key);
@@ -98,9 +101,35 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
       if (!previous && !next) return;
       event.preventDefault();
       epubInteractionRef.current = true;
+      const viewport = scrollsVertically ? container.querySelector<HTMLElement>('.epub-container') : null;
+      if (viewport) {
+        const step = event.key === 'ArrowUp' || event.key === 'ArrowDown' ? 48 : Math.max(48, viewport.clientHeight - 40);
+        const remaining = previous ? viewport.scrollTop : viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+        if (remaining > 1) {
+          viewport.scrollBy({ top: previous ? -step : step, behavior: 'instant' });
+          return;
+        }
+      }
       void (previous ? rendition.prev() : rendition.next()).catch(() => {
         if (!cancelled) setEpubPositionWarning('Could not move to the requested reading position.');
       });
+    };
+
+    const handleOuterReadingKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target !== document.body && target !== document.documentElement && !container.contains(target) &&
+        !workspace?.contains(target) && !target.closest('.reader-header')) return;
+      handleReadingKey(event);
+    };
+
+    const handleFrameWheel = (event: WheelEvent) => {
+      if (!restorationComplete || event.ctrlKey || event.defaultPrevented || !event.deltaY) return;
+      const viewport = container.querySelector<HTMLElement>('.epub-container');
+      if (!viewport) return;
+      event.preventDefault();
+      markScrollInteraction();
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+      viewport.scrollBy({ top: event.deltaY * scale, behavior: 'instant' });
     };
 
     const loadEpub = async () => {
@@ -124,16 +153,17 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         const fixedLayout = book.packaging.metadata.layout === 'pre-paginated' || displayOptions?.fixedLayout === 'true';
         epubFixedLayoutRef.current = fixedLayout;
         setEpubFixedLayout(fixedLayout);
-        const scrolling = !fixedLayout && epubMode === 'continuous';
+        const continuous = !fixedLayout && epubMode === 'continuous';
+        scrollsVertically = !fixedLayout && epubMode !== 'spread';
         setEpubContents(navigation.toc);
         let width = container.clientWidth;
         let height = container.clientHeight;
         rendition = book.renderTo(container, {
-          width: scrolling ? '100%' : width,
-          height: scrolling ? '100%' : height,
+          width: continuous ? '100%' : width,
+          height: continuous ? '100%' : height,
           resizeOnOrientationChange: false,
-          manager: scrolling ? 'continuous' : 'default',
-          flow: scrolling ? 'scrolled-doc' : 'paginated',
+          manager: continuous ? 'continuous' : 'default',
+          flow: scrollsVertically ? 'scrolled-doc' : 'paginated',
           spread: !fixedLayout && epubMode === 'spread' ? 'auto' : 'none',
           minSpreadWidth: 600,
         });
@@ -142,15 +172,14 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           epubInteractionRef.current = false;
           if (restorationComplete) setEpubReflowing(true);
         });
-        rendition.on('keydown', handleReadingKey);
         rendition.on('click', markScrollInteraction);
-        if (scrolling) {
-          rendition.hooks.content.register((contents: EpubContents) => {
-            const document = contents.document;
-            document.addEventListener('wheel', markScrollInteraction, { passive: true });
-            document.addEventListener('touchmove', markScrollInteraction, { passive: true });
-          });
-        }
+        rendition.hooks.content.register((contents: EpubContents) => {
+          contents.document.addEventListener('keydown', handleReadingKey, true);
+          if (scrollsVertically) {
+            contents.document.addEventListener('wheel', handleFrameWheel, { passive: false });
+            contents.document.addEventListener('touchmove', markScrollInteraction, { passive: true });
+          }
+        });
         rendition.on('relocated', (location: EpubLocation) => {
           if (cancelled || !location.start) return;
           setEpubSection(location.start.href);
@@ -184,7 +213,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         rendition.spread(!fixedLayout && epubMode === 'spread' ? 'auto' : 'none', 600);
         if (!fixedLayout) {
           appliedAppearance.current = appearanceRef.current;
-          applyEpubAppearance(rendition, appliedAppearance.current, scrolling);
+          applyEpubAppearance(rendition, appliedAppearance.current, continuous);
         }
         const savedCfi = epubLocationRef.current?.cfi;
         try {
@@ -218,12 +247,12 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
       }
     };
 
-    if (epubMode === 'continuous') {
+    if (epubMode !== 'spread') {
       container.addEventListener('wheel', markScrollInteraction, { passive: true });
       container.addEventListener('touchmove', markScrollInteraction, { passive: true });
       container.addEventListener('pointerdown', markScrollInteraction);
     }
-    container.addEventListener('keydown', handleReadingKey);
+    window.addEventListener('keydown', handleOuterReadingKey, true);
     void loadEpub();
 
     return () => {
@@ -232,7 +261,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
       container.removeEventListener('wheel', markScrollInteraction);
       container.removeEventListener('touchmove', markScrollInteraction);
       container.removeEventListener('pointerdown', markScrollInteraction);
-      container.removeEventListener('keydown', handleReadingKey);
+      window.removeEventListener('keydown', handleOuterReadingKey, true);
       if (epubRenditionRef.current === rendition) epubRenditionRef.current = null;
       rendition?.destroy();
       book?.destroy();
