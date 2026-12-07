@@ -491,6 +491,8 @@ try{
       width: element.clientWidth, right: element.getBoundingClientRect().right,
       screenRight: document.documentElement.clientWidth, overflowY: getComputedStyle(element).overflowY,
       scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, height: element.clientHeight,
+      ancestors: [...document.querySelectorAll('.reader-workspace, .reader-stage, .reader-epub-stage, .reader-epub-view')]
+        .map(parent => ({ className: parent.className, left: parent.getBoundingClientRect().left, scrollLeft: parent.scrollLeft })),
     })));
     throw error;
   });
