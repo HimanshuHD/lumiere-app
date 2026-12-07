@@ -120,11 +120,21 @@
   font-size: 0.75rem;
 }
 
-.reader-progress { flex: none; position: relative; z-index: 6; block-size: 0; pointer-events: none; }
-.reader-progress > div { block-size: 2px; background: var(--app-accent); }
+.reader-progress {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  block-size: 3px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--reader-control-ink) 15%, var(--reader-control-surface));
+  box-shadow: 0 2px 4px rgb(12 10 9 / 22%);
+}
+.reader-progress > div { block-size: 100%; background: var(--app-primary-bg, #805019); }
 
 .reader-stage {
   position: relative;
+  z-index: 0;
+  --reader-control-inset: 10px;
   --sidebar-width: min(21rem, 32%);
   display: flex;
   flex: 1;
@@ -150,8 +160,8 @@
 }
 
 .reader-contents-toggle {
-  inset-block-start: 0.75rem;
-  inset-inline-start: 0.75rem;
+  inset-block-start: var(--reader-control-inset);
+  inset-inline-start: var(--reader-control-inset);
   gap: 0.5rem;
   padding-inline: 0.75rem;
   font-size: 0.875rem;
@@ -277,9 +287,8 @@
   inline-size: 40px;
   gap: 4px;
   padding: 3px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  inset-inline-end: 8px;
+  inset-block-start: var(--reader-control-inset);
+  inset-inline-end: var(--reader-control-inset);
   border-radius: 999px;
 }
 
@@ -365,22 +374,36 @@
   filter: invert(1) hue-rotate(180deg) brightness(0.9);
 }
 
-.reader-setting-select {
-  display: flex;
-  flex-wrap: wrap;
+.reader-settings-fields { display: grid; gap: 1rem; }
+.reader-setting-select, .reader-setting-group { min-inline-size: 0; }
+.reader-setting-label {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
+  margin-block-end: 0.45rem;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--app-ink);
+}
+.reader-setting-label svg { inline-size: 1rem; block-size: 1rem; }
+.reader-setting-select select, .reader-setting-options button {
+  min-block-size: 2.75rem;
+  padding: 0.4rem 0.5rem;
+  color: var(--app-ink);
+  background: var(--app-chrome);
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  font: inherit;
   font-size: 0.875rem;
 }
-
-.reader-setting-select select {
-  min-block-size: 2.75rem;
-  padding-inline: 0.75rem;
-  color: var(--app-ink);
-  background: var(--app-secondary-bg);
-  border: 1px solid currentColor;
-  border-radius: 0.5rem;
+.reader-setting-select select { inline-size: 100%; }
+.reader-setting-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.375rem; }
+.reader-setting-options button:hover { background: var(--app-bg); }
+.reader-setting-options button[aria-pressed="true"] {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+  border-color: var(--app-primary-bg);
 }
 
 .reader-prose[data-reading-width="narrow"] { max-inline-size: 54ch; }
@@ -397,14 +420,13 @@
 }
 
 .reader-epub-stage {
-  --epub-gutter: clamp(2.625rem, 5vw, 3.75rem);
+  --epub-gutter: clamp(3.375rem, 5vw, 3.75rem);
   padding-inline: var(--epub-gutter);
 }
 
-.reader-epub-rail {
-  inset-block-start: 0.5rem;
-  transform: none;
-}
+.reader-epub-stage[data-epub-mode="continuous"] { padding-inline: 0; }
+.reader-epub-stage[data-epub-mode="continuous"] .reader-epub-view { max-inline-size: none; }
+.reader-epub-stage[data-epub-mode="continuous"] .epub-container { scrollbar-width: thin; }
 
 .reader-epub-turn {
   position: absolute;
@@ -419,8 +441,8 @@
   border: 1px solid var(--reader-control-border);
 }
 
-.reader-epub-turn-previous { inset-inline-start: 1px; }
-.reader-epub-turn-next { inset-inline-end: 1px; }
+.reader-epub-turn-previous { inset-inline-start: var(--reader-control-inset); }
+.reader-epub-turn-next { inset-inline-end: var(--reader-control-inset); }
 .reader-epub-turn:disabled { opacity: 0.45; }
-.reader-stage[data-sidebar="right"] .reader-text-rail { inset-inline-end: calc(var(--sidebar-width) + 8px); }
+.reader-stage[data-sidebar="right"] .reader-text-rail { inset-inline-end: calc(var(--sidebar-width) + var(--reader-control-inset)); }
 .reader-prose[data-reading-width="full"] { max-inline-size: none; }

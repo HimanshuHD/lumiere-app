@@ -218,7 +218,7 @@ export function PdfViewer(props: PdfViewerProps & {
     { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
   ];
   const rail = (
-    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} style={embedded ? { insetInlineEnd: viewport.gutter + 8 } : undefined} role="group" aria-label="PDF view controls">
+    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} role="group" aria-label="PDF view controls">
       {viewControls.map(({ label, Icon, active, action }) => (
         <button key={label} type="button" className="reader-fit-button" aria-label={label}
           data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>

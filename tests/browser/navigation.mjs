@@ -253,6 +253,8 @@ try{
   await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
   assert.equal(await progress.getAttribute('aria-valuenow'), '50');
+  assert.equal((await progress.boundingBox()).height, 3);
+  assert.notEqual(await progress.evaluate(element => getComputedStyle(element).boxShadow), 'none');
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
@@ -412,9 +414,16 @@ try{
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));
+  const bookPageNumber = page.locator('.reader-page-number[title="Page in book"]');
+  await page.waitForFunction(() => {
+    const [current, total] = document.querySelector('[title="Page in book"]')?.textContent.split(' / ') ?? [];
+    return Number(current) === 1 && Number(total) > 2;
+  });
+  const [, bookTotal] = (await bookPageNumber.innerText()).split(' / ');
   await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
+  await page.waitForFunction(total => document.querySelector('[title="Page in book"]')?.textContent === `2 / ${total}`, bookTotal);
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
@@ -458,12 +467,13 @@ try{
     return viewport && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
   });
   const scrollStart = await epubScroller.evaluate(element => element.scrollTop);
-  const gutterArrow = page.getByRole('button', { name: 'Next EPUB page', exact: true });
-  const arrowTop = (await gutterArrow.boundingBox()).y;
+  assert.equal(await page.getByRole('button', { name: 'Next EPUB page', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Previous EPUB page', exact: true }).count(), 0);
+  const scrollRight = await epubScroller.evaluate(element => element.getBoundingClientRect().right);
+  assert.ok(Math.abs(scrollRight - 1280) < 2);
   await epubScroller.hover({ position: { x: 60, y: 80 } });
   await page.mouse.wheel(0, 280);
   await page.waitForFunction(start => document.querySelector('.reader-epub-view .epub-container').scrollTop > start, scrollStart);
-  assert.equal((await gutterArrow.boundingBox()).y, arrowTop);
   await epubScroll.click();
   assert.equal(await epubScroll.getAttribute('aria-pressed'), 'false');
   await page.waitForFunction(() => Boolean(document.querySelector('.reader-epub-view iframe')?.contentDocument?.body?.style.columnWidth));
@@ -473,7 +483,7 @@ try{
   await page.getByRole('button', { name: 'Next EPUB page', exact: true }).waitFor();
   assert(await epubSpread.isDisabled());
   assert(await epubScroll.isDisabled());
-  console.log('PASS: EPUB spread, continuous scrolling, fixed gutter navigation, sepia, and fixed-layout fallback.');
+  console.log('PASS: EPUB whole-book pagination, spread, edge scrolling, sepia, and fixed-layout fallback.');
 
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();

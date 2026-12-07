@@ -169,7 +169,7 @@ try {
   await page.waitForFunction(()=>document.body.textContent.includes('Position saved'));
   await page.getByRole('button',{name:'Reader settings',exact:true}).click();
   await page.getByLabel('Typeface',{exact:true}).selectOption('sans');
-  await page.getByLabel('Reading width',{exact:true}).selectOption('narrow');
+  await page.getByRole('group',{name:'Reading width',exact:true}).getByRole('button',{name:'Narrow',exact:true}).click();
   await page.keyboard.press('Escape');
   await page.getByRole('group',{name:'TXT view controls'}).getByRole('button',{name:'Sepia',exact:true}).click();
   await readingArea.locator('article[data-typeface="sans"][data-reading-width="narrow"]').waitFor();

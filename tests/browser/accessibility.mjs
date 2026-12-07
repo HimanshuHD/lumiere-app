@@ -52,7 +52,7 @@ try{
  await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='dark');
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(28, 25, 23)');
  await page.getByRole('button',{name:'Reader settings',exact:true}).click();
- await page.getByRole('button',{name:'small',exact:true}).hover();
+ await page.getByRole('button',{name:'Small',exact:true}).hover();
  await scan('reader-settings-dark-hover');
  await page.keyboard.press('Escape');
  await scan('reader-dark');
