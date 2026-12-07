@@ -290,25 +290,25 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 </button>
               </fieldset>
 
-              <label className="reader-setting-select">
-                Typeface
-                <select value={settings.typeface}
+              <div className="reader-setting-select">
+                <label htmlFor="reader-setting-typeface">Typeface</label>
+                <select id="reader-setting-typeface" value={settings.typeface}
                   onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
                   <option value="original">Original</option>
                   <option value="serif">Serif</option>
                   <option value="sans">Sans serif</option>
                 </select>
-              </label>
+              </div>
 
-              <label className="reader-setting-select">
-                Reading width
-                <select value={settings.readingWidth}
+              <div className="reader-setting-select">
+                <label htmlFor="reader-setting-width">Reading width</label>
+                <select id="reader-setting-width" value={settings.readingWidth}
                   onChange={(event) => setSettings({ ...settings, readingWidth: event.target.value as ReadingWidth })}>
                   <option value="narrow">Narrow</option>
                   <option value="standard">Standard</option>
                   <option value="wide">Wide</option>
                 </select>
-              </label>
+              </div>
 
               {/* Line Spacing */}
               <div>
