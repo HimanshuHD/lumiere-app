@@ -3,6 +3,7 @@ import type { Location as EpubLocation } from 'epubjs';
 import type EpubBook from 'epubjs/types/book';
 import type { NavItem } from 'epubjs/types/navigation';
 import type EpubRendition from 'epubjs/types/rendition';
+import type { ReaderSettings } from '@/domain/reader-preferences';
 import type { ReaderPosition } from '@/domain/reading-position';
 const epubFileRequests = new Map<string, Promise<ArrayBuffer>>();
 
@@ -29,7 +30,7 @@ function fetchEpubFile(url: string): Promise<ArrayBuffer> {
 }
 
 export function useEpubController(fileUrl: string | null, enabled: boolean, initialPosition: ReaderPosition | null,
-  onPosition: (position: Extract<ReaderPosition, { format: 'epub' }>) => void) {
+  onPosition: (position: Extract<ReaderPosition, { format: 'epub' }>) => void, settings: ReaderSettings) {
   const [epubReady, setEpubReady] = useState(false);
   const [epubLoading, setEpubLoading] = useState(false);
   const [epubError, setEpubError] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
   const [epubAtEnd, setEpubAtEnd] = useState(false);
   const epubViewerRef = useRef<HTMLDivElement>(null);
   const epubRenditionRef = useRef<EpubRendition | null>(null);
+  const epubFixedLayoutRef = useRef(false);
   const epubInteractionRef = useRef(false);
   const epubLocationRef = useRef<Extract<ReaderPosition, { format: 'epub' }> | null>(null);
   const [epubPositionWarning, setEpubPositionWarning] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         const navigation = await book.loaded.navigation;
         if (cancelled) return;
 
+        epubFixedLayoutRef.current = book.packaging.metadata.layout === 'pre-paginated';
         setEpubContents(navigation.toc);
         let width = container.clientWidth;
         let height = container.clientHeight;
@@ -107,7 +110,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
             total: location.start.displayed.total,
             progress: position.approximateProgress,
           });
-          epubLocationRef.current = position;
+          if (!restorationComplete || !epubLocationRef.current || epubInteractionRef.current) epubLocationRef.current = position;
           if (restorationComplete && epubInteractionRef.current) onPosition(position);
         });
         const savedCfi = epubLocationRef.current?.cfi;
@@ -129,7 +132,10 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
           width = nextWidth;
           height = nextHeight;
-          rendition?.resize(width, height);
+          epubInteractionRef.current = false;
+          // epub.js accepts a CFI in its resize event, but its published type omits it.
+          const resize = rendition?.resize as ((width: number, height: number, cfi?: string) => void) | undefined;
+          resize?.call(rendition, width, height, epubLocationRef.current?.cfi);
         });
         resizeObserver.observe(container);
       } catch (err) {
@@ -149,6 +155,21 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
       book?.destroy();
     };
   }, [fileUrl, enabled, epubLoadAttempt, onPosition, initialPosition]);
+
+  const { fontSize, lineSpacing, typeface } = settings;
+  useEffect(() => {
+    const rendition = epubRenditionRef.current;
+    if (!epubReady || !rendition || epubFixedLayoutRef.current) return;
+
+    const cfi = epubLocationRef.current?.cfi;
+    epubInteractionRef.current = false;
+    rendition.themes.fontSize({ small: '100%', medium: '112.5%', large: '125%' }[fontSize]);
+    rendition.themes.override('line-height', lineSpacing === 'compact' ? '1.6' : '2', true);
+    rendition.themes.override('font-family', { original: '', serif: 'Georgia, serif', sans: 'system-ui, sans-serif' }[typeface], true);
+    if (cfi) void rendition.display(cfi).catch(() => {
+      if (epubRenditionRef.current === rendition) setEpubPositionWarning('Could not restore the exact location after changing the reading settings.');
+    });
+  }, [epubReady, fontSize, lineSpacing, typeface]);
 
   const turnEpubPage = useCallback(async (direction: 'previous' | 'next') => {
     const rendition = epubRenditionRef.current;

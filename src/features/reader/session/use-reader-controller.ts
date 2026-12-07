@@ -75,7 +75,7 @@ export function useReaderController(doc: Document) {
   }, [doc.id, savePosition]);
   const { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
     epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection } = useEpubController(fileUrl,
-      !locked && positionReady && !progressLoading && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition);
+      !locked && positionReady && !progressLoading && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition, settings);
 
   const handleBookmark = async () => {
     if (locked) return;

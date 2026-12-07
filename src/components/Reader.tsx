@@ -450,7 +450,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                   </div>
                   <div className={`${surfaceColors.text} ${fontSizeMap[settings.fontSize]} ${lineHeightMap[settings.lineSpacing]}`}>
                     {chapter.content.split('\n\n').map((paragraph, index) => (
-                      <p key={index} className="mb-6 whitespace-pre-line">{paragraph}</p>
+                      <p key={index} data-reading-paragraph className="mb-6 whitespace-pre-line">{paragraph}</p>
                     ))}
                   </div>
                   {chapterIndex === doc.chapters.length - 1 && (

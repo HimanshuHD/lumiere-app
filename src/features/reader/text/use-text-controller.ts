@@ -10,6 +10,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
   const scrollRef = useRef<HTMLDivElement>(null);
   const textTrackingRef = useRef(false);
   const trackedRange = useRef({ start: 0, length: 0 });
+  const paragraphAnchor = useRef<{ paragraph: HTMLElement; fraction: number } | null>(null);
   const layoutScroll = useRef<number | null>(null);
   const getTextRange = useCallback(() => {
     const el = contentRef.current;
@@ -17,6 +18,24 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     if (!el || !scrollport) return { start: 0, length: 0 };
     const contentTop = el.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + scrollport.scrollTop;
     return textScrollRange(contentTop, el.scrollHeight, scrollport.clientHeight, scrollport.scrollHeight, 0);
+  }, []);
+
+  const captureParagraph = useCallback((scrollport: HTMLElement) => {
+    const top = scrollport.getBoundingClientRect().top;
+    const paragraphs = contentRef.current?.querySelectorAll<HTMLElement>('[data-reading-paragraph]');
+    if (!paragraphs || !paragraphs.length) return;
+    let first = 0;
+    let end = paragraphs.length;
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2);
+      if (paragraphs[middle].getBoundingClientRect().bottom <= top) first = middle + 1;
+      else end = middle;
+    }
+    const paragraph = paragraphs[first];
+    const rect = paragraph?.getBoundingClientRect();
+    paragraphAnchor.current = rect && rect.height > 0 && rect.top <= top
+      ? { paragraph, fraction: (top - rect.top) / rect.height }
+      : null;
   }, []);
 
   // Layout must exist before restoring; suppress scroll-generated saves until finished.
@@ -28,6 +47,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     if (!scrollport) return;
     textTrackingRef.current = false;
     layoutScroll.current = null;
+    paragraphAnchor.current = null;
     setTextReady(false);
     const restore = () => {
       frame = requestAnimationFrame(() => {
@@ -36,6 +56,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
         scrollport.scrollTo({ top: range.start + range.length * textRestoreRef.current.chapterProgress, behavior: 'instant' });
         frame = requestAnimationFrame(() => {
           if (cancelled) return;
+          captureParagraph(scrollport);
           textTrackingRef.current = true;
           setTextReady(true);
         });
@@ -49,7 +70,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
       cancelAnimationFrame(frame);
       textTrackingRef.current = false;
     };
-  }, [chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef]);
+  }, [chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef, captureParagraph]);
 
   const restoreLayout = useCallback(() => {
     const scrollport = scrollRef.current;
@@ -58,7 +79,12 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     if (range.start === trackedRange.current.start && range.length === trackedRange.current.length) return;
     trackedRange.current = range;
     const previousScroll = scrollport.scrollTop;
-    scrollport.scrollTo({ top: range.start + range.length * textRestoreRef.current.chapterProgress, behavior: 'instant' });
+    const anchor = paragraphAnchor.current;
+    const rect = anchor && contentRef.current?.contains(anchor.paragraph) ? anchor.paragraph.getBoundingClientRect() : null;
+    const target = rect && anchor
+      ? previousScroll + rect.top - scrollport.getBoundingClientRect().top + rect.height * anchor.fraction
+      : range.start + range.length * textRestoreRef.current.chapterProgress;
+    scrollport.scrollTo({ top: target, behavior: 'instant' });
     if (scrollport.scrollTop !== previousScroll) layoutScroll.current = scrollport.scrollTop;
   }, [getTextRange, textRestoreRef]);
 
@@ -81,6 +107,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
       const restoredScroll = layoutScroll.current;
       layoutScroll.current = null;
       if (scrollport.scrollTop === restoredScroll) return;
+      captureParagraph(scrollport);
       const percent = textScrollProgress(scrollport.scrollTop, range);
       textRestoreRef.current = { chapterIndex, chapterProgress: percent };
       setScrollPercent(percent);
@@ -88,7 +115,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     };
     scrollport.addEventListener('scroll', handleScroll, { passive: true });
     return () => { scrollport.removeEventListener('scroll', handleScroll); };
-  }, [chapterCount, chapterIndex, getTextRange, enabled, onPosition, textReady, textRestoreRef]);
+  }, [chapterCount, chapterIndex, getTextRange, enabled, onPosition, textReady, textRestoreRef, captureParagraph]);
 
   const goToChapter = useCallback((idx: number) => {
     if (!positionReady || idx < 0 || idx >= chapterCount || idx === chapterIndex) { return; }
