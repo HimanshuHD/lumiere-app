@@ -478,13 +478,21 @@ try{
   assert.equal(await epubSpread.getAttribute('aria-pressed'), 'true');
   await epubScroll.click();
   assert.equal(await epubSpread.getAttribute('aria-pressed'), 'false');
-  const epubScroller = page.locator('.reader-epub-view .epub-container');
+  const epubScroller = page.locator('[data-epub-mode="continuous"] .reader-epub-view[aria-busy="false"] .epub-container');
+  await epubScroller.waitFor();
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.reader-epub-view .epub-container');
     if (!viewport || !['scroll', 'auto'].includes(getComputedStyle(viewport).overflowY)) return false;
     const screenRight = document.documentElement.clientWidth;
     return Math.abs(viewport.getBoundingClientRect().right - screenRight) < 2
       && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
+  }).catch(async error => {
+    console.error('EPUB continuous viewport', await epubScroller.evaluate(element => ({
+      width: element.clientWidth, right: element.getBoundingClientRect().right,
+      screenRight: document.documentElement.clientWidth, overflowY: getComputedStyle(element).overflowY,
+      scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, height: element.clientHeight,
+    })));
+    throw error;
   });
   const scrollStart = await epubScroller.evaluate(element => element.scrollTop);
   assert.equal(await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).count(), 0);

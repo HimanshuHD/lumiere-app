@@ -129,8 +129,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         let width = container.clientWidth;
         let height = container.clientHeight;
         rendition = book.renderTo(container, {
-          width,
-          height,
+          width: scrolling ? '100%' : width,
+          height: scrolling ? '100%' : height,
           resizeOnOrientationChange: false,
           manager: scrolling ? 'continuous' : 'default',
           flow: scrolling ? 'scrolled-doc' : 'paginated',
