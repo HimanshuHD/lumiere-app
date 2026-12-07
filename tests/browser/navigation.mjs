@@ -439,7 +439,12 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.waitForFunction(() => document.querySelector('.reader-epub-stage iframe')?.clientWidth <= innerWidth);
+  // The iframe can hold several columns. The active column and scrollport must fit the reading area.
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const column = parseFloat(reader?.querySelector('iframe')?.contentDocument?.body?.style.columnWidth);
+    return reader && reader.clientWidth <= innerWidth && column > 0 && column <= reader.clientWidth;
+  });
   await secondChapter.waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
@@ -452,6 +457,10 @@ try{
   assert.match(await epubFrame.evaluate(iframe => getComputedStyle(iframe).filter), /sepia/);
   assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'light');
   await epubSepia.click();
+  await page.waitForFunction(() => {
+    const column = parseFloat(document.querySelector('.reader-epub-view iframe')?.contentDocument?.body?.style.columnWidth);
+    return column > 600;
+  });
   const singleColumnWidth = await epubFrame.evaluate(iframe => parseFloat(iframe.contentDocument.body.style.columnWidth));
   assert.ok(singleColumnWidth > 0);
   await epubSpread.click();
