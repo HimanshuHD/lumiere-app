@@ -13,13 +13,22 @@ function zip(files) {
   const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(Object.keys(files).length,8);end.writeUInt16LE(Object.keys(files).length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
   return Buffer.concat([...chunks,directory,end]);
 }
-export const epub=zip({
+const epubFiles={
   mimetype:'application/epub+zip',
   'META-INF/container.xml':'<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
   'book.opf':'<?xml version="1.0"?><package version="2.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">architecture-qa</dc:identifier><dc:title>QA EPUB</dc:title><dc:language>en</dc:language></metadata><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="toc"><itemref idref="one"/><itemref idref="two"/></spine></package>',
   'toc.ncx':'<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>QA EPUB</text></docTitle><navMap><navPoint id="one" playOrder="1"><navLabel><text>One</text></navLabel><content src="one.xhtml"/></navPoint></navMap></ncx>',
   'one.xhtml':'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>First chapter</h1><p>Architecture reader regression.</p></body></html>',
-  'two.xhtml':'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><h1>Second chapter</h1><p>Next chapter regression.</p></body></html>',
+  'two.xhtml': '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><h1>Second chapter</h1>'
+    + '<p>Next chapter regression. A longer section for testing continuous scrolling and a two-column spread.</p>'.repeat(100)
+    + '</body></html>',
+};
+export const epub = zip(epubFiles);
+export const fixedLayoutEpub = zip({
+  ...epubFiles,
+  'book.opf': epubFiles['book.opf'].replace('version="2.0"','version="3.0"')
+    .replace('</metadata>','<meta property="rendition:layout">pre-paginated</meta></metadata>'),
+  'one.xhtml': epubFiles['one.xhtml'].replace('</head>','<meta name="viewport" content="width=600,height=800"/></head>'),
 });
 const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>','<< /Length 0 >>\nstream\n\nendstream','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>'];
 function makePdf(objects) {

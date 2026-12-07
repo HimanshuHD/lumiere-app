@@ -170,8 +170,8 @@ try {
   await page.getByRole('button',{name:'Reader settings',exact:true}).click();
   await page.getByLabel('Typeface',{exact:true}).selectOption('sans');
   await page.getByLabel('Reading width',{exact:true}).selectOption('narrow');
-  await page.getByRole('button',{name:'Sepia',exact:true}).click();
   await page.keyboard.press('Escape');
+  await page.getByRole('group',{name:'TXT view controls'}).getByRole('button',{name:'Sepia',exact:true}).click();
   await readingArea.locator('article[data-typeface="sans"][data-reading-width="narrow"]').waitFor();
   assert.equal(await readingArea.getAttribute('data-reading-surface'),'sepia');
   // Explicit chapter navigation produces a typed TXT position.
