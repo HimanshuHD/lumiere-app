@@ -142,6 +142,8 @@
   overflow: hidden;
 }
 
+.reader-stage:has(> .reader-epub-stage) { overflow: clip; }
+
 .reader-stage[data-sidebar="left"] > .reader-surface { margin-inline-start: var(--sidebar-width); }
 .reader-stage[data-sidebar="right"] > .reader-surface { margin-inline-end: var(--sidebar-width); }
 
