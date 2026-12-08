@@ -586,14 +586,14 @@ try{
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
 
-  for (const pdf_page of [116, 117]) {
+  for (const pdf_page of [110, 111]) {
     state.bookmarks.unshift({
       id: crypto.randomUUID(), user_id: a, document_id: longPdfId, location_version: 1,
       format: 'pdf', pdf_page, created_at: new Date().toISOString(),
     });
   }
   await go('/read/' + longPdfId);
-  const nearMarkers = page.getByRole('button',{name:/Go to saved bookmark: Page 11[67]/});
+  const nearMarkers = page.getByRole('button',{name:/Go to saved bookmark: Page 11[01]/});
   await nearMarkers.nth(1).waitFor();
   assert(await nearMarkers.evaluateAll(([first, second]) => {
     const a = first.getBoundingClientRect();
