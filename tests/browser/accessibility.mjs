@@ -100,7 +100,10 @@ try{
    const offset = paragraph.top - element.getBoundingClientRect().top;
    element.scrollTo({ top: element.scrollTop + offset + paragraph.height * fraction, behavior: 'instant' });
  }, anchor);
- await page.waitForFunction(() => parseFloat(document.querySelector('.reader-progress > div').style.width) > 0);
+ await page.waitForFunction(() => {
+   const progress = document.querySelector('[role="progressbar"][aria-label="Reading progress"]');
+   return Number(progress?.getAttribute('aria-valuenow')) > 0;
+ });
  await page.waitForFunction(atReadingAnchor, anchor);
  await contents.click();
  await sidebar.waitFor();
