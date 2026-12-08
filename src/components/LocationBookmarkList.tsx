@@ -1,5 +1,6 @@
 import { ArrowUpRight, Bookmark, Check, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
 import { locationLabel, type LocationBookmark } from '@/domain/location-bookmarks';
 
 export function LocationBookmarkList({ bookmarks, onJump, onRemove, disabled = false }: {
@@ -8,33 +9,20 @@ export function LocationBookmarkList({ bookmarks, onJump, onRemove, disabled = f
   onRemove: (id: string) => Promise<void>;
   disabled?: boolean;
 }) {
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [selected, setSelected] = useState<LocationBookmark | null>(null);
   const [removed, setRemoved] = useState(false);
-
-  async function remove(id: string) {
-    setRemoving(id);
-    setFailed(null);
-    setRemoved(false);
-    try {
-      await onRemove(id);
-      setRemoved(true);
-    } catch {
-      setFailed(id);
-    } finally {
-      setRemoving(null);
-    }
-  }
 
   return <>
     <span className="sr-only" role="status">{removed && 'Bookmark removed.'}</span>
+    {selected && <RemoveBookmarkDialog bookmark={selected} onRemove={onRemove}
+      onClose={() => setSelected(null)} onRemoved={() => { setSelected(null); setRemoved(true); }} />}
     <ul className="location-bookmark-list">
       {bookmarks.map(bookmark => {
         const label = locationLabel(bookmark.location);
         const time = new Date(bookmark.createdAt);
         return <li key={bookmark.id}>
           <div className="location-bookmark-row">
-            <button type="button" className="location-bookmark-jump" disabled={disabled || removing !== null}
+            <button type="button" className="location-bookmark-jump" disabled={disabled}
               onClick={() => onJump(bookmark)} aria-label={`Open bookmark: ${label}`}>
               <Bookmark aria-hidden="true" size={15} />
               <span>
@@ -45,13 +33,10 @@ export function LocationBookmarkList({ bookmarks, onJump, onRemove, disabled = f
             </button>
             <button type="button" className="location-bookmark-remove"
               aria-label={`Remove bookmark: ${label}`} title={`Remove bookmark: ${label}`}
-              disabled={removing !== null} onClick={() => void remove(bookmark.id)}>
+              onClick={() => { setRemoved(false); setSelected(bookmark); }}>
               <Trash2 aria-hidden="true" size={16} />
             </button>
           </div>
-          {failed === bookmark.id && <p role="alert" className="location-bookmark-error">
-            Could not remove bookmark. <button type="button" onClick={() => void remove(bookmark.id)}>Retry</button>
-          </p>}
         </li>;
       })}
     </ul>

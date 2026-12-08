@@ -16,6 +16,8 @@ import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderCon
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { bookmarkLocation, locationKey, locationLabel, type BookmarkLocation, type LocationBookmark } from '@/domain/location-bookmarks';
+import { ReaderBookmarkProgress } from './ReaderBookmarkProgress';
+import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
 import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
 import './location-bookmarks.css';
 import { useReaderController } from '@/features/reader/session';
@@ -54,10 +56,10 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
   const showBookmarks = panel === 'bookmarks';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
-  const bookmarks = useLocationBookmarks((showBookmarks || !!bookmarkId) && !locked);
+  const bookmarks = useLocationBookmarks(!locked);
   const bookBookmarks = bookmarks.data.filter(bookmark => bookmark.documentId === doc.id);
   const currentLocation = textMode
     ? textReady && chapter ? bookmarkLocation({ version: 1, format: 'txt', chapterIndex, chapterProgress: scrollPercent }) : null
@@ -71,10 +73,10 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const [jumpingBookmark, setJumpingBookmark] = useState(false);
   const [unavailableBookmark, setUnavailableBookmark] = useState(false);
   const [removedUnavailable, setRemovedUnavailable] = useState(false);
-  const [removeUnavailableError, setRemoveUnavailableError] = useState(false);
+  const [confirmUnavailableRemoval, setConfirmUnavailableRemoval] = useState(false);
   const attemptedBookmark = useRef(false);
-  const currentSaved = !!currentLocation && bookBookmarks.some(bookmark =>
-    locationKey(bookmark.location) === locationKey(currentLocation));
+  const currentKey = currentLocation && locationKey(currentLocation);
+  const currentSaved = !!currentKey && bookBookmarks.some(bookmark => locationKey(bookmark.location) === currentKey);
 
   const jumpToBookmark = useCallback(async ({ location }: LocationBookmark) => {
     if (textMode && location.format === 'txt') return goToTextBookmark(location);
@@ -119,25 +121,16 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   }
 
   async function openPanelBookmark(bookmark: LocationBookmark) {
-    if (!currentLocation || jumpingBookmark) return;
+    if (!currentLocation || jumpingBookmark) return false;
     setJumpingBookmark(true);
     setBookmarkNotice('');
     try {
-      if (await jumpToBookmark(bookmark)) setPanel(null);
+      const opened = await jumpToBookmark(bookmark);
+      if (opened) setPanel(null);
       else setBookmarkNotice('This saved location is unavailable. You can remove it or continue reading.');
+      return opened;
     } finally {
       setJumpingBookmark(false);
-    }
-  }
-
-  async function removeUnavailableBookmark() {
-    if (!linkedBookmark) return;
-    setRemoveUnavailableError(false);
-    try {
-      await bookmarks.remove(linkedBookmark.id);
-      setRemovedUnavailable(true);
-    } catch {
-      setRemoveUnavailableError(true);
     }
   }
 
@@ -275,6 +268,20 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
     : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
 
+  const progressMarkers = bookBookmarks.flatMap(bookmark => {
+    const { location } = bookmark;
+    if (locationKey(location) === currentKey) return [];
+    let percent: number | null = null;
+    if (location.format === 'txt' && textMode && location.chapterIndex < doc.chapters.length) {
+      percent = (location.chapterIndex + location.chapterProgress) / doc.chapters.length * 100;
+    } else if (location.format === 'pdf' && location.page <= pdfLocation.total) {
+      percent = location.page / pdfLocation.total * 100;
+    } else if (location.format === 'epub' && isEpub && epubReady) {
+      percent = getEpubBookmarkPercent(location.cfi, location.chapter?.progress);
+    }
+    return percent === null ? [] : [{ bookmark, percent }];
+  }).sort((a, b) => a.percent - b.percent);
+
   function normalizeEpub(entries: NavItem[]): ReaderContentsEntry[] {
     return entries.map(entry => ({ title: entry.label.trim(), target: entry.href || null,
       children: entry.subitems && normalizeEpub(entry.subitems) }));
@@ -391,18 +398,23 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
           <span role="status">{removedUnavailable ? 'Bookmark removed.' : unavailableBookmark
             ? 'This bookmark is unavailable.' : bookmarks.error ? 'Could not load this bookmark.' : 'Opening bookmark…'}</span>
           {bookmarks.error && <button className="underline" onClick={() => void bookmarks.refetch()}>Retry loading bookmark</button>}
-          {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => void removeUnavailableBookmark()}>
-            {removeUnavailableError ? 'Retry removing bookmark' : 'Remove unavailable bookmark'}
+          {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => setConfirmUnavailableRemoval(true)}>
+            Remove unavailable bookmark
           </button>}
+          {confirmUnavailableRemoval && linkedBookmark && <RemoveBookmarkDialog bookmark={linkedBookmark} onRemove={bookmarks.remove}
+            onClose={() => setConfirmUnavailableRemoval(false)}
+            onRemoved={() => { setConfirmUnavailableRemoval(false); setRemovedUnavailable(true); }} />}
           {(unavailableBookmark || bookmarks.error) && <button className="underline" onClick={onResume}>Resume reading</button>}
         </div>
       )}
-      <div className="reader-progress" role="progressbar" aria-label="Reading progress"
-        aria-valuenow={Math.round(progress)}>
-        <div style={{ width: `${progress}%` }} />
-        {progress > 0 && <span className="reader-progress-dot" aria-hidden="true"
-          style={{ insetInlineStart: `clamp(0px, calc(${progress}% - 6px), calc(100% - 12px))` }} />}
-      </div>
+      {!showBookmarks && <span className="sr-only" role="status">{bookmarkNotice}</span>}
+      {!showBookmarks && failedSaveLocation && <div className="reader-feedback">
+        <span role="alert">Could not save bookmark.</span>
+        <button type="button" className="underline" onClick={() => void saveCurrentBookmark(failedSaveLocation)}>Retry saving bookmark</button>
+      </div>}
+      <ReaderBookmarkProgress progress={progress} markers={progressMarkers} saved={currentSaved} saving={savingBookmark}
+        ready={!!currentLocation && !jumpingBookmark} onSave={() => void saveCurrentBookmark()}
+        onJump={openPanelBookmark} />
 
       <div className="reader-stage" data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
         data-pdf={doc.file_format === 'pdf'}>
