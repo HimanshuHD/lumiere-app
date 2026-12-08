@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(20);
+SELECT plan(24);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password, created_at, updated_at)
 VALUES
@@ -32,6 +32,23 @@ VALUES ('72000000-0000-4000-8000-000000000001','pdf',2),
 SELECT lives_ok($$INSERT INTO public.reading_location_bookmarks (document_id, format, epub_cfi)
 VALUES ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/2!/4/' || repeat('x', 4000) || ')')$$,
  'long CFIs fit the deduplication index');
+SELECT lives_ok($$INSERT INTO public.reading_location_bookmarks
+  (document_id, format, epub_cfi, epub_chapter, epub_chapter_progress)
+VALUES ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/4!/4/2:10)',2,.2),
+       ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/4!/4/4:20)',2,.55)$$,
+ 'a reader can save two labeled locations in one EPUB chapter');
+SELECT throws_ok($$INSERT INTO public.reading_location_bookmarks
+  (document_id, format, epub_cfi, epub_chapter, epub_chapter_progress)
+VALUES ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/4!/4/2:10)',2,.25)$$,
+ '23505',NULL,'changing the label does not create a duplicate CFI');
+SELECT throws_ok($$INSERT INTO public.reading_location_bookmarks
+  (document_id, format, epub_cfi, epub_chapter, epub_chapter_progress)
+VALUES ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/4!/4/6:10)',2,1.25)$$,
+ '23514',NULL,'chapter progress outside the range is rejected');
+SELECT throws_ok($$INSERT INTO public.reading_location_bookmarks
+  (document_id, format, epub_cfi, epub_chapter)
+VALUES ('72000000-0000-4000-8000-000000000002','epub','epubcfi(/6/4!/4/6:10)',2)$$,
+ '23514',NULL,'a chapter label requires its percentage');
 SELECT lives_ok($$INSERT INTO public.reading_location_bookmarks (document_id, format, txt_chapter_index, txt_chapter_progress)
 VALUES ('72000000-0000-4000-8000-000000000003','txt',2,.5)$$, 'a TXT bookmark saves a chapter and relative position');
 SELECT throws_ok($$INSERT INTO public.reading_location_bookmarks (document_id, format, pdf_page)

@@ -3,7 +3,7 @@ import type { ReaderPosition } from './reading-position.ts';
 
 export type BookmarkLocation =
   | { format: 'pdf'; page: number }
-  | { format: 'epub'; cfi: string }
+  | { format: 'epub'; cfi: string; chapter?: { number: number; progress: number } }
   | { format: 'txt'; chapterIndex: number; chapterProgress: number };
 
 export interface LocationBookmark {
@@ -33,6 +33,7 @@ export function locationKey(location: BookmarkLocation) {
 export function locationLabel(location: BookmarkLocation) {
   if (location.format === 'pdf') return `Page ${location.page}`;
   if (location.format === 'txt') return `Chapter ${location.chapterIndex + 1} · ${Math.round(location.chapterProgress * 100)}%`;
+  if (location.chapter) return `Chapter ${location.chapter.number} · ${Math.round(location.chapter.progress * 100)}%`;
   const step = Number(/^epubcfi\(\/\d+(?:\[[^\]]*\])?\/(\d+)/.exec(location.cfi)?.[1]);
   return Number.isSafeInteger(step) && step > 0 ? `EPUB section ${Math.ceil(step / 2)}` : 'EPUB location';
 }

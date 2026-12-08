@@ -11,7 +11,11 @@ type BookmarkRow = Database['public']['Tables']['reading_location_bookmarks']['R
 function readLocation(row: BookmarkRow): BookmarkLocation | null {
   if (row.location_version !== 1) return null;
   if (row.format === 'pdf' && row.pdf_page !== null) return { format: 'pdf', page: row.pdf_page };
-  if (row.format === 'epub' && row.epub_cfi !== null) return { format: 'epub', cfi: row.epub_cfi };
+  if (row.format === 'epub' && row.epub_cfi !== null) {
+    const chapter = row.epub_chapter != null && row.epub_chapter_progress != null
+      ? { number: row.epub_chapter, progress: row.epub_chapter_progress } : undefined;
+    return { format: 'epub', cfi: row.epub_cfi, chapter };
+  }
   if (row.format === 'txt' && row.txt_chapter_index !== null && row.txt_chapter_progress !== null) {
     return { format: 'txt', chapterIndex: row.txt_chapter_index, chapterProgress: row.txt_chapter_progress };
   }
@@ -52,7 +56,11 @@ export function createLocationBookmarkRepository(userId: string): LocationBookma
     async save(documentId, location) {
       const client = await mutationClient();
       const coordinates = location.format === 'pdf' ? { pdf_page: location.page }
-        : location.format === 'epub' ? { epub_cfi: location.cfi }
+        : location.format === 'epub' ? {
+          epub_cfi: location.cfi,
+          epub_chapter: location.chapter?.number,
+          epub_chapter_progress: location.chapter?.progress,
+        }
         : { txt_chapter_index: location.chapterIndex, txt_chapter_progress: location.chapterProgress };
       const { error } = await client.from('reading_location_bookmarks')
         .insert({ document_id: documentId, format: location.format, ...coordinates });

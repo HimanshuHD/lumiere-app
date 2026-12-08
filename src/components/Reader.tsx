@@ -54,7 +54,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
   const showBookmarks = panel === 'bookmarks';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, epubCfi, goToTextBookmark, scrollPercent } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
   const bookmarks = useLocationBookmarks((showBookmarks || !!bookmarkId) && !locked);
@@ -62,7 +62,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const currentLocation = textMode
     ? textReady && chapter ? bookmarkLocation({ version: 1, format: 'txt', chapterIndex, chapterProgress: scrollPercent }) : null
     : isEpub
-      ? epubReady && !epubReflowing && epubCfi ? { format: 'epub' as const, cfi: epubCfi } : null
+      ? epubReady && !epubReflowing ? epubBookmarkLocation : null
       : pdfLocation.total ? { format: 'pdf' as const, page: pdfLocation.page } : null;
   const canJumpToBookmark = !!currentLocation;
   const [bookmarkNotice, setBookmarkNotice] = useState('');
