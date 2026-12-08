@@ -201,10 +201,11 @@ try{
   await lightMode.locator('.ui-tooltip').waitFor();
   await lightMode.click();
   assert(await progressDot.evaluate(dot => {
-    const bounds = dot.getBoundingClientRect();
+    const bounds = dot.querySelector('.reader-progress-marker-face').getBoundingClientRect();
+    const hitArea = dot.getBoundingClientRect();
     const header = document.querySelector('.reader-header');
     const track = dot.parentElement;
-    return bounds.width === 16 && bounds.height === 16
+    return bounds.width === 16 && bounds.height === 16 && hitArea.width === 24 && hitArea.height === 24
       && bounds.top < header.getBoundingClientRect().bottom
       && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex);
   }));
@@ -628,7 +629,7 @@ try{
     const b = second.getBoundingClientRect();
     const line = first.closest('.reader-progress').getBoundingClientRect();
     const current = first.parentElement.querySelector('.reader-progress-dot').getBoundingClientRect();
-    return a.width === 16 && b.width === 16 && a.right < b.left && current.right < a.left
+    return a.width === 24 && b.width === 24 && a.right < b.left && current.right < a.left
       && [a, b, current].every(rect => Math.abs(rect.top + rect.height / 2 - (line.top + line.height / 2)) < 1);
   }), 'Current and saved bookmark controls should remain centered and separately clickable');
   await nearMarkers.first().hover();

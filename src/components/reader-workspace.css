@@ -534,8 +534,10 @@
 .reader-progress-marker {
   position: absolute;
   inset-block-start: 50%;
-  inline-size: 16px;
-  block-size: 16px;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   pointer-events: auto;
@@ -543,8 +545,8 @@
 .reader-progress-marker-face {
   display: grid;
   place-items: center;
-  inline-size: 100%;
-  block-size: 100%;
+  inline-size: 16px;
+  block-size: 16px;
   border: 1px solid var(--app-primary-bg);
   border-radius: inherit;
   background: var(--reader-control-surface);

@@ -13,8 +13,8 @@ interface ReaderBookmarkProgressProps {
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
 }
 
-const markerClearance = 9;
-const markerSpacing = 20;
+const markerClearance = 12;
+const markerSpacing = 26;
 
 function markerCenters(percentages: number[], width: number) {
   const available = Math.max(0, width - markerClearance * 2);
