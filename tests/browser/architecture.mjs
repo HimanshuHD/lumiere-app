@@ -158,9 +158,9 @@ try {
   await page.goto(`http://127.0.0.1:${port}`,{waitUntil:'domcontentloaded'});
   await page.getByRole('button',{name:'Architecture QA',exact:true}).waitFor();
   await page.getByRole('button',{name:'Start Reading',exact:true}).first().click();
-  await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  const bookmarkTrigger = page.getByRole('group',{name:'Reader controls',exact:true})
+    .getByRole('button',{name:'Bookmarks',exact:true});
   // The reader holds confirmed cache state across failed writes and retries.
-  const bookmarkTrigger = page.getByRole('button',{name:'Bookmarks',exact:true});
   await bookmarkTrigger.click();
   const bookmarkPanel = page.getByRole('complementary',{name:'Bookmarks',exact:true});
   await bookmarkPanel.getByText('No bookmarks in this book yet.').waitFor();
@@ -297,16 +297,18 @@ try {
   assert.deepEqual({ ...afterMore, height: beforeAppend.height }, beforeAppend,
     'Appending a page should preserve the existing row position');
   assert.ok(gutenbergPages > 0);
+  const importedReaderPath = '/read/' + catalogDoc.id;
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
-  await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
-  assert.equal(new URL(page.url()).pathname,'/read/'+catalogDoc.id);
+  await page.waitForURL(url => url.pathname === importedReaderPath);
+  await bookmarkTrigger.waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
-  await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  await page.waitForURL(url => url.pathname === importedReaderPath);
+  await bookmarkTrigger.waitFor();
   assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
