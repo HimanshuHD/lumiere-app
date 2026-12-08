@@ -1,4 +1,4 @@
-import { readerTypefaces, type Typeface } from '@/domain/reader-preferences';
+import { defaultSettings, readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
@@ -237,6 +237,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
               </button>
             )}
             <span className={isEpub ? "reader-chapter-detail" : "reader-page-number"} title={textMode ? 'Chapter' : undefined} data-epub-chapter={isEpub ? '' : undefined}>
+              {isEpub && <BookOpen aria-hidden="true" />}
               {chapterLabel}
             </span>
             {textMode && (
@@ -290,14 +291,26 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
       </div>
       <div className="reader-progress" role="progressbar" aria-label="Reading progress"
-        aria-valuenow={Math.round(progress)}><div data-has-progress={progress > 0} style={{ width: `${progress}%` }} /></div>
+        aria-valuenow={Math.round(progress)}>
+        <div style={{ width: `${progress}%` }} />
+        {progress > 0 && <span className="reader-progress-dot" aria-hidden="true"
+          style={{ insetInlineStart: `clamp(0px, calc(${progress}% - 6px), calc(100% - 12px))` }} />}
+      </div>
 
       <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
         data-pdf={doc.file_format === 'pdf'}>
         {(textMode || isEpub) && showSettings && (
           <section id="reader-settings" role="dialog" aria-labelledby="reader-settings-title"
-            className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl p-4 sm:p-5`}>
-            <div className="flex items-center justify-between mb-4"><h2 id="reader-settings-title" className={`font-semibold ${theme.text}`}>Reader settings</h2><button ref={closeSettings} type="button" aria-label="Close reader settings" onClick={() => setPanel(null)} className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
+            className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl`}>
+            <header className="reader-settings-heading">
+              <h2 id="reader-settings-title" className={`font-semibold ${theme.text}`}>Reader settings</h2>
+              <div className="reader-settings-actions">
+                <button type="button" className="reader-settings-reset" aria-label="Reset reader settings"
+                  onClick={() => setSettings({ ...defaultSettings, theme: readerTheme })}>Reset</button>
+                <button ref={closeSettings} type="button" aria-label="Close reader settings" onClick={() => setPanel(null)}
+                  className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+              </div>
+            </header>
             <div className="reader-settings-fields">
               <div className="reader-setting-select">
                 <label className="reader-setting-label" htmlFor="reader-setting-typeface">

@@ -35,7 +35,7 @@ export function parseReaderSettings(input: unknown): ReaderSettings {
   return {
     fontSize: preferences.fontSize === 'small' || preferences.fontSize === 'large' ? preferences.fontSize : defaultSettings.fontSize,
     theme: preferences.theme === 'dark' || preferences.theme === 'sepia' ? preferences.theme : defaultSettings.theme,
-    lineSpacing: preferences.lineSpacing === 'compact' || preferences.lineSpacing === 'spacious' ? 'compact' : defaultSettings.lineSpacing,
+    lineSpacing: preferences.lineSpacing === 'compact' || preferences.lineSpacing === 'spacious' ? preferences.lineSpacing : defaultSettings.lineSpacing,
     typeface: typeof preferences.typeface === 'string' && Object.prototype.hasOwnProperty.call(readerTypefaces, preferences.typeface) ? preferences.typeface as Typeface : defaultSettings.typeface,
     readingWidth: preferences.readingWidth === 'narrow' || preferences.readingWidth === 'full' ? preferences.readingWidth : defaultSettings.readingWidth,
   };

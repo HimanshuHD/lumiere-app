@@ -71,6 +71,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     let restorationComplete = false;
     let scrollsVertically = false;
     let fixedLayout = false;
+    const surface = container.parentElement;
+    let scrollbarObserver: ResizeObserver | undefined;
     const workspace = container.closest('.reader-workspace');
     let resizeObserver: ResizeObserver | undefined;
     let initialLayoutFrame = 0;
@@ -211,6 +213,15 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           if (!hasRelocated) {
             hasRelocated = true;
             initialLayoutFrame = requestAnimationFrame(resizeViewport);
+            const scroller = scrollsVertically ? container.querySelector<HTMLElement>('.epub-container') : null;
+            if (scroller && surface) {
+              const updateScrollbarInset = () => {
+                surface.style.setProperty('--reader-scrollbar-inset', `${scroller.offsetWidth - scroller.clientWidth}px`);
+              };
+              scrollbarObserver = new ResizeObserver(updateScrollbarInset);
+              scrollbarObserver.observe(scroller);
+              updateScrollbarInset();
+            }
           }
           setEpubSection(location.start.href);
           const index = location.start.index;
@@ -274,6 +285,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
+      scrollbarObserver?.disconnect();
+      surface?.style.removeProperty('--reader-scrollbar-inset');
       cancelAnimationFrame(initialLayoutFrame);
       container.removeEventListener('wheel', markScrollInteraction);
       container.removeEventListener('touchmove', markScrollInteraction);

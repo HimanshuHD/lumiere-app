@@ -61,6 +61,7 @@ export function PdfViewer(props: PdfViewerProps & {
   const pdf = usePdfController(props);
   const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
   const listRef = useRef<HTMLDivElement>(null);
+  const [hasVerticalScrollbar, setHasVerticalScrollbar] = useState(false);
   const lastRequest = useRef<typeof requestedPage>(null);
   const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
   const turnDirection = useRef<-1 | 1>();
@@ -74,6 +75,18 @@ export function PdfViewer(props: PdfViewerProps & {
       return Array.from({ length: Math.min(columns, totalPages - start + 1) }, (_, offset) => start + offset);
     });
   }, [columns, continuous, firstRow, totalPages]);
+
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    const list = listRef.current;
+    if (!embedded || !document || !area || !list) return;
+    const measure = () => setHasVerticalScrollbar(area.scrollHeight > area.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    observer.observe(list);
+    measure();
+    return () => observer.disconnect();
+  }, [areaRef, document, embedded]);
 
   useLayoutEffect(() => {
     if (totalPages) onPageChange?.(page, totalPages);
@@ -218,7 +231,8 @@ export function PdfViewer(props: PdfViewerProps & {
     { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
   ];
   const rail = (
-    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} role="group" aria-label="PDF view controls">
+    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'}
+      style={embedded && hasVerticalScrollbar ? { insetInlineEnd: `calc(var(--reader-control-inset) + ${viewport.gutter}px)` } : undefined} role="group" aria-label="PDF view controls">
       {viewControls.map(({ label, Icon, active, action }) => (
         <button key={label} type="button" className="reader-fit-button" aria-label={label}
           data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>

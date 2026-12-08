@@ -171,7 +171,18 @@ try{
   assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
   assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
+  const progressDot = page.locator('.reader-progress-dot');
+  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(235, 180, 118)');
   await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
+  assert(await progressDot.evaluate(dot => {
+    const bounds = dot.getBoundingClientRect();
+    const header = document.querySelector('.reader-header');
+    const track = dot.parentElement;
+    return bounds.width === 12 && bounds.height === 12
+      && bounds.top < header.getBoundingClientRect().bottom
+      && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex)
+      && getComputedStyle(dot).backgroundColor === 'rgb(128, 80, 25)';
+  }));
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open contents', exact: true }).waitFor();
 
