@@ -54,7 +54,7 @@ try{
  await readerSettings.getByRole('button',{name:'Spacious',exact:true}).click();
  assert.equal(await readerSettings.getByRole('button',{name:'Spacious',exact:true}).getAttribute('aria-pressed'), 'true');
  await readerSettings.getByRole('button',{name:'Reset reader settings',exact:true}).click();
- assert.equal(await readerSettings.getByRole('button',{name:'Comfortable',exact:true}).getAttribute('aria-pressed'), 'true');
+ assert.equal(await readerSettings.getByRole('button',{name:'Comfortable (default)',exact:true}).getAttribute('aria-pressed'), 'true');
  // The settings panel does not intercept pointer actions outside it.
  await page.getByRole('region',{name:'Reading area',exact:true}).click({position:{x:20,y:150}});
  await readerSettings.waitFor({state:'hidden'});

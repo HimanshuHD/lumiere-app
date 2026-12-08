@@ -4,7 +4,7 @@ import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, ChevronDown, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
 import { fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
@@ -316,15 +316,18 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 <label className="reader-setting-label" htmlFor="reader-setting-typeface">
                   <Type aria-hidden="true" /> Typeface
                 </label>
-                <select id="reader-setting-typeface" value={settings.typeface}
-                  onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
-                  {Object.entries(readerTypefaces).map(([value, { label }]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
+                <div className="reader-typeface-control">
+                  <select id="reader-setting-typeface" value={settings.typeface}
+                    onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
+                    {Object.entries(readerTypefaces).map(([value, { label }]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </div>
               </div>
               {([
-                { key: 'fontSize', label: 'Font size', Icon: ALargeSmall, options: [['small', 'Small'], ['medium', 'Medium (default)'], ['large', 'Large']] },
+                { key: 'fontSize', label: 'Font size', Icon: ALargeSmall, options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] },
                 { key: 'readingWidth', label: 'Reading width', Icon: MoveHorizontal, options: [['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']] },
                 { key: 'lineSpacing', label: 'Line spacing', Icon: AlignJustify, options: [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['spacious', 'Spacious']] },
               ] as const).map(({ key, label, Icon, options }) => (
@@ -334,7 +337,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                     {options.map(([value, text]) => (
                       <button type="button" key={value} aria-pressed={settings[key] === value}
                         onClick={() => setSettings(previous => ({ ...previous, [key]: value }))}>
-                        {text}
+                        {value === defaultSettings[key] ? `${text} (default)` : text}
                       </button>
                     ))}
                   </div>

@@ -273,7 +273,8 @@
   z-index: 9;
   inset-block-start: var(--reader-control-inset);
   inset-inline-end: var(--reader-control-inset);
-  inline-size: min(25rem, calc(100% - 2 * var(--reader-control-inset)));
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2 * var(--reader-control-inset));
   max-block-size: calc(100% - 2 * var(--reader-control-inset));
   box-shadow: 0 4px 14px rgb(12 10 9 / 20%);
   overflow-y: auto;
@@ -401,7 +402,12 @@
 .reader-settings-actions > button { min-block-size: 2rem; }
 .reader-settings-reset { padding-inline: 0.45rem; border-radius: 0.35rem; font-size: 0.75rem; font-weight: 600; }
 .reader-settings-reset:hover { background: var(--reader-hover); }
-.reader-settings-fields { display: grid; gap: 0.65rem; padding: 0.875rem; }
+.reader-settings-fields {
+  --reader-option-inset: 0.5rem;
+  display: grid;
+  gap: 0.95rem;
+  padding: 0.875rem;
+}
 .reader-setting-select, .reader-setting-group { min-inline-size: 0; }
 .reader-setting-label {
   display: inline-flex;
@@ -430,10 +436,29 @@
   place-items: center;
   font-size: clamp(0.625rem, 2.8vw, 0.8rem);
   white-space: nowrap;
-  padding-inline: 0.2rem;
+  padding-inline: var(--reader-option-inset);
 }
-.reader-setting-select select { inline-size: min(100%, 16rem); display: block; }
-.reader-setting-options { display: grid; inline-size: min(100%, 19.5rem); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.375rem; }
+.reader-typeface-control { position: relative; }
+.reader-typeface-control select {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  padding-inline: var(--reader-option-inset) calc(0.875rem + 2 * var(--reader-option-inset));
+}
+.reader-typeface-control svg {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--reader-option-inset);
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.reader-setting-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  gap: 0.375rem;
+}
 .reader-setting-options button:hover { background: var(--app-bg); }
 .reader-setting-options button[aria-pressed="true"] {
   background: var(--app-primary-bg);
@@ -502,6 +527,12 @@
   font: 700 0.75rem/1 var(--font-sans, sans-serif);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.reader-chapter-detail::after {
+  content: "";
+  block-size: 1.125rem;
+  margin-inline-start: 0.375rem;
+  border-inline-end: 1px solid var(--reader-control-border);
 }
 .reader-chapter-detail svg { inline-size: 0.9rem; block-size: 0.9rem; color: var(--app-primary-bg); }
 
