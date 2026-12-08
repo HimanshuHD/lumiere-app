@@ -3,7 +3,7 @@ import { useIntegrations } from '@/shared/integrations';
 import type { Document } from '@/domain/documents';
 import type { ReaderPosition } from '@/domain/reading-position';
 import { legacyPosition, textPosition } from '@/domain/reading-position';
-import { useBookmarks, useReadingProgress } from '@/hooks/useData';
+import { useReadingProgress } from '@/hooks/useData';
 import { useDocumentStorageUrl } from '@/hooks/useDocumentStorageUrl';
 import { useAuth } from '@/features/auth';
 import { useToast } from '@/shared/ui';
@@ -26,7 +26,6 @@ export function useReaderController(doc: Document) {
   const initialPositionRef = useRef<ReaderPosition | null>(null);
   const initialLegacyProgressRef = useRef(0);
 
-  const { toggleBookmark, isBookmarked, isBookmarkPending } = useBookmarks();
   const { savePosition, getProgress, loading: progressLoading, error: progressError,
     refetch: retryLoadProgress, flushProgress, getSaveState, retryProgress } = useReadingProgress();
   const { user } = useAuth();
@@ -41,7 +40,7 @@ export function useReaderController(doc: Document) {
   }, [doc.id, savePosition]);
   const onTextFlush = useCallback(() => { void flushProgress(doc.id); }, [doc.id, flushProgress]);
   const { chapterIndex, setChapterIndex, setScrollPercent, contentRef, scrollRef,
-    textReady, goToChapter, prevChapter, nextChapter, totalProgress } = useTextController(
+    textReady, goToTextBookmark, scrollPercent, goToChapter, prevChapter, nextChapter, totalProgress } = useTextController(
       doc.chapters.length, !locked && textMode, positionReady, textRestoreRef, onTextPosition, onTextFlush);
   const chapter = doc.chapters[chapterIndex];
 
@@ -73,16 +72,10 @@ export function useReaderController(doc: Document) {
   const onEpubPosition = useCallback((position: Extract<ReaderPosition, { format: 'epub' }>) => {
     savePosition(doc.id, position, 0, position.approximateProgress);
   }, [doc.id, savePosition]);
-  const { epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+  const { epubCfi, goToEpubBookmark, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
     epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection } = useEpubController(fileUrl,
       !locked && positionReady && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition, settings);
 
-  const handleBookmark = async () => {
-    if (locked) return;
-    const result = await toggleBookmark(doc.id);
-    if (!result.ok) showToast(result.error.message, 'error');
-  };
-
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, handleBookmark };
+  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, epubCfi, goToEpubBookmark, goToTextBookmark, scrollPercent };
 }

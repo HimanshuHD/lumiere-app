@@ -6,6 +6,8 @@ import { pageReady } from '@/shared/transitions';
 
 interface ReaderLoaderProps {
   documentId: string;
+  bookmarkId?: string;
+  onResume: () => void;
   onBack: () => void;
   backDestination: string;
   headerTarget: HTMLElement | null;
@@ -15,10 +17,10 @@ export function ReaderLoader(props: ReaderLoaderProps) {
   return <ContentLoader key={props.documentId} {...props} />;
 }
 
-function ContentLoader({ documentId: id, onBack, backDestination, headerTarget }: ReaderLoaderProps) {
+function ContentLoader({ documentId: id, bookmarkId, onResume, onBack, backDestination, headerTarget }: ReaderLoaderProps) {
   const state = useDocumentContent(id);
   useLayoutEffect(() => { if (!state.loading) pageReady(); }, [state.loading]);
-  if (state.data) return <Reader key={id} document={state.data} onBack={onBack} backDestination={backDestination} headerTarget={headerTarget} />;
+  if (state.data) return <Reader key={id} document={state.data} bookmarkId={bookmarkId} onResume={onResume} onBack={onBack} backDestination={backDestination} headerTarget={headerTarget} />;
   const error = state.error ? {category: state.errorCategory} : null;
   const title = error?.category === 'permission' ? 'Document access denied'
     : error ? 'Could not open document' : state.loading ? 'Opening document…' : 'Document unavailable';

@@ -42,6 +42,7 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(1);
   const currentPage = useRef(1);
+  const bookmarkPage = useRef<number | null>(null);
   const hasLoaded = useRef(false);
   const [layout, setLayout] = useState<PdfLayout>(saved?.layout ?? { spread: false, continuous: true });
   const [view, setView] = useState<PdfView>(saved?.view ?? { mode: 'manual', scale: 1 });
@@ -141,14 +142,16 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const scaleForRow = (row: number[]) => view.mode === 'manual' ? zoom : rowFit(row)[view.mode];
 
   function reportPosition(number: number, nextView = view, nextLayout = layout) {
-    if (!totalPages) return;
+    if (!totalPages || number === bookmarkPage.current) return;
     onPositionChange?.({ version: 1, format: 'pdf', page: number, view: nextView, layout: nextLayout },
       totalPages === 1 ? 1 : (number - 1) / (totalPages - 1));
   }
 
-  function goToPage(number: number, scroll = true) {
+  function goToPage(number: number, scroll = true, bookmark = false) {
     if (!totalPages || !Number.isFinite(number)) return;
     const next = Math.min(totalPages, Math.max(1, Math.trunc(number)));
+    if (bookmark) bookmarkPage.current = next;
+    else if (next !== currentPage.current) bookmarkPage.current = null;
     if (scroll) setTarget({ page: next });
     if (next === currentPage.current) return;
     currentPage.current = next;

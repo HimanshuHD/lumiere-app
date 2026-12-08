@@ -52,7 +52,7 @@ export function PdfViewer(props: PdfViewerProps & {
   controlsTarget?: HTMLElement | null;
   dark?: boolean;
   onToggleTheme?: () => void;
-  requestedPage?: { page: number } | null;
+  requestedPage?: { page: number; bookmark?: boolean } | null;
   onPageChange?: (page: number, total: number) => void;
 }) {
   const { url, title, controlsTarget, dark, onToggleTheme, requestedPage, onPageChange } = props;
@@ -95,7 +95,7 @@ export function PdfViewer(props: PdfViewerProps & {
   useEffect(() => {
     if (!document || !requestedPage || lastRequest.current === requestedPage) return;
     lastRequest.current = requestedPage;
-    goToPage(requestedPage.page);
+    goToPage(requestedPage.page, true, requestedPage.bookmark);
   }, [document, requestedPage, goToPage]);
 
   useLayoutEffect(() => {

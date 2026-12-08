@@ -5,6 +5,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
   onPosition: (position: Extract<ReaderPosition, {format: 'txt'}>, progress: number) => void, onFlush: () => void) {
   const [chapterIndex, setChapterIndex] = useState(0);
   const [scrollPercent, setScrollPercent] = useState(0);
+  const [bookmarkRestore, setBookmarkRestore] = useState(0);
   const [textReady, setTextReady] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -54,6 +55,10 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
         const range = getTextRange();
         trackedRange.current = range;
         scrollport.scrollTo({ top: range.start + range.length * textRestoreRef.current.chapterProgress, behavior: 'instant' });
+        layoutScroll.current = scrollport.scrollTop;
+        const fraction = textScrollProgress(scrollport.scrollTop, range);
+        textRestoreRef.current = { chapterIndex, chapterProgress: fraction };
+        setScrollPercent(fraction);
         frame = requestAnimationFrame(() => {
           if (cancelled) return;
           captureParagraph(scrollport);
@@ -70,7 +75,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
       cancelAnimationFrame(frame);
       textTrackingRef.current = false;
     };
-  }, [chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef, captureParagraph]);
+  }, [bookmarkRestore, chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef, captureParagraph]);
 
   const restoreLayout = useCallback(() => {
     const scrollport = scrollRef.current;
@@ -128,6 +133,16 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     onPosition({ version: 1, format: 'txt', chapterIndex: idx, chapterProgress: 0 }, idx / chapterCount);
   }, [chapterIndex, chapterCount, onFlush, positionReady, onPosition, textRestoreRef]);
 
+  const goToTextBookmark = useCallback((location: { chapterIndex: number; chapterProgress: number }) => {
+    if (!textReady || location.chapterIndex >= chapterCount) return false;
+    textTrackingRef.current = false;
+    textRestoreRef.current = location;
+    setChapterIndex(location.chapterIndex);
+    setBookmarkRestore(value => value + 1);
+    setTextReady(false);
+    return true;
+  }, [chapterCount, textReady, textRestoreRef]);
+
   const prevChapter = () => {
     if (chapterIndex > 0) goToChapter(chapterIndex - 1);
   };
@@ -137,5 +152,5 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
   };
 
   const totalProgress = chapterCount ? ((chapterIndex + scrollPercent) / chapterCount) * 100 : 0;
-  return { chapterIndex, setChapterIndex, scrollPercent, setScrollPercent, contentRef, scrollRef, textReady, goToChapter, prevChapter, nextChapter, totalProgress };
+  return { chapterIndex, setChapterIndex, scrollPercent, setScrollPercent, contentRef, scrollRef, textReady, goToTextBookmark, goToChapter, prevChapter, nextChapter, totalProgress };
 }

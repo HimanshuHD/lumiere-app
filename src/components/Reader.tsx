@@ -1,10 +1,10 @@
 import { defaultSettings, readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useReadingStatuses } from '@/hooks/useData';
+import { useLocationBookmarks, useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, ChevronDown, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, ChevronDown, Bookmark, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
 import { fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
@@ -15,35 +15,132 @@ import { ReaderHeader } from '@/components/ReaderHeader';
 import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
+import { bookmarkLocation, locationKey, locationLabel, type BookmarkLocation, type LocationBookmark } from '@/domain/location-bookmarks';
+import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
+import './location-bookmarks.css';
 import { useReaderController } from '@/features/reader/session';
-interface ReaderProps { document: Document; onBack: () => void; backDestination?: string; headerTarget: HTMLElement | null }
+interface ReaderProps {
+  document: Document;
+  bookmarkId?: string;
+  onResume: () => void;
+  onBack: () => void;
+  backDestination?: string;
+  headerTarget: HTMLElement | null;
+}
 export function Reader(props: ReaderProps) {
   const { user } = useAuth();
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
-function ReaderSession({ document: doc, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
+function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
   const readerTheme = useAppTheme();
   const [focusMode, setFocusMode] = useState(false);
-  const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
+  const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | 'bookmarks' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
   const [pdfLocation, setPdfLocation] = useState({ page: 0, total: 0 });
   const updatePdfLocation = useCallback((page: number, total: number) => setPdfLocation({ page, total }), []);
   const [pdfContents, setPdfContents] = useState<PdfContentsEntry[]>([]);
-  const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number } | null>(null);
+  const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number; bookmark?: boolean } | null>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const closeContents = useRef<HTMLButtonElement>(null);
   const settingsToggle = useRef<HTMLButtonElement>(null);
   const closeSettings = useRef<HTMLButtonElement>(null);
   const bookToggle = useRef<HTMLButtonElement>(null);
   const closeBook = useRef<HTMLButtonElement>(null);
+  const bookmarksToggle = useRef<HTMLButtonElement>(null);
+  const closeBookmarks = useRef<HTMLButtonElement>(null);
   const previousPanel = useRef<typeof panel>(null);
   const focusToggle = useRef<HTMLButtonElement>(null);
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+  const showBookmarks = panel === 'bookmarks';
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, epubCfi, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
+  const bookmarks = useLocationBookmarks((showBookmarks || !!bookmarkId) && !locked);
+  const bookBookmarks = bookmarks.data.filter(bookmark => bookmark.documentId === doc.id);
+  const currentLocation = textMode
+    ? textReady && chapter ? bookmarkLocation({ version: 1, format: 'txt', chapterIndex, chapterProgress: scrollPercent }) : null
+    : isEpub
+      ? epubReady && !epubReflowing && epubCfi ? { format: 'epub' as const, cfi: epubCfi } : null
+      : pdfLocation.total ? { format: 'pdf' as const, page: pdfLocation.page } : null;
+  const canJumpToBookmark = !!currentLocation;
+  const [bookmarkNotice, setBookmarkNotice] = useState('');
+  const [failedSaveLocation, setFailedSaveLocation] = useState<BookmarkLocation | null>(null);
+  const [savingBookmark, setSavingBookmark] = useState(false);
+  const [jumpingBookmark, setJumpingBookmark] = useState(false);
+  const [unavailableBookmark, setUnavailableBookmark] = useState(false);
+  const [removedUnavailable, setRemovedUnavailable] = useState(false);
+  const [removeUnavailableError, setRemoveUnavailableError] = useState(false);
+  const attemptedBookmark = useRef(false);
+  const currentSaved = !!currentLocation && bookBookmarks.some(bookmark =>
+    locationKey(bookmark.location) === locationKey(currentLocation));
+
+  const jumpToBookmark = useCallback(async ({ location }: LocationBookmark) => {
+    if (textMode && location.format === 'txt') return goToTextBookmark(location);
+    if (isEpub && location.format === 'epub') return goToEpubBookmark(location.cfi);
+    if (doc.file_format === 'pdf' && location.format === 'pdf' && location.page <= pdfLocation.total) {
+      setRequestedPdfPage({ page: location.page, bookmark: true });
+      return true;
+    }
+    return false;
+  }, [doc.file_format, goToEpubBookmark, goToTextBookmark, isEpub, pdfLocation.total, textMode]);
+
+  const linkedBookmark = bookBookmarks.find(bookmark => bookmark.id === bookmarkId);
+  useEffect(() => {
+    if (!bookmarkId || locked || attemptedBookmark.current || bookmarks.status !== 'success') return;
+    if (!linkedBookmark) {
+      attemptedBookmark.current = true;
+      setUnavailableBookmark(true);
+      return;
+    }
+    if (!canJumpToBookmark) return;
+    attemptedBookmark.current = true;
+    setJumpingBookmark(true);
+    void jumpToBookmark(linkedBookmark).then(opened => {
+      setJumpingBookmark(false);
+      if (!opened) setUnavailableBookmark(true);
+    });
+  }, [bookmarkId, bookmarks.status, canJumpToBookmark, jumpToBookmark, linkedBookmark, locked]);
+
+  async function saveCurrentBookmark(location = currentLocation) {
+    if (!location || savingBookmark) return;
+    setSavingBookmark(true);
+    setFailedSaveLocation(null);
+    setBookmarkNotice('');
+    try {
+      const result = await bookmarks.save(doc.id, location);
+      setBookmarkNotice(result === 'existing' ? 'This location is already saved.' : 'Bookmark saved.');
+    } catch {
+      setFailedSaveLocation(location);
+    } finally {
+      setSavingBookmark(false);
+    }
+  }
+
+  async function openPanelBookmark(bookmark: LocationBookmark) {
+    if (!currentLocation || jumpingBookmark) return;
+    setJumpingBookmark(true);
+    setBookmarkNotice('');
+    try {
+      if (await jumpToBookmark(bookmark)) setPanel(null);
+      else setBookmarkNotice('This saved location is unavailable. You can remove it or continue reading.');
+    } finally {
+      setJumpingBookmark(false);
+    }
+  }
+
+  async function removeUnavailableBookmark() {
+    if (!linkedBookmark) return;
+    setRemoveUnavailableError(false);
+    try {
+      await bookmarks.remove(linkedBookmark.id);
+      setRemovedUnavailable(true);
+    } catch {
+      setRemoveUnavailableError(true);
+    }
+  }
+
   const surfaceTheme = (textMode || doc.file_format === 'epub') && settings.theme === 'sepia' ? 'sepia' : readerTheme;
   const theme = themeMap[readerTheme];
   const surfaceColors = themeMap[surfaceTheme];
@@ -52,14 +149,14 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
   const opened = useRef(false);
   const [openStatusFailed, setOpenStatusFailed] = useState(false);
   const markOpened = useCallback(() => {
-    if (opened.current) return;
+    if (bookmarkId || opened.current) return;
     opened.current = true;
     setOpenStatusFailed(false);
     void change(doc.id, 'opened').then(() => retryLoadProgress()).catch(() => {
       opened.current = false;
       setOpenStatusFailed(true);
     });
-  }, [change, doc.id, retryLoadProgress]);
+  }, [bookmarkId, change, doc.id, retryLoadProgress]);
   useEffect(() => {
     if (!locked && positionReady && ((textMode && textReady && !!chapter) || (!textMode && epubReady))) {
       markOpened();
@@ -100,8 +197,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     if (panel === 'contents') closeContents.current?.focus({ preventScroll: true });
     if (panel === 'settings') closeSettings.current?.focus({ preventScroll: true });
     if (panel === 'book') closeBook.current?.focus({ preventScroll: true });
+    if (panel === 'bookmarks') closeBookmarks.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'contents') contentsToggle.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'book') bookToggle.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'bookmarks') bookmarksToggle.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'settings') settingsToggle.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
   }, [panel]);
@@ -264,13 +363,10 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                   <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                 </button>
               )}
-              <button type="button" onClick={handleBookmark} disabled={isBookmarkPending(doc.id)}
-                aria-label={isBookmarked(doc.id) ? 'Remove bookmark' : 'Bookmark document'}
-                title={isBookmarked(doc.id) ? 'Remove bookmark' : 'Bookmark document'}
-                aria-pressed={isBookmarked(doc.id)} className="reader-icon-button">
-                {isBookmarked(doc.id)
-                  ? <BookmarkCheck aria-hidden="true" className="h-4 w-4" />
-                  : <Bookmark aria-hidden="true" className="h-4 w-4" />}
+              <button type="button" ref={bookmarksToggle} onClick={() => setPanel(showBookmarks ? null : 'bookmarks')}
+                aria-label="Bookmarks" title="Bookmarks" aria-controls="reader-bookmarks"
+                aria-expanded={showBookmarks} className="reader-icon-button">
+                <Bookmark aria-hidden="true" className="h-4 w-4" />
               </button>
               <button type="button" ref={bookToggle} onClick={() => setPanel(showBookActions ? null : 'book')} aria-controls="reader-book-actions" aria-label="Book actions" title="Book actions"
                 aria-expanded={showBookActions} className="reader-icon-button">
@@ -290,6 +386,17 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           </button>
         )}
       </div>
+      {bookmarkId && (unavailableBookmark || bookmarks.error || (!attemptedBookmark.current || jumpingBookmark)) && (
+        <div className="reader-feedback">
+          <span role="status">{removedUnavailable ? 'Bookmark removed.' : unavailableBookmark
+            ? 'This bookmark is unavailable.' : bookmarks.error ? 'Could not load this bookmark.' : 'Opening bookmark…'}</span>
+          {bookmarks.error && <button className="underline" onClick={() => void bookmarks.refetch()}>Retry loading bookmark</button>}
+          {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => void removeUnavailableBookmark()}>
+            {removeUnavailableError ? 'Retry removing bookmark' : 'Remove unavailable bookmark'}
+          </button>}
+          {(unavailableBookmark || bookmarks.error) && <button className="underline" onClick={onResume}>Resume reading</button>}
+        </div>
+      )}
       <div className="reader-progress" role="progressbar" aria-label="Reading progress"
         aria-valuenow={Math.round(progress)}>
         <div style={{ width: `${progress}%` }} />
@@ -297,7 +404,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           style={{ insetInlineStart: `clamp(0px, calc(${progress}% - 6px), calc(100% - 12px))` }} />}
       </div>
 
-      <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
+      <div className="reader-stage" data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
         data-pdf={doc.file_format === 'pdf'}>
         {(textMode || isEpub) && showSettings && (
           <section id="reader-settings" role="dialog" aria-labelledby="reader-settings-title"
@@ -361,6 +468,32 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
               className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           <ReaderContents entries={entries} score={contentsScore} onNavigate={navigateFromContents} open={showToc} />
+        </aside>
+        <aside id="reader-bookmarks" className={`reader-sidebar reader-book-panel reader-bookmarks-panel ${theme.sidebarBg} ${theme.text}`}
+          aria-labelledby="reader-bookmarks-title" aria-hidden={!showBookmarks} data-open={showBookmarks}
+          ref={element => { if (element) element.inert = !showBookmarks; }}>
+          <div className="reader-contents-heading">
+            <h2 id="reader-bookmarks-title" className="font-serif text-lg font-bold">Bookmarks</h2>
+            <button ref={closeBookmarks} type="button" aria-label="Close bookmarks" onClick={() => setPanel(null)}
+              className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+          </div>
+          {showBookmarks && <>
+            <SaveLocationButton label={currentLocation ? locationLabel(currentLocation) : 'Open a reading location first'}
+              saved={currentSaved} saving={savingBookmark}
+              disabled={!currentLocation || jumpingBookmark || bookmarks.loading || !!bookmarks.error}
+              onSave={() => void saveCurrentBookmark()} />
+            <p className="text-sm" role="status">{bookmarkNotice || (bookmarks.loading ? 'Loading bookmarks…' : '')}</p>
+            {failedSaveLocation && <p className="location-bookmark-error" role="alert">
+              Could not save bookmark. <button type="button" onClick={() => void saveCurrentBookmark(failedSaveLocation)}>Retry</button>
+            </p>}
+            {bookmarks.error && <p className="location-bookmark-error" role="alert">
+              Could not load bookmarks. <button type="button" onClick={() => void bookmarks.refetch()}>Retry</button>
+            </p>}
+            {!bookmarks.loading && !bookmarks.error && bookBookmarks.length === 0 &&
+              <p className="mt-2 text-sm">No bookmarks in this book yet.</p>}
+            <LocationBookmarkList bookmarks={bookBookmarks} onJump={bookmark => void openPanelBookmark(bookmark)}
+              onRemove={bookmarks.remove} disabled={!currentLocation || jumpingBookmark} />
+          </>}
         </aside>
         <aside id="reader-book-actions" className={`reader-sidebar reader-book-panel ${theme.sidebarBg} ${theme.text}`}
           aria-label="Book actions" aria-hidden={!showBookActions} data-open={showBookActions}
