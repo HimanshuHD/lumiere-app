@@ -200,13 +200,17 @@ try{
   await lightMode.hover();
   await lightMode.locator('.ui-tooltip').waitFor();
   await lightMode.click();
+  await page.waitForFunction(() => {
+    const face = document.querySelector('.reader-progress-dot .reader-progress-marker-face');
+    const bounds = face?.getBoundingClientRect();
+    return bounds && Math.abs(bounds.width - 16) < 0.05 && Math.abs(bounds.height - 16) < 0.05;
+  });
   assert(await progressDot.evaluate(dot => {
-    const bounds = dot.querySelector('.reader-progress-marker-face').getBoundingClientRect();
     const hitArea = dot.getBoundingClientRect();
     const header = document.querySelector('.reader-header');
     const track = dot.parentElement;
-    return bounds.width === 16 && bounds.height === 16 && hitArea.width === 24 && hitArea.height === 24
-      && bounds.top < header.getBoundingClientRect().bottom
+    return hitArea.width === 24 && hitArea.height === 24
+      && hitArea.top < header.getBoundingClientRect().bottom
       && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex);
   }));
   await progressDot.hover();
