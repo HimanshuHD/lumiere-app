@@ -25,15 +25,13 @@ const errors=[],audits=[];const origin=`http://127.0.0.1:${server.httpServer.add
 let page;
 try{
  const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});
- await context.addInitScript(({userId})=>{if(!sessionStorage.getItem('a11y-initialized')){localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}}}));sessionStorage.setItem('a11y-initialized','yes');}},{userId});
- let bookmarks=[];
+ await context.addInitScript(({userId})=>{if(window!==window.top || location.protocol==='about:')return;if(!sessionStorage.getItem('a11y-initialized')){localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}}}));sessionStorage.setItem('a11y-initialized','yes');}},{userId});
  await context.route(`${api}/**`,async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
   if(path.endsWith('/logout'))return route.fulfill({status:204});
   if(path.endsWith('/profiles'))data={full_name:'Accessibility QA',avatar_url:null};
   else if(path.endsWith('/document_library_memberships'))data=docs.map(doc=>({document_id:doc.id}));
   else if(path.endsWith('/documents')){const id=url.searchParams.get('id')?.replace('eq.','');data=url.searchParams.get('select')==='*'?docs.filter(d=>d.id===id):docs.map(({chapters,...d})=>d);}
-  else if(path.endsWith('/bookmarks')){if(req.method()==='POST'){data={id:'bookmark',document_id:body.document_id,user_id:userId,created_at:'2026-11-04'};bookmarks=[data];}else data=bookmarks.map(row=>({...row,document:docs.find(d=>d.id===row.document_id)}));}
   else if(path.endsWith('/functions/v1/opds-fetch'))data={title:'Test catalog',books:[],count:0};
   else if(path.endsWith('/rpc/save_reading_position'))data={accepted:true,row:{id:'position',user_id:userId,document_id:body.p_document_id,position:body.p_position,chapter_index:body.p_chapter_index,scroll_percent:body.p_scroll_percent,revision:1,mutation_id:body.p_mutation_id,updated_at:'2026-11-04'}};
   await route.fulfill({json:data});
@@ -44,7 +42,13 @@ try{
  async function go(path){await page.goto(origin+path,{waitUntil:'domcontentloaded'});await page.locator('#root[inert]').waitFor({state:'detached'});}
  await go('/');await page.getByRole('button',{name:'Accessibility QA',exact:true}).waitFor();await scan('library');
  const open=page.getByRole('button',{name:`Open ${docs[0].title}`,exact:true}).last();await open.focus();await page.keyboard.press('Enter');
- await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();await scan('reader-light');
+ await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();await scan('reader-light');
+ const bookmarkToggle=page.getByRole('button',{name:'Bookmarks',exact:true});
+ await bookmarkToggle.focus();await page.keyboard.press('Enter');
+ await page.getByRole('complementary',{name:'Bookmarks',exact:true}).waitFor();
+ await scan('reader-bookmarks');
+ await page.keyboard.press('Escape');
+ assert.equal(await bookmarkToggle.evaluate(button=>button===document.activeElement),true);
  await page.getByRole('button',{name:'Reader settings',exact:true}).focus();await page.keyboard.press('Enter');
  const readerSettings = page.getByRole('dialog',{name:'Reader settings',exact:true});
  await readerSettings.waitFor();

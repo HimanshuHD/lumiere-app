@@ -511,7 +511,7 @@ try {
   await page.getByText('No shared books match these filters.').waitFor();
   await page.locator('.discover-feature-copy').getByRole('button', { name: 'Read now' }).click();
   await page.waitForURL(`**/read/${demo.id}`);
-  await page.getByRole('button', { name: 'Bookmark document' }).waitFor();
+  await page.getByRole('button', { name: 'Bookmarks' }).waitFor();
   const bookActions = page.getByRole('button', { name: 'Book actions', exact: true });
   await bookActions.click();
   const readerStatus = page.getByRole('combobox', { name: `Reading status for ${demo.title}` });

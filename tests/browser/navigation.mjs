@@ -24,6 +24,7 @@ const errors=[];
 async function pageFor(server,base,account=a) {
   const context=await browser.newContext({viewport:{width:1280,height:900}});
   await context.addInitScript(({initial})=>{
+    if(window!==window.top || location.protocol==='about:')return;
     if(!sessionStorage.getItem('qa-initialized')){
       if(initial)localStorage.setItem('sb-127-auth-token',JSON.stringify(initial));
       sessionStorage.setItem('qa-initialized','yes');
@@ -31,6 +32,7 @@ async function pageFor(server,base,account=a) {
   },{initial:account?session(account):null});
   const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
   const progressByDocument = new Map();
+  state.bookmarks = [];
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
@@ -64,6 +66,18 @@ async function pageFor(server,base,account=a) {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
       }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
+    }else if(path.endsWith('/reading_location_bookmarks')){
+      if(req.method()==='POST'){
+        state.bookmarks.unshift({ id:crypto.randomUUID(), user_id:requestAccount, location_version:1,
+          created_at:new Date().toISOString(), pdf_page:null, epub_cfi:null,
+          txt_chapter_index:null, txt_chapter_progress:null, ...body });
+        return route.fulfill({status:201,body:''});
+      }
+      if(req.method()==='DELETE'){
+        state.bookmarks=state.bookmarks.filter(row=>row.user_id!==requestAccount || url.searchParams.get('id')!==`eq.${row.id}`);
+        return route.fulfill({status:204});
+      }
+      data=state.bookmarks.filter(row=>row.user_id===requestAccount);
     }else if(path.endsWith('/reading_progress')){
       data = [...progressByDocument.values()].filter(row => row.user_id === requestAccount);
     }else if(path.endsWith('/rpc/save_reading_position')){
@@ -521,16 +535,65 @@ try{
   await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
   assert(await epubSpread.isDisabled());
   console.log('PASS: EPUB chapter scrolling and keyboard movement, complete spread scrolling, right-edge scrollbar, sepia, and fixed-layout fallback.');
+  const bookmarkTrigger = page.getByRole('button', { name:'Bookmarks', exact:true });
+  const bookmarkPanel = page.getByRole('complementary', { name:'Bookmarks', exact:true });
+  const saveLocation = bookmarkPanel.getByRole('button',{ name:/Save current location/ });
+  const saveBookmarkInReader = async () => {
+    await bookmarkTrigger.click();
+    await saveLocation.click();
+    await bookmarkPanel.getByRole('button',{name:/^Saved/}).waitFor();
+    await page.keyboard.press('Escape');
+  };
 
-  await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await go('/read/' + pdfId);
+  await pdfArea.locator('canvas').first().waitFor();
+  await edit(pdfPage, '1', '1');
+  await saveBookmarkInReader();
+  await edit(pdfPage, '2', '2');
+  await saveBookmarkInReader();
+  const pdfBookmarks = state.bookmarks.filter(row => row.document_id === pdfId);
+  assert.deepEqual(pdfBookmarks.map(row => row.pdf_page), [2, 1]);
+  await positionSaved.waitFor({state:'attached'});
+  const pdfWrites = state.saved.filter(row => row.p_document_id === pdfId).length;
+  await bookmarkTrigger.click();
+  await bookmarkPanel.getByRole('button',{name:'Open bookmark: Page 1'}).click();
+  await bookmarkPanel.waitFor({state:'hidden'});
+  assert.equal(await pdfPage.inputValue(), '1');
+  await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
+  assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
+
+  await go('/read/' + epubId);
+  const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });
+  await secondChapter.waitFor();
+  await page.getByRole('button', { name:'Previous EPUB chapter', exact:true }).click();
+  await firstChapter.waitFor();
+  await saveBookmarkInReader();
+  const epubBookmark = state.bookmarks.find(row => row.document_id === epubId);
+  assert.match(epubBookmark.epub_cfi, /^epubcfi\(/);
+  await page.getByRole('button', { name:'Next EPUB chapter', exact:true }).click();
+  await secondChapter.waitFor();
+  await positionSaved.waitFor({state:'attached'});
+  const epubWrites = state.saved.filter(row => row.p_document_id === epubId).length;
+  await go('/read/' + epubId + '/bookmark/' + epubBookmark.id);
+  await firstChapter.waitFor();
+  assert.equal(state.saved.filter(row => row.p_document_id === epubId).length, epubWrites);
+  await go('/read/' + epubId + '/bookmark/' + pdfBookmarks[1].id);
+  await page.getByText('This bookmark is unavailable.', { exact:true }).waitFor();
+  await page.getByRole('button',{name:'Resume reading',exact:true}).click();
+  await secondChapter.waitFor();
+  console.log('PASS: PDF page and EPUB CFI bookmarks reopen their locations while preserving automatic resume.');
+
+
+  await go('/read/'+id);await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await go('/bookmarks');await page.goBack();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await go('/read/bad');await page.getByRole('heading',{name:'Page unavailable'}).waitFor();assert(!state.requests.some(r=>r.target==='bad'));
   await go('/read/82000000-0000-4000-8000-000000000099');await page.getByRole('heading',{name:'Document unavailable'}).waitFor();
   await go('/read/'+denied);await page.getByRole('heading',{name:'Document access denied'}).waitFor();assert(!(await page.textContent('body')).includes('Private detail'));
   state.fail=true;await go('/read/'+id);await page.getByRole('heading',{name:'Could not open document'}).waitFor();state.fail=false;
-  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   console.log('PASS: reader deep links/reload, invalid identity, RLS-empty result, explicit denial and retry.');
   state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Opening document…'}).waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();state.hold=false;
@@ -543,6 +606,10 @@ try{
   await page.getByPlaceholder('you@example.com').fill('b@example.test');await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();
   await page.getByRole('button',{name:'Account B',exact:true}).waitFor();assert.equal(new URL(page.url()).pathname,'/');
   await go('/read/'+hidden);await page.getByRole('heading',{name:'Document unavailable'}).waitFor();assert(!(await page.textContent('body')).includes('Account A private story'));
+  await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+  await page.getByText('This bookmark is unavailable.',{exact:true}).waitFor();
+  await go('/bookmarks');
+  await page.getByRole('heading',{name:'No bookmarks yet'}).waitFor();
   console.log('PASS: logout/account B clears reader intent and reauthorizes old links.');
   await page.evaluate(async()=>{const {supabase}=await import('/src/infrastructure/supabase/client.ts');await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});});
   await page.getByRole('button',{name:'Account A',exact:true}).waitFor();await go('/read/'+hidden);
@@ -556,7 +623,7 @@ try{
   await freshBrowser();
   const signedOut=await pageFor(server,'/',null);await signedOut.go('/read/'+id);
   await signedOut.page.getByPlaceholder('you@example.com').waitFor();assert.equal(signedOut.state.requests.length,0);
-  await signedOut.login('a@example.test');await signedOut.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await signedOut.login('a@example.test');await signedOut.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   assert.equal(new URL(signedOut.page.url()).pathname,'/read/'+id);
   console.log('PASS: signed-out deep link waits for sign-in and restores the requested document.');
   await signedOut.context.close();await server.close();
@@ -575,10 +642,10 @@ try{
     Array.from(document.images).some(image =>
       image.src.includes('/shelf/lumiere-book-cover.svg') && image.naturalWidth > 0));
   await nested.go('/read/'+id);
-  await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await nested.page.evaluate(id=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'/shelf/read/'+id,createdAt:Date.now()})),id);
-  await nested.go('/auth/callback');await nested.page.waitForURL('**/shelf/read/'+id);await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await nested.go('/auth/callback');await nested.page.waitForURL('**/shelf/read/'+id);await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   assert.equal(await nested.page.evaluate(()=>sessionStorage.getItem('lumiere:oauth-return:/shelf/')),null);
   await nested.page.evaluate(()=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'https://evil.test',createdAt:Date.now()})));
   await nested.go('/auth/callback');await nested.page.waitForURL(nested.origin+'/shelf/');
