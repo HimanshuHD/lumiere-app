@@ -31,14 +31,17 @@ function fixtures(server) { server.middlewares.use(async (req,res,next) => {
     import {createRoot} from 'react-dom/client';
     import {PdfViewer} from '/src/components/PdfViewer.tsx';
     import {useEpubController} from '/src/features/reader/epub/index.ts';
+    import {defaultSettings} from '/src/domain/reader-preferences.ts';
     window.qaEvents=[];
     function Epub() {
       const onPosition=useCallback(p=>window.qaEvents.push(p),[]);
-      const c=useEpubController('/qa.epub',true,null,onPosition);
+      const [settings,setSettings]=useState(defaultSettings);
+      const c=useEpubController('/qa.epub',true,null,onPosition,settings);
       return React.createElement('section',null,
         React.createElement('div',{ref:c.epubViewerRef,style:{width:600,height:400}}),
         React.createElement('p',null,c.epubError|| (c.epubLoading?'EPUB loading':'EPUB ready')),
-        React.createElement('button',{onClick:()=>c.turnEpubPage('next')},'Next EPUB'));
+        React.createElement('button',{onClick:()=>c.turnEpubChapter('next')},'Next EPUB'),
+        React.createElement('button',{onClick:()=>setSettings({...settings,fontSize:'large'})},'Larger EPUB'));
     }
     function QA() { const [mode,setMode]=useState('pdf'); return React.createElement(React.Fragment,null,
       React.createElement('button',{onClick:()=>setMode('epub')},'Switch EPUB'),
@@ -164,6 +167,13 @@ try {
   await readingArea.locator('article').waitFor();
   await readingArea.evaluate(element => element.scrollTo(0, 600));
   await page.waitForFunction(()=>document.body.textContent.includes('Position saved'));
+  await page.getByRole('button',{name:'Reader settings',exact:true}).click();
+  await page.getByLabel('Typeface',{exact:true}).selectOption('sans');
+  await page.getByRole('group',{name:'Reading width',exact:true}).getByRole('button',{name:'Narrow',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('group',{name:'TXT view controls'}).getByRole('button',{name:'Sepia',exact:true}).click();
+  await readingArea.locator('article[data-typeface="sans"][data-reading-width="narrow"]').waitFor();
+  assert.equal(await readingArea.getAttribute('data-reading-surface'),'sepia');
   // Explicit chapter navigation produces a typed TXT position.
   const nextChapter=page.getByRole('button',{name:'Next chapter',exact:true});
   const saved = page.waitForResponse(response=>response.url().endsWith('/rpc/save_reading_position')&&response.request().postDataJSON().p_position.chapterIndex===1);
@@ -300,6 +310,9 @@ try {
   await page.getByRole('button',{name:'Switch EPUB',exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('iframe').length>0);
   await page.getByText('EPUB ready',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Larger EPUB',exact:true}).click();
+  await page.frameLocator('iframe').locator('body[style*="125%"]').waitFor();
+  assert.equal(await page.evaluate(()=>window.qaEvents.filter(p=>p.format==='epub').length),0);
   await page.getByRole('button',{name:'Next EPUB',exact:true}).click();
   await page.waitForFunction(()=>window.qaEvents.some(p=>p.format==='epub'&&p.cfi)).catch(async error => { console.log('EPUB diagnostics',await page.locator('body').innerText(),await page.evaluate(()=>window.qaEvents));throw error; });
   await page.goto(`http://127.0.0.1:${port}/__architecture-qa`,{waitUntil:'domcontentloaded'});

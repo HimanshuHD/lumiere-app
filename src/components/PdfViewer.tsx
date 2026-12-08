@@ -61,6 +61,7 @@ export function PdfViewer(props: PdfViewerProps & {
   const pdf = usePdfController(props);
   const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
   const listRef = useRef<HTMLDivElement>(null);
+  const [hasVerticalScrollbar, setHasVerticalScrollbar] = useState(false);
   const lastRequest = useRef<typeof requestedPage>(null);
   const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
   const turnDirection = useRef<-1 | 1>();
@@ -74,6 +75,18 @@ export function PdfViewer(props: PdfViewerProps & {
       return Array.from({ length: Math.min(columns, totalPages - start + 1) }, (_, offset) => start + offset);
     });
   }, [columns, continuous, firstRow, totalPages]);
+
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    const list = listRef.current;
+    if (!embedded || !document || !area || !list) return;
+    const measure = () => setHasVerticalScrollbar(area.scrollHeight > area.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    observer.observe(list);
+    measure();
+    return () => observer.disconnect();
+  }, [areaRef, document, embedded]);
 
   useLayoutEffect(() => {
     if (totalPages) onPageChange?.(page, totalPages);
@@ -218,7 +231,8 @@ export function PdfViewer(props: PdfViewerProps & {
     { label: 'Continuous scroll', Icon: MoveVertical, active: continuous, action: () => pdf.toggleLayout('continuous') },
   ];
   const rail = (
-    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'} style={embedded ? { insetInlineEnd: viewport.gutter + 8 } : undefined} role="group" aria-label="PDF view controls">
+    <div className={embedded ? 'reader-fit-rail' : 'reader-standalone-fit'}
+      style={embedded && hasVerticalScrollbar ? { insetInlineEnd: `calc(var(--reader-control-inset) + ${viewport.gutter}px)` } : undefined} role="group" aria-label="PDF view controls">
       {viewControls.map(({ label, Icon, active, action }) => (
         <button key={label} type="button" className="reader-fit-button" aria-label={label}
           data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>
@@ -276,38 +290,40 @@ export function PdfViewer(props: PdfViewerProps & {
       aria-busy={!areaWidthReady || busyPages.has(page)} aria-label={`${title} PDF reader`}>
       {embedded ? controlsTarget && createPortal(controls, controlsTarget) : controls}
       {rail}
-      <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
-        tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
-        <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
-          {rows.map((row, index) => {
-            const last = continuous && index === rows.length - 1;
-            const rowScale = pdf.scaleForRow(row);
-            const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
-            return (
-              <div className="pdf-page-row" key={row[0]} style={{
-                gap: pdfPageGap,
-                marginBottom: last ? Math.max(0, viewport.height - rowHeight) : undefined,
-              }}>
-                {row.map(number => {
-                  const size = pdf.sizes[number] ?? pdf.defaultSize;
-                  const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
-                  return (
-                    <div className="pdf-page-slot" key={number} data-pdf-page={number}
-                      style={{ width: size.width * rowScale, height: size.height * rowScale }}>
-                      {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
-                        onNavigate={goToPage} onOpened={props.onOpened}
-                        onBusy={busy => setBusyPages(current => {
-                          if (current.has(number) === busy) return current;
-                          const next = new Set(current);
-                          if (busy) next.add(number); else next.delete(number);
-                          return next;
-                        })} />}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+      <div className="reader-pdf-scroll-frame">
+        <div ref={areaRef} className="reader-pdf-scrollport min-h-0 flex-1 overflow-auto" data-fit={pdf.scaleMode}
+          tabIndex={0} role="region" aria-label="PDF reading area" onScroll={activateVisiblePage} onKeyDown={handleReadingKeys}>
+          <div ref={listRef} className="pdf-page-list" data-layout={continuous ? 'continuous' : 'paged'} style={{ gap: pdfPageGap }}>
+            {rows.map((row, index) => {
+              const last = continuous && index === rows.length - 1;
+              const rowScale = pdf.scaleForRow(row);
+              const rowHeight = Math.max(...row.map(number => (pdf.sizes[number] ?? pdf.defaultSize).height)) * rowScale;
+              return (
+                <div className="pdf-page-row" key={row[0]} style={{
+                  gap: pdfPageGap,
+                  marginBottom: last ? Math.max(0, viewport.height - rowHeight) : undefined,
+                }}>
+                  {row.map(number => {
+                    const size = pdf.sizes[number] ?? pdf.defaultSize;
+                    const render = areaWidthReady && !!pdf.sizes[number] && number >= pdf.visibleStart && number <= pdf.visibleEnd;
+                    return (
+                      <div className="pdf-page-slot" key={number} data-pdf-page={number}
+                        style={{ width: size.width * rowScale, height: size.height * rowScale }}>
+                        {render && <PdfPageCanvas document={document} page={number} scale={rowScale}
+                          onNavigate={goToPage} onOpened={props.onOpened}
+                          onBusy={busy => setBusyPages(current => {
+                            if (current.has(number) === busy) return current;
+                            const next = new Set(current);
+                            if (busy) next.add(number); else next.delete(number);
+                            return next;
+                          })} />}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

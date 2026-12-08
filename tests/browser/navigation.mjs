@@ -1,7 +1,7 @@
 // Actual application, synthetic accounts and mocked Supabase. No external account is accessed.
 import assert from 'node:assert/strict';
 import { launchBrowser } from './diagnostics.mjs';
-import { epub, longMixedPdf, outlinedPdf, pdf } from './fixtures.mjs';
+import { epub, fixedLayoutEpub, longMixedPdf, outlinedPdf, pdf } from './fixtures.mjs';
 import { createServer, build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ const a='81000000-0000-4000-8000-000000000001', b='81000000-0000-4000-8000-00000
 const id='82000000-0000-4000-8000-000000000001', hidden='82000000-0000-4000-8000-000000000002', denied='82000000-0000-4000-8000-000000000003';
 const pdfId='82000000-0000-4000-8000-000000000004', epubId='82000000-0000-4000-8000-000000000005';
 const outlinedId='82000000-0000-4000-8000-000000000006';
+const fixedEpubId='82000000-0000-4000-8000-000000000008';
 const longPdfId='82000000-0000-4000-8000-000000000007';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
@@ -46,6 +47,7 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/reader-outlined.pdf'))return route.fulfill({contentType:'application/pdf',body:outlinedPdf});
     else if(path.endsWith('/reader-long.pdf'))return route.fulfill({contentType:'application/pdf',body:longMixedPdf});
     else if(path.endsWith('/reader-fixture.pdf'))return route.fulfill({contentType:'application/pdf',body:pdf});
+    else if(path.endsWith('/reader-fixed.epub'))return route.fulfill({contentType:'application/epub+zip',body:fixedLayoutEpub});
     else if(path.endsWith('/reader-fixture.epub'))return route.fulfill({contentType:'application/epub+zip',body:epub});
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
@@ -54,10 +56,10 @@ async function pageFor(server,base,account=a) {
         if(state.hold){state.pending.push({route,target});return;}
         if(state.fail)return route.fulfill({status:503,json:{message:'Temporary outage'}});
         if(target===denied)return route.fulfill({status:403,json:{code:'42501',message:'Private detail must not be displayed'}});
-        if (target === pdfId || target === epubId || target === outlinedId || target === longPdfId) {
-          const format = target === epubId ? 'epub' : 'pdf';
+        if (target === pdfId || target === epubId || target === outlinedId || target === longPdfId || target === fixedEpubId) {
+          const format = target === epubId || target === fixedEpubId ? 'epub' : 'pdf';
           data = [{ ...doc, id: target, title: format.toUpperCase() + ' workspace fixture',
-            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : target === longPdfId ? '/reader-long.pdf' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
+            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : target === longPdfId ? '/reader-long.pdf' : target === fixedEpubId ? '/reader-fixed.epub' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
@@ -156,8 +158,10 @@ try{
   assert(await pdfArea.evaluate(element => {
     const area = element.getBoundingClientRect();
     const header = document.querySelector('.reader-header').getBoundingClientRect();
+    const progressBar = document.querySelector('.reader-progress').getBoundingClientRect();
     const canvas = element.querySelector('canvas').getBoundingClientRect();
-    return header.height === 56 && Math.abs(area.top - header.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
+    return header.height === 56 && progressBar.height === 3 && Math.abs(progressBar.top - header.bottom) < 1
+      && Math.abs(area.top - progressBar.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
   }));
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const pdfContents = page.getByRole('complementary', { name: 'Contents' });
@@ -167,7 +171,18 @@ try{
   assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
   assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
+  const progressDot = page.locator('.reader-progress-dot');
+  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(235, 180, 118)');
   await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
+  assert(await progressDot.evaluate(dot => {
+    const bounds = dot.getBoundingClientRect();
+    const header = document.querySelector('.reader-header');
+    const track = dot.parentElement;
+    return bounds.width === 12 && bounds.height === 12
+      && bounds.top < header.getBoundingClientRect().bottom
+      && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex)
+      && getComputedStyle(dot).backgroundColor === 'rgb(128, 80, 25)';
+  }));
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open contents', exact: true }).waitFor();
 
@@ -251,6 +266,8 @@ try{
   await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
   assert.equal(await progress.getAttribute('aria-valuenow'), '50');
+  assert.equal((await progress.boundingBox()).height, 3);
+  assert.notEqual(await progress.evaluate(element => getComputedStyle(element).boxShadow), 'none');
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
@@ -410,9 +427,44 @@ try{
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));
-  await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
+  const epubChapter = page.locator('[data-epub-chapter]');
+  const epubArea = page.getByRole('region', { name: 'EPUB reading area' });
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 1 of 2');
+  assert.equal(await epubChapter.innerText(), 'Chapter 1 of 2');
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).click();
+  await page.keyboard.press('PageDown');
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await epubArea.press('ArrowRight');
+  await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 2 of 2');
+  const singleScroller = epubArea.locator('.epub-container');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-epub-mode="single"] .epub-container');
+    return viewport && viewport.scrollHeight > viewport.clientHeight + 100
+      && Math.abs(viewport.getBoundingClientRect().right - document.documentElement.clientWidth) < 2
+      && getComputedStyle(viewport).overflowX === 'hidden';
+  });
+  await singleScroller.hover({ position: { x: 60, y: 80 } });
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 0);
+  const beforePageDown = await singleScroller.evaluate(element => element.scrollTop);
+  // Focus is still on the reader chrome after the chapter jump.
+  await page.keyboard.press('PageDown');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > top, beforePageDown);
+  const beforeArrowUp = await singleScroller.evaluate(element => element.scrollTop);
+  await epubArea.press('ArrowUp');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop < top, beforeArrowUp);
+  assert.equal(await epubChapter.innerText(), 'Chapter 2 of 2');
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
@@ -426,10 +478,50 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.waitForFunction(() => document.querySelector('.reader-epub-stage iframe')?.clientWidth <= innerWidth);
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const viewport = reader?.querySelector('.epub-container');
+    return reader && viewport && reader.clientWidth <= innerWidth && Math.abs(viewport.getBoundingClientRect().width - reader.clientWidth) <= 2;
+  });
   await secondChapter.waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
+  const epubRail = page.getByRole('group', { name: 'EPUB view controls' });
+  const epubSpread = epubRail.getByRole('button', { name: 'Two-page view' });
+  const epubSepia = epubRail.getByRole('button', { name: 'Sepia' });
+  const epubFrame = page.locator('.reader-epub-view iframe').first();
+  await epubSepia.click();
+  assert.match(await epubFrame.evaluate(iframe => getComputedStyle(iframe).filter), /sepia/);
+  assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'light');
+  await epubSepia.click();
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view')?.clientWidth > 900);
+  await epubSpread.click();
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const column = parseFloat(reader?.querySelector('iframe')?.contentDocument?.body?.style.columnWidth);
+    return reader && column > 0 && column < reader.clientWidth * 0.75;
+  });
+  await secondChapter.waitFor();
+  assert.equal(await epubSpread.getAttribute('aria-pressed'), 'true');
+  assert.equal(await epubRail.getByRole('button', { name: 'Continuous scroll' }).count(), 0);
+  const spreadScroller = page.locator('[data-epub-mode="spread"] .reader-epub-view[aria-busy="false"] .epub-container');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-epub-mode="spread"] .epub-container');
+    return viewport && getComputedStyle(viewport).overflowX === 'auto' && viewport.scrollWidth > viewport.clientWidth + 100;
+  });
+  const spreadStart = await spreadScroller.evaluate(element => element.scrollLeft);
+  await spreadScroller.hover({ position: { x: 70, y: 110 } });
+  await page.mouse.wheel(0, 220);
+  await page.waitForFunction(start => document.querySelector('[data-epub-mode="spread"] .epub-container')?.scrollLeft > start, spreadStart);
+  await epubSpread.click();
+  await page.locator('[data-epub-mode="single"] .reader-epub-view[aria-busy="false"]').waitFor();
+  await secondChapter.waitFor();
+  await go('/read/' + fixedEpubId);
+  await page.frameLocator('.reader-epub-view iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
+  assert(await epubSpread.isDisabled());
+  console.log('PASS: EPUB chapter scrolling and keyboard movement, complete spread scrolling, right-edge scrollbar, sepia, and fixed-layout fallback.');
+
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await go('/bookmarks');await page.goBack();

@@ -73,9 +73,9 @@ export function useReaderController(doc: Document) {
   const onEpubPosition = useCallback((position: Extract<ReaderPosition, { format: 'epub' }>) => {
     savePosition(doc.id, position, 0, position.approximateProgress);
   }, [doc.id, savePosition]);
-  const { epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
-    epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection } = useEpubController(fileUrl,
-      !locked && positionReady && !progressLoading && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition);
+  const { epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+    epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection } = useEpubController(fileUrl,
+      !locked && positionReady && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition, settings);
 
   const handleBookmark = async () => {
     if (locked) return;
@@ -84,5 +84,5 @@ export function useReaderController(doc: Document) {
   };
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark };
+  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, handleBookmark };
 }
