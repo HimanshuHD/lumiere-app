@@ -188,16 +188,19 @@ try{
   assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
   const progressDot = page.locator('.reader-progress-dot');
-  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(235, 180, 118)');
+  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(0, 0, 0)');
+  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).borderTopColor), 'rgb(235, 180, 118)');
   await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
   assert(await progressDot.evaluate(dot => {
     const bounds = dot.getBoundingClientRect();
     const header = document.querySelector('.reader-header');
     const track = dot.parentElement;
-    return bounds.width === 12 && bounds.height === 12
+    return bounds.width === 28 && bounds.height === 28
       && bounds.top < header.getBoundingClientRect().bottom
       && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex)
-      && getComputedStyle(dot).backgroundColor === 'rgb(128, 80, 25)';
+      && getComputedStyle(dot).backgroundColor === 'rgb(255, 255, 255)'
+      && getComputedStyle(dot).borderTopColor === 'rgb(128, 80, 25)'
+      && getComputedStyle(dot).borderTopWidth === '1px';
   }));
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open contents', exact: true }).waitFor();
@@ -554,17 +557,31 @@ try{
   await go('/read/' + pdfId);
   await pdfArea.locator('canvas').first().waitFor();
   await edit(pdfPage, '1', '1');
-  await saveBookmarkInReader();
+  const quickBookmark = page.getByRole('button',{name:'Bookmark current location',exact:true});
+  const savedDot = page.getByRole('button',{name:'Current location bookmarked',exact:true,pressed:true});
+  await quickBookmark.click();
+  await savedDot.waitFor();
+  assert.equal(await savedDot.locator('svg').getAttribute('fill'), 'currentColor');
   await edit(pdfPage, '2', '2');
-  await saveBookmarkInReader();
+  const firstPageMarker = page.getByRole('button',{name:'Go to saved bookmark: Page 1',exact:true});
+  await firstPageMarker.waitFor();
+  await quickBookmark.click();
+  await savedDot.waitFor();
   const pdfBookmarks = state.bookmarks.filter(row => row.document_id === pdfId);
   assert.deepEqual(pdfBookmarks.map(row => row.pdf_page), [2, 1]);
   await positionSaved.waitFor({state:'attached'});
   const pdfWrites = state.saved.filter(row => row.p_document_id === pdfId).length;
+  await firstPageMarker.click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
+  await savedDot.waitFor();
+  const secondPageMarker = page.getByRole('button',{name:'Go to saved bookmark: Page 2',exact:true});
+  await secondPageMarker.waitFor();
   await bookmarkTrigger.click();
-  await bookmarkPanel.getByRole('button',{name:'Open bookmark: Page 1'}).click();
-  await bookmarkPanel.waitFor({state:'hidden'});
-  assert.equal(await pdfPage.inputValue(), '1');
+  await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).click();
+  const deletePrompt = page.getByRole('dialog',{name:'Remove bookmark',exact:true});
+  await deletePrompt.getByRole('button',{name:'Cancel',exact:true}).click();
+  await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
   await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
@@ -593,6 +610,7 @@ try{
   assert.equal(sameChapter.length, 2);
   assert.notEqual(sameChapter[0].epub_cfi, sameChapter[1].epub_cfi);
   assert(sameChapter[0].epub_chapter_progress > sameChapter[1].epub_chapter_progress);
+  await page.getByRole('button', { name:`Go to saved bookmark: Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`, exact:true }).waitFor();
   await positionSaved.waitFor({state:'attached'});
   const epubWrites = state.saved.filter(row => row.p_document_id === epubId).length;
   await go('/read/' + epubId + '/bookmark/' + epubBookmark.id);

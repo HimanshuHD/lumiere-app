@@ -191,7 +191,17 @@ try {
   await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('1 /'));
   assert.equal(progress.get(bookmarkedDocument).position.chapterIndex, 1);
   await page.getByRole('button',{name:'Back to Bookmarks',exact:true}).click();
-  await page.getByRole('button',{name:/Remove bookmark: Chapter 1/}).click();
+  const deleteBookmark = page.getByRole('button',{name:/Remove bookmark: Chapter 1/});
+  await deleteBookmark.click();
+  const confirmDelete = page.getByRole('dialog',{name:'Remove bookmark',exact:true});
+  const cancelDelete = confirmDelete.getByRole('button',{name:'Cancel',exact:true});
+  assert.equal(await cancelDelete.evaluate(button => button === document.activeElement), true);
+  await cancelDelete.click();
+  await confirmDelete.waitFor({state:'hidden'});
+  assert.equal(await deleteBookmark.evaluate(button => button === document.activeElement), true);
+  assert.equal(references.length, 1);
+  await deleteBookmark.click();
+  await confirmDelete.getByRole('button',{name:'Remove bookmark',exact:true}).click();
   await page.getByRole('heading',{name:'No bookmarks yet'}).waitFor();
   await page.goto(`http://127.0.0.1:${port}/read/${bookmarkedDocument}`);
   await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('2 /'));
