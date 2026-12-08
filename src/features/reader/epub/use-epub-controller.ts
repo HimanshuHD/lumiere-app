@@ -73,6 +73,8 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     let fixedLayout = false;
     const workspace = container.closest('.reader-workspace');
     let resizeObserver: ResizeObserver | undefined;
+    let initialLayoutFrame = 0;
+    let hasRelocated = false;
     epubInteractionRef.current = false;
 
     setEpubReady(false);
@@ -168,7 +170,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
           width,
           height,
           resizeOnOrientationChange: false,
-          overflow: fixedLayout ? 'hidden' : 'scroll',
+          overflow: fixedLayout ? undefined : 'scroll',
           flow: scrollsVertically ? 'scrolled-doc' : 'paginated',
           spread: !fixedLayout && epubMode === 'spread' ? 'auto' : 'none',
           minSpreadWidth: 600,
@@ -189,8 +191,27 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
             contents.document.addEventListener('touchmove', markScrollInteraction, { passive: true });
           }
         });
+        const resizeViewport = () => {
+          if (cancelled || !hasRelocated) return;
+          const nextWidth = container.clientWidth;
+          const nextHeight = container.clientHeight;
+          if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
+          width = nextWidth;
+          height = nextHeight;
+          epubInteractionRef.current = false;
+          if (container.contains(document.activeElement) && document.activeElement !== container) container.focus({ preventScroll: true });
+          // epub.js accepts a CFI in its resize event, but its published type omits it.
+          const resize = rendition?.resize as ((width: number, height: number, cfi?: string) => void) | undefined;
+          resize?.call(rendition, width, height, epubLocationRef.current?.cfi);
+        };
+        resizeObserver = new ResizeObserver(resizeViewport);
+        resizeObserver.observe(container);
         rendition.on('relocated', (location: EpubLocation) => {
           if (cancelled || !location.start) return;
+          if (!hasRelocated) {
+            hasRelocated = true;
+            initialLayoutFrame = requestAnimationFrame(resizeViewport);
+          }
           setEpubSection(location.start.href);
           const index = location.start.index;
           const chapter = chapters.indexOf(index);
@@ -236,19 +257,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
         }
         restorationComplete = true;
         if (cancelled) return;
-        resizeObserver = new ResizeObserver(() => {
-          const nextWidth = container.clientWidth;
-          const nextHeight = container.clientHeight;
-          if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
-          width = nextWidth;
-          height = nextHeight;
-          epubInteractionRef.current = false;
-          if (container.contains(document.activeElement) && document.activeElement !== container) container.focus({ preventScroll: true });
-          // epub.js accepts a CFI in its resize event, but its published type omits it.
-          const resize = rendition?.resize as ((width: number, height: number, cfi?: string) => void) | undefined;
-          resize?.call(rendition, width, height, epubLocationRef.current?.cfi);
-        });
-        resizeObserver.observe(container);
+
       } catch (err) {
         if (cancelled) return;
         setEpubError(err instanceof Error ? err.message : 'Could not open this EPUB file.');
@@ -265,6 +274,7 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
+      cancelAnimationFrame(initialLayoutFrame);
       container.removeEventListener('wheel', markScrollInteraction);
       container.removeEventListener('touchmove', markScrollInteraction);
       container.removeEventListener('pointerdown', markScrollInteraction);
