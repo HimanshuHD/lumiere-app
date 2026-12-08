@@ -281,7 +281,6 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
   const progressMarkers = bookBookmarks.flatMap(bookmark => {
     const { location } = bookmark;
-    if (locationKey(location) === currentKey) return [];
     let percent: number | null = null;
     if (location.format === 'txt' && textMode && location.chapterIndex < doc.chapters.length) {
       percent = (location.chapterIndex + location.chapterProgress) / doc.chapters.length * 100;
@@ -290,7 +289,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     } else if (location.format === 'epub' && isEpub && epubReady) {
       percent = getEpubBookmarkPercent(location.cfi, location.chapter?.progress);
     }
-    return percent === null ? [] : [{ bookmark, percent }];
+    return percent === null ? [] : [{ bookmark, percent, isCurrent: locationKey(location) === currentKey }];
   }).sort((a, b) => a.percent - b.percent);
 
   function normalizeEpub(entries: NavItem[]): ReaderContentsEntry[] {

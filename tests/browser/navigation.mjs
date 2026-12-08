@@ -625,21 +625,26 @@ try{
     });
   }
   await go('/read/' + longPdfId);
-  const nearMarkers = page.getByRole('button',{name:/Go to saved bookmark: Page 11[01]/});
-  await nearMarkers.nth(1).waitFor();
+  const cluster = page.getByRole('button', { name:/^2 overlapping bookmarks/ });
+  await cluster.waitFor();
+  const clusterBox = await cluster.boundingBox();
   await edit(pdfPage, '109', '109');
-  assert(await nearMarkers.evaluateAll(([first, second]) => {
-    const a = first.getBoundingClientRect();
-    const b = second.getBoundingClientRect();
-    const line = first.closest('.reader-progress').getBoundingClientRect();
-    const current = first.parentElement.querySelector('.reader-progress-dot').getBoundingClientRect();
-    return a.width === 24 && b.width === 24 && a.right < b.left && current.right < a.left
-      && [a, b, current].every(rect => Math.abs(rect.top + rect.height / 2 - (line.top + line.height / 2)) < 1);
-  }), 'Current and saved bookmark controls should remain centered and separately clickable');
-  await nearMarkers.first().hover();
-  await nearMarkers.first().locator('.ui-tooltip').waitFor();
+  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
+  await cluster.hover();
+  const clusterItems = page.getByRole('group', { name:/^2 overlapping bookmarks/ });
+  await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
   assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
-  await page.waitForFunction(() => document.querySelector('.reader-progress-marker:hover .reader-progress-marker-face')?.getBoundingClientRect().width === 18);
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width === 18);
+  await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
+  await cluster.getByText('2', { exact:true }).waitFor();
+  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Joining the cluster keeps its original position');
+  assert.equal(await progressDot.count(), 0, 'The matching bookmark shares the cluster control');
+  await cluster.hover();
+  await clusterItems.getByRole('button', { name:'Page 111 Current location bookmarked' }).waitFor();
+  await cluster.focus();
+  await page.keyboard.press('Escape');
+  await clusterItems.waitFor({ state:'hidden' });
 
   await go('/read/' + epubId);
   const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });
