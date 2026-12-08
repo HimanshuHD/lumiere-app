@@ -125,10 +125,12 @@
   z-index: 21;
   block-size: 3px;
   pointer-events: none;
+}
+.reader-progress-track {
+  block-size: 100%;
   background: color-mix(in srgb, var(--reader-control-ink) 15%, var(--reader-control-surface));
   box-shadow: 0 3px 7px 1px rgb(12 10 9 / 22%);
 }
-.reader-progress-track { block-size: 100%; }
 .reader-progress-fill { block-size: 100%; background: var(--app-primary-bg, #805019); }
 
 .reader-stage {
@@ -538,7 +540,7 @@
 .reader-chapter-detail svg { inline-size: 0.9rem; block-size: 0.9rem; color: var(--app-primary-bg); }
 
 .reader-progress-marker {
-  --reader-marker-size: 20px;
+  --reader-marker-size: 24px;
   position: absolute;
   inset-block-start: calc(50% + 5px);
   display: grid;
