@@ -279,7 +279,9 @@ try{
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'false');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'true');
   await fitWidth.hover();
-  assert.equal(await fitWidth.evaluate(element => getComputedStyle(element, '::after').content), '"Fit width"');
+  const fitWidthTooltip = fitWidth.locator('.ui-tooltip');
+  await fitWidthTooltip.waitFor();
+  assert.equal(await fitWidthTooltip.textContent(), 'Fit width');
   assert.equal(await pdfZoom.evaluate(element => getComputedStyle(element).textAlign), 'center');
   assert(await pdfZoom.evaluate(element => element.parentElement.textContent.includes('%')));
   await page.getByText('Total pages: 4', { exact: true }).waitFor();
@@ -596,7 +598,8 @@ try{
   state.bookmarkGate = bookmarkGate.promise;
   try {
     await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
-    const loader = page.locator('.reader-loading');
+    await pdfArea.waitFor();
+    const loader = page.locator('.reader-stage .reader-loading');
     await loader.waitFor();
     assert.equal(await page.getByRole('progressbar', { name: 'Reading progress' }).count(), 0);
     assert.equal(await page.getByText('Opening bookmark…', {exact:true}).count(), 0);

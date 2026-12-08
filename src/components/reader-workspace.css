@@ -561,13 +561,13 @@
   background: var(--app-primary-bg);
 }
 .reader-progress-dot[aria-pressed="false"] svg { visibility: hidden; }
-.reader-progress:is(:hover, :focus-within) .reader-progress-dot .reader-progress-marker-face {
+.reader-progress:is(:hover, :has(> .reader-progress-marker:focus-visible)) .reader-progress-dot .reader-progress-marker-face {
   background: var(--reader-control-surface);
 }
-.reader-progress:is(:hover, :focus-within) .reader-progress-dot svg { visibility: visible; }
+.reader-progress:is(:hover, :has(> .reader-progress-marker:focus-visible)) .reader-progress-dot svg { visibility: visible; }
 .reader-progress-marker:is(:hover, :focus-visible) { z-index: 2; }
 .reader-progress-marker:is(:hover, :focus-visible) .reader-progress-marker-face,
-.reader-progress:is(:hover, :focus-within) .reader-progress-dot .reader-progress-marker-face {
+.reader-progress:is(:hover, :has(> .reader-progress-marker:focus-visible)) .reader-progress-dot .reader-progress-marker-face {
   transform: scale(1.125);
 }
 @media (prefers-reduced-motion: reduce) {
