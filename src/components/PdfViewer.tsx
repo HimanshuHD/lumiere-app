@@ -3,8 +3,10 @@ import './pdf-viewer.css';
 import './reader-workspace.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, ChevronLeft, ChevronRight, Loader2, Maximize, Moon, MoveHorizontal, MoveVertical, Sun, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Maximize, Moon, MoveHorizontal, MoveVertical, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { pdfPageGap, usePdfController, type PdfViewerProps } from '@/features/reader/pdf';
+import { Tooltip } from '@/shared/ui/tooltip';
+import { ReaderLoading } from './ReaderLoading';
 import { PdfPageCanvas } from './PdfPageCanvas';
 
 const wheelTurnThreshold = 36;
@@ -160,15 +162,12 @@ export function PdfViewer(props: PdfViewerProps & {
   const areaWidthReady = viewport.width > 0;
   if (!document) {
     return (
-      <div className={`flex items-center justify-center px-4 ${viewerLayout}`}>
+      <div className={`relative flex items-center justify-center px-4 ${viewerLayout}`}>
         {pdf.error ? <div className="text-center">
           <p role="alert">Failed to load PDF. {pdf.error}</p>
           <button type="button" className="mt-3 underline" onClick={pdf.retry}>Retry loading PDF</button>
           <a href={url} target="_blank" rel="noopener noreferrer" className="ml-4 underline">Open in new tab</a>
-        </div> : <div className="flex flex-col items-center gap-3" role="status">
-          <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin" />
-          <p>Loading PDF…</p>
-        </div>}
+        </div> : <ReaderLoading format="pdf" overlay />}
       </div>
     );
   }
@@ -235,17 +234,16 @@ export function PdfViewer(props: PdfViewerProps & {
       style={embedded && hasVerticalScrollbar ? { insetInlineEnd: `calc(var(--reader-control-inset) + ${viewport.gutter}px)` } : undefined} role="group" aria-label="PDF view controls">
       {viewControls.map(({ label, Icon, active, action }) => (
         <button key={label} type="button" className="reader-fit-button" aria-label={label}
-          data-tooltip={embedded ? label : undefined} onClick={action} aria-pressed={active}>
+          onClick={action} aria-pressed={active}>
           <Icon aria-hidden="true" />
-          {!embedded && <span>{label}</span>}
+          {embedded ? <Tooltip label={label} /> : <span>{label}</span>}
         </button>
       ))}
       {onToggleTheme && (
         <button type="button" className="reader-fit-button" onClick={onToggleTheme}
-          data-tooltip={embedded ? (dark ? 'Light mode' : 'Dark mode') : undefined}
           aria-label={dark ? 'Switch to light reader theme' : 'Switch to dark reader theme'}>
           {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-          {!embedded && <span>{dark ? 'Light mode' : 'Dark mode'}</span>}
+          {embedded ? <Tooltip label={dark ? 'Light mode' : 'Dark mode'} /> : <span>{dark ? 'Light mode' : 'Dark mode'}</span>}
         </button>
       )}
     </div>

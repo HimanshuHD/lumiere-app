@@ -144,6 +144,8 @@
   overflow: hidden;
 }
 
+.reader-stage[data-reader-loading] :is(.reader-contents-toggle, .reader-fit-rail, .reader-epub-turn) { visibility: hidden; }
+
 .reader-stage:has(> .reader-epub-stage) { overflow: clip; }
 
 .reader-stage[data-sidebar="left"] > .reader-surface { margin-inline-start: var(--sidebar-width); }
@@ -325,23 +327,7 @@
 }
 .reader-fit-rail .reader-fit-button:first-child { border-start-start-radius: 16px; border-start-end-radius: 16px; }
 .reader-fit-rail .reader-fit-button:last-child { border-end-start-radius: 16px; border-end-end-radius: 16px; }
-.reader-fit-rail .reader-fit-button::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  inset-inline-end: calc(100% + 8px);
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  border: 1px solid var(--reader-control-border);
-  border-radius: 6px;
-  padding: 0.3rem 0.55rem;
-  color: var(--reader-control-ink);
-  background: var(--reader-control-surface);
-  box-shadow: 0 2px 6px rgb(12 10 9 / 15%);
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-}
-.reader-fit-rail .reader-fit-button:is(:hover, :focus-visible)::after { opacity: 1; }
+.reader-fit-button:is(:hover, :focus-visible)::after { opacity: 1; }
 .reader-fit-button:is(:hover, [aria-pressed="true"]) { background: var(--reader-hover, #eee); }
 .reader-fit-button[aria-pressed="true"] {
   background: var(--app-primary-bg);
@@ -539,33 +525,77 @@
 }
 .reader-chapter-detail svg { inline-size: 0.9rem; block-size: 0.9rem; color: var(--app-primary-bg); }
 
-.reader-progress-marker {
-  --reader-marker-size: 24px;
+.reader-progress::before {
+  content: "";
   position: absolute;
-  inset-block-start: calc(50% + 5px);
+  inset: -6px 0;
+  pointer-events: auto;
+}
+.reader-progress-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 16px;
+  block-size: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: auto;
+}
+.reader-progress-marker-face {
   display: grid;
   place-items: center;
-  inline-size: var(--reader-marker-size);
-  block-size: var(--reader-marker-size);
-  transform: translateY(-50%);
+  inline-size: 100%;
+  block-size: 100%;
   border: 1px solid var(--app-primary-bg);
-  border-radius: 50%;
+  border-radius: inherit;
   background: var(--reader-control-surface);
   color: var(--app-primary-bg);
   box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
-  pointer-events: auto;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.reader-progress-marker-face svg {
+  inline-size: 9px;
+  block-size: 9px;
+  stroke-width: 1.75;
+}
+.reader-progress-dot[aria-pressed="false"] .reader-progress-marker-face {
+  background: var(--app-primary-bg);
+}
+.reader-progress-dot[aria-pressed="false"] svg { visibility: hidden; }
+.reader-progress:is(:hover, :focus-within) .reader-progress-dot .reader-progress-marker-face {
+  background: var(--reader-control-surface);
+}
+.reader-progress:is(:hover, :focus-within) .reader-progress-dot svg { visibility: visible; }
+.reader-progress-marker:is(:hover, :focus-visible) { z-index: 2; }
+.reader-progress-marker:is(:hover, :focus-visible) .reader-progress-marker-face,
+.reader-progress:is(:hover, :focus-within) .reader-progress-dot .reader-progress-marker-face {
+  transform: scale(1.125);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-progress-marker-face { transition: none; }
 }
 
-.reader-progress-marker svg { inline-size: 11px; block-size: 11px; }
-.reader-progress-dot {
-  --reader-marker-size: 28px;
-  inset-block-start: 50%;
-  z-index: 1;
+.reader-loading {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-block-size: 0;
+  inline-size: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  background: var(--app-bg);
+  color: var(--app-ink);
 }
-.reader-progress-dot svg { inline-size: 15px; block-size: 15px; }
-.reader-progress-marker:is(:hover, :focus-visible) { z-index: 2; }
-.reader-progress-marker:not(:disabled, [aria-disabled="true"]):hover {
-  background: color-mix(in srgb, var(--reader-control-surface) 88%, var(--app-primary-bg));
+.reader-loading-overlay { position: absolute; inset: 0; z-index: 12; }
+.reader-loading .startup-circle { width: min(65cqmin, 410px); height: auto; aspect-ratio: 1; }
+.reader-loading .startup-circle.outer { width: min(80cqmin, 520px); }
+.reader-loading .reader-loading-logo { display: block; width: clamp(2.5rem, 14cqmin, 6rem); height: auto; }
+.reader-loading-message {
+  margin-block-start: clamp(0.5rem, 3cqmin, 1.25rem);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--app-muted);
 }
 
 .reader-epub-stage[data-reading-surface="light"],

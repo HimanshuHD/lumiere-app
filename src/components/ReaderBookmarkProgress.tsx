@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Bookmark } from 'lucide-react';
+import { Tooltip } from '@/shared/ui/tooltip';
 import { locationLabel, type LocationBookmark } from '@/domain/location-bookmarks';
 
 interface ReaderBookmarkProgressProps {
@@ -12,12 +13,20 @@ interface ReaderBookmarkProgressProps {
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
 }
 
-const savedSize = 24;
-const currentSize = 28;
-const markerGap = 2;
+const markerClearance = 9;
+const markerSpacing = 20;
 
-const markerOffset = (percent: number) =>
-  `clamp(0px, calc(${percent}% - var(--reader-marker-size) / 2), calc(100% - var(--reader-marker-size)))`;
+function markerCenters(percentages: number[], width: number) {
+  const available = Math.max(0, width - markerClearance * 2);
+  const spacing = Math.min(markerSpacing, available / Math.max(1, percentages.length - 1));
+  let previous = markerClearance - spacing;
+  return percentages.map((percent, index) => {
+    const right = width - markerClearance - (percentages.length - 1 - index) * spacing;
+    const center = Math.max(previous + spacing, Math.min(width * percent / 100, right));
+    previous = center;
+    return center;
+  });
+}
 
 export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready, onSave, onJump }: ReaderBookmarkProgressProps) {
   const track = useRef<HTMLDivElement>(null);
@@ -33,9 +42,8 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     return () => observer.disconnect();
   }, []);
 
-  const leftAt = (percent: number, size: number) => Math.max(0, Math.min(width - size, width * percent / 100 - size / 2));
-  const currentLeft = leftAt(progress, currentSize);
-  const laneEnds: number[] = [];
+  const ordered = [...markers, { bookmark: null, percent: progress }].sort((a, b) => a.percent - b.percent);
+  const centers = markerCenters(ordered.map(marker => marker.percent), width);
 
   const label = saving ? 'Saving bookmark…' : saved ? 'Current location bookmarked' : 'Bookmark current location';
 
@@ -43,27 +51,27 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     <div className="reader-progress-track" role="progressbar" aria-label="Reading progress" aria-valuenow={Math.round(progress)}>
       <div className="reader-progress-fill" style={{ width: `${progress}%` }} />
     </div>
-    {markers.map(({ bookmark, percent }) => {
+    {ordered.map(({ bookmark, percent }, index) => {
+      const center = centers[index];
+      const align = center < 96 ? 'start' : width - center < 96 ? 'end' : 'center';
+      const style = { insetInlineStart: width ? `${center}px` : `${percent}%` };
+      if (!bookmark) return <button type="button" key="current" ref={current}
+        className="reader-progress-marker reader-progress-dot"
+        aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
+        style={style} onClick={() => { if (ready && !saving && !saved) onSave(); }}>
+        <span className="reader-progress-marker-face">
+          <Bookmark aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
+        </span>
+        <Tooltip label={label} placement="below" align={align} />
+      </button>;
+
       const title = `Go to saved bookmark: ${locationLabel(bookmark.location)}`;
-      const left = leftAt(percent, savedSize);
-      const end = left + savedSize + markerGap;
-      // Markers keep their progress position. Nearby marks use another lane so they remain selectable.
-      const overlapsCurrent = end > currentLeft && left < currentLeft + currentSize + markerGap;
-      let lane = width && overlapsCurrent ? 1 : 0;
-      while (width && laneEnds[lane] > left) lane += 1;
-      laneEnds[lane] = end;
       return <button type="button" key={bookmark.id} className="reader-progress-marker"
-        title={title} aria-label={title} disabled={!ready}
-        style={{ insetInlineStart: markerOffset(percent),
-          insetBlockStart: `calc(50% + ${5 + lane * (savedSize + markerGap)}px)` }}
+        aria-label={title} disabled={!ready} style={style}
         onClick={() => { void onJump(bookmark).then(opened => { if (opened) current.current?.focus({ preventScroll: true }); }); }}>
-        <Bookmark aria-hidden="true" fill="currentColor" />
+        <span className="reader-progress-marker-face"><Bookmark aria-hidden="true" fill="currentColor" /></span>
+        <Tooltip label={title} placement="below" align={align} />
       </button>;
     })}
-    <button type="button" ref={current} className="reader-progress-marker reader-progress-dot"
-      title={label} aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
-      style={{ insetInlineStart: markerOffset(progress) }} onClick={() => { if (ready && !saving && !saved) onSave(); }}>
-      <Bookmark aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
-    </button>
   </div>;
 }

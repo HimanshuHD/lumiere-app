@@ -16,6 +16,8 @@ import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderCon
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { bookmarkLocation, locationKey, locationLabel, type BookmarkLocation, type LocationBookmark } from '@/domain/location-bookmarks';
+import { Tooltip } from '@/shared/ui/tooltip';
+import { ReaderLoading } from './ReaderLoading';
 import { ReaderBookmarkProgress } from './ReaderBookmarkProgress';
 import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
 import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
@@ -70,6 +72,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const [bookmarkNotice, setBookmarkNotice] = useState('');
   const [failedSaveLocation, setFailedSaveLocation] = useState<BookmarkLocation | null>(null);
   const [savingBookmark, setSavingBookmark] = useState(false);
+  const [readerOpened, setReaderOpened] = useState(false);
   const [jumpingBookmark, setJumpingBookmark] = useState(false);
   const [unavailableBookmark, setUnavailableBookmark] = useState(false);
   const [removedUnavailable, setRemovedUnavailable] = useState(false);
@@ -104,6 +107,15 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
       if (!opened) setUnavailableBookmark(true);
     });
   }, [bookmarkId, bookmarks.status, canJumpToBookmark, jumpToBookmark, linkedBookmark, locked]);
+
+  const documentReady = textMode ? textReady || doc.chapters.length === 0 : isEpub ? epubReady : pdfLocation.total > 0;
+  const awaitingBookmark = !!bookmarkId && !bookmarks.error && !unavailableBookmark
+    && (!attemptedBookmark.current || jumpingBookmark
+      || (linkedBookmark?.location.format === 'pdf' && linkedBookmark.location.page !== pdfLocation.page));
+  const showLoadProgress = !readerOpened && (!documentReady || awaitingBookmark);
+  useLayoutEffect(() => {
+    if (documentReady && !awaitingBookmark && !readerOpened) setReaderOpened(true);
+  }, [awaitingBookmark, documentReady, readerOpened]);
 
   async function saveCurrentBookmark(location = currentLocation) {
     if (!location || savingBookmark) return;
@@ -238,14 +250,13 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     return (
       <div className={`reader-workspace ${theme.bg}`}>
         <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
-        <div className={`reader-notice ${theme.text}`} role="status">
-          {locked ? <DocumentAccessNotice /> : (
-            <>
-              <p>{progressError ? 'Could not load your reading position.' : 'Restoring your reading position…'}</p>
-              {progressError && <button className="mt-4 underline" onClick={() => void retryLoadProgress()}>Retry loading position</button>}
-            </>
-          )}
-        </div>
+        {!locked && !progressError ? <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} />
+          : <div className={`reader-notice ${theme.text}`} role="status">
+            {locked ? <DocumentAccessNotice /> : <>
+              <p>Could not load your reading position.</p>
+              <button className="mt-4 underline" onClick={() => void retryLoadProgress()}>Retry loading position</button>
+            </>}
+          </div>}
       </div>
     );
   }
@@ -315,25 +326,26 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     <>
       <button type="button" className="reader-fit-button"
         aria-label={readerTheme === 'dark' ? 'Switch to light reader theme' : 'Switch to dark reader theme'}
-        data-tooltip={readerTheme === 'dark' ? 'Light mode' : 'Dark mode'}
         onClick={() => {
           const nextTheme = readerTheme === 'dark' ? 'light' : 'dark';
           setAppTheme(nextTheme);
           setSettings(previous => ({ ...previous, theme: nextTheme }));
         }}>
         {readerTheme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+        <Tooltip label={readerTheme === 'dark' ? 'Light mode' : 'Dark mode'} />
       </button>
       <button type="button" className="reader-fit-button" aria-label="Sepia"
-        data-tooltip="Sepia" aria-pressed={surfaceTheme === 'sepia'}
+        aria-pressed={surfaceTheme === 'sepia'}
         onClick={() => setSettings(previous => ({ ...previous, theme: surfaceTheme === 'sepia' ? readerTheme : 'sepia' }))}>
         <Coffee aria-hidden="true" />
+        <Tooltip label="Sepia" />
       </button>
     </>
   );
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             {textMode && (
@@ -393,10 +405,10 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
           </button>
         )}
       </div>
-      {bookmarkId && (unavailableBookmark || bookmarks.error || (!attemptedBookmark.current || jumpingBookmark)) && (
+      {bookmarkId && documentReady && (unavailableBookmark || bookmarks.error) && (
         <div className="reader-feedback">
           <span role="status">{removedUnavailable ? 'Bookmark removed.' : unavailableBookmark
-            ? 'This bookmark is unavailable.' : bookmarks.error ? 'Could not load this bookmark.' : 'Opening bookmark…'}</span>
+            ? 'This bookmark is unavailable.' : 'Could not load this bookmark.'}</span>
           {bookmarks.error && <button className="underline" onClick={() => void bookmarks.refetch()}>Retry loading bookmark</button>}
           {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => setConfirmUnavailableRemoval(true)}>
             Remove unavailable bookmark
@@ -412,12 +424,14 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         <span role="alert">Could not save bookmark.</span>
         <button type="button" className="underline" onClick={() => void saveCurrentBookmark(failedSaveLocation)}>Retry saving bookmark</button>
       </div>}
-      <ReaderBookmarkProgress progress={progress} markers={progressMarkers} saved={currentSaved} saving={savingBookmark}
+      {!showLoadProgress && <ReaderBookmarkProgress progress={progress} markers={progressMarkers} saved={currentSaved} saving={savingBookmark}
         ready={!!currentLocation && !jumpingBookmark} onSave={() => void saveCurrentBookmark()}
-        onJump={openPanelBookmark} />
+        onJump={openPanelBookmark} />}
 
       <div className="reader-stage" data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
-        data-pdf={doc.file_format === 'pdf'}>
+        data-pdf={doc.file_format === 'pdf'} data-reader-loading={showLoadProgress || undefined}>
+        {documentReady && showLoadProgress && awaitingBookmark &&
+          <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} overlay />}
         {(textMode || isEpub) && showSettings && (
           <section id="reader-settings" role="dialog" aria-labelledby="reader-settings-title"
             className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl`}>
@@ -541,13 +555,10 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
                 dark={readerTheme === 'dark'}
                 onToggleTheme={() => setAppTheme(readerTheme === 'dark' ? 'light' : 'dark')}
               />
-            ) : (
-              <p className="py-12 text-center text-sm text-stone-500">
-                {fileAccessError || (!doc.file_storage_path && !doc.file_url
-                  ? 'The original document file is unavailable. Contact an administrator for help.'
-                  : 'Preparing secure document access...')}
-              </p>
-            )}
+            ) : fileAccessError || (!doc.file_storage_path && !doc.file_url) ? (
+              <p className="py-12 text-center text-sm text-stone-500">{fileAccessError
+                || 'The original document file is unavailable. Contact an administrator for help.'}</p>
+            ) : <ReaderLoading format="pdf" overlay />}
           </div>
         )}
 
@@ -573,22 +584,21 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
               </>
             )}
             <div className="reader-fit-rail" role="group" aria-label="EPUB view controls">
-              <button type="button" className="reader-fit-button" aria-label="Two-page view" data-tooltip="Two-page view"
+              <button type="button" className="reader-fit-button" aria-label="Two-page view"
                 aria-pressed={epubMode === 'spread'} disabled={!epubReady || epubFixedLayout}
                 onClick={() => setEpubMode(epubMode === 'spread' ? 'single' : 'spread')}>
                 <BookOpen aria-hidden="true" />
+                <Tooltip label="Two-page view" />
               </button>
               {themeControls}
             </div>
-            {!fileUrl && (
-              <p className="py-12 text-center text-sm text-stone-500">
-                {fileAccessError || (!doc.file_storage_path && !doc.file_url
-                  ? 'The original document file is unavailable. Contact an administrator for help.'
-                  : 'Preparing secure document access...')}
-              </p>
-            )}
+            {!fileUrl && (fileAccessError || (!doc.file_storage_path && !doc.file_url) ? (
+              <p className="py-12 text-center text-sm text-stone-500">{fileAccessError
+                || 'The original document file is unavailable. Contact an administrator for help.'}</p>
+            ) : <ReaderLoading format="epub" overlay />)}
             {fileUrl && !epubError && (epubLoading || !epubReady || epubReflowing) && (
-              <div className="reader-epub-loading absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
+              !readerOpened ? <ReaderLoading format="epub" overlay />
+              : <div className="reader-epub-loading absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
                 <div className="h-8 w-8 rounded-full border-2 border-amber-600 border-t-transparent motion-safe:animate-spin" aria-hidden="true" />
                 <p className="text-sm">{epubReflowing ? 'Adjusting EPUB layout…' : 'Loading EPUB…'}</p>
               </div>
@@ -618,7 +628,8 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
         {textMode && (
           <div ref={scrollRef} className="reader-surface reader-scrollport" data-reading-surface={surfaceTheme} tabIndex={0} role="region" aria-label="Reading area">
-            {chapter && !textReady && <p role="status" className="reader-text-loading">Restoring your reading position…</p>}
+            {chapter && !textReady && (!readerOpened ? <ReaderLoading format="txt" overlay />
+              : <p role="status" className="reader-text-loading">Restoring your reading position…</p>)}
             {!chapter && <p className="reader-notice" role="status">This document has no readable chapters.</p>}
             {chapter && (
               <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className="reader-text-content">

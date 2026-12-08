@@ -4,12 +4,13 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 import { HeaderBrand } from '@/shared/ui/brand-logo';
 
-export function ReaderHeader({ title, author, backDestination, onBack, target, theme, children }: {
+export function ReaderHeader({ title, author, backDestination, onBack, target, theme, hideControls = false, children }: {
   title?: string;
   author?: string | null;
   backDestination: string;
   onBack: () => void;
   target: HTMLElement | null;
+  hideControls?: boolean;
   theme?: 'light' | 'dark' | 'sepia';
   children?: ReactNode;
 }) {
@@ -28,7 +29,7 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
             {author && <p title={author}>{author}</p>}
           </div>
         )}
-        {children && <div className="reader-header-controls" role="group" aria-label="Reader controls">{children}</div>}
+        {!hideControls && children && <div className="reader-header-controls" role="group" aria-label="Reader controls">{children}</div>}
       </div>
     </header>, target,
   );
