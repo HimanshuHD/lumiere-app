@@ -77,7 +77,9 @@ async function pageFor(server,base,account=a) {
         state.bookmarks=state.bookmarks.filter(row=>row.user_id!==requestAccount || url.searchParams.get('id')!==`eq.${row.id}`);
         return route.fulfill({status:204});
       }
-      data=state.bookmarks.filter(row=>row.user_id===requestAccount);
+      data=state.bookmarks.filter(row=>row.user_id===requestAccount).map(row=>({
+        ...row, document: {...doc, id:row.document_id, title:row.format.toUpperCase()+' workspace fixture', file_format:row.format},
+      }));
     }else if(path.endsWith('/reading_progress')){
       data = [...progressByDocument.values()].filter(row => row.user_id === requestAccount);
     }else if(path.endsWith('/rpc/save_reading_position')){
@@ -542,6 +544,10 @@ try{
     await bookmarkTrigger.click();
     await saveLocation.click();
     await bookmarkPanel.getByRole('button',{name:/^Saved/}).waitFor();
+    assert(await bookmarkPanel.getByRole('heading',{name:'Bookmarks'}).evaluate(heading => {
+      const { paddingTop, paddingBottom } = getComputedStyle(heading.parentElement);
+      return paddingTop === paddingBottom && parseFloat(paddingTop) > 0;
+    }));
     await page.keyboard.press('Escape');
   };
 
@@ -573,6 +579,20 @@ try{
   assert.match(epubBookmark.epub_cfi, /^epubcfi\(/);
   await page.getByRole('button', { name:'Next EPUB chapter', exact:true }).click();
   await secondChapter.waitFor();
+  const chapterScroller = page.locator('.reader-epub-view .epub-container');
+  await chapterScroller.hover();
+  await page.mouse.wheel(0, 360);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 200);
+  await saveBookmarkInReader();
+  await chapterScroller.hover();
+  const earlyScroll = await chapterScroller.evaluate(el => el.scrollTop);
+  await page.mouse.wheel(0, 900);
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > top + 500, earlyScroll);
+  await saveBookmarkInReader();
+  const sameChapter = state.bookmarks.filter(row => row.document_id === epubId && row.epub_chapter === 2);
+  assert.equal(sameChapter.length, 2);
+  assert.notEqual(sameChapter[0].epub_cfi, sameChapter[1].epub_cfi);
+  assert(sameChapter[0].epub_chapter_progress > sameChapter[1].epub_chapter_progress);
   await positionSaved.waitFor({state:'attached'});
   const epubWrites = state.saved.filter(row => row.p_document_id === epubId).length;
   await go('/read/' + epubId + '/bookmark/' + epubBookmark.id);
@@ -582,7 +602,27 @@ try{
   await page.getByText('This bookmark is unavailable.', { exact:true }).waitFor();
   await page.getByRole('button',{name:'Resume reading',exact:true}).click();
   await secondChapter.waitFor();
-  console.log('PASS: PDF page and EPUB CFI bookmarks reopen their locations while preserving automatic resume.');
+  await go('/bookmarks');
+  const board = page.locator('.collection-shell .location-bookmark-groups');
+  assert.equal(await board.evaluate(element => getComputedStyle(element).columnCount), '3');
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await board.evaluate(element => getComputedStyle(element).columnCount), '1');
+  await page.setViewportSize({width:1280,height:900});
+  const bookFilter = page.getByRole('combobox',{name:'Filter by book'});
+  await bookFilter.selectOption(epubId);
+  await page.getByRole('region',{name:'EPUB workspace fixture',exact:true}).waitFor();
+  assert.equal(await page.getByRole('region',{name:'PDF workspace fixture',exact:true}).count(), 0);
+  const laterLabel = `Open bookmark: Chapter 2 · ${Math.round(sameChapter[0].epub_chapter_progress * 100)}%`;
+  const earlierLabel = `Open bookmark: Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`;
+  await page.getByRole('searchbox',{name:'Search bookmarks'}).fill('Chapter 2');
+  const chapterLinks = page.getByRole('button',{name:/Open bookmark: Chapter 2/});
+  assert.deepEqual(await chapterLinks.evaluateAll(elements => elements.map(element=>element.getAttribute('aria-label'))), [laterLabel, earlierLabel]);
+  await page.getByRole('combobox',{name:'Sort bookmarks'}).selectOption('oldest');
+  assert.deepEqual(await chapterLinks.evaluateAll(elements => elements.map(element=>element.getAttribute('aria-label'))), [earlierLabel, laterLabel]);
+  await page.getByRole('button',{name:earlierLabel,exact:true}).click();
+  await page.waitForURL(url => url.pathname.endsWith('/bookmark/' + sameChapter[1].id));
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 100);
+  console.log('PASS: PDF and EPUB bookmarks preserve resume; EPUB saves and reopens distinct percentages within one chapter.');
 
 
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
