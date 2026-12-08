@@ -435,7 +435,9 @@ try{
   const singleScroller = epubArea.locator('.epub-container');
   await page.waitForFunction(() => {
     const viewport = document.querySelector('[data-epub-mode="single"] .epub-container');
-    return viewport && viewport.scrollHeight > viewport.clientHeight + 100;
+    return viewport && viewport.scrollHeight > viewport.clientHeight + 100
+      && Math.abs(viewport.getBoundingClientRect().right - document.documentElement.clientWidth) < 2
+      && getComputedStyle(viewport).overflowX === 'hidden';
   });
   await singleScroller.hover({ position: { x: 60, y: 80 } });
   await page.mouse.wheel(0, 180);
@@ -475,7 +477,6 @@ try{
   console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
   const epubRail = page.getByRole('group', { name: 'EPUB view controls' });
   const epubSpread = epubRail.getByRole('button', { name: 'Two-page view' });
-  const epubScroll = epubRail.getByRole('button', { name: 'Continuous scroll' });
   const epubSepia = epubRail.getByRole('button', { name: 'Sepia' });
   const epubFrame = page.locator('.reader-epub-view iframe').first();
   await epubSepia.click();
@@ -491,42 +492,24 @@ try{
   });
   await secondChapter.waitFor();
   assert.equal(await epubSpread.getAttribute('aria-pressed'), 'true');
-  await epubScroll.click();
-  assert.equal(await epubSpread.getAttribute('aria-pressed'), 'false');
-  const epubScroller = page.locator('[data-epub-mode="continuous"] .reader-epub-view[aria-busy="false"] .epub-container');
-  await epubScroller.waitFor();
+  assert.equal(await epubRail.getByRole('button', { name: 'Continuous scroll' }).count(), 0);
+  const spreadScroller = page.locator('[data-epub-mode="spread"] .reader-epub-view[aria-busy="false"] .epub-container');
   await page.waitForFunction(() => {
-    const viewport = document.querySelector('.reader-epub-view .epub-container');
-    if (!viewport || !['scroll', 'auto'].includes(getComputedStyle(viewport).overflowY)) return false;
-    const screenRight = document.documentElement.clientWidth;
-    return Math.abs(viewport.getBoundingClientRect().right - screenRight) < 2
-      && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 100;
-  }).catch(async error => {
-    console.error('EPUB continuous viewport', await epubScroller.evaluate(element => ({
-      width: element.clientWidth, right: element.getBoundingClientRect().right,
-      screenRight: document.documentElement.clientWidth, overflowY: getComputedStyle(element).overflowY,
-      scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, height: element.clientHeight,
-      ancestors: [...document.querySelectorAll('.reader-workspace, .reader-stage, .reader-epub-stage, .reader-epub-view')]
-        .map(parent => ({ className: parent.className, left: parent.getBoundingClientRect().left, scrollLeft: parent.scrollLeft })),
-    })));
-    throw error;
+    const viewport = document.querySelector('[data-epub-mode="spread"] .epub-container');
+    return viewport && getComputedStyle(viewport).overflowX === 'auto' && viewport.scrollWidth > viewport.clientWidth + 100;
   });
-  const scrollStart = await epubScroller.evaluate(element => element.scrollTop);
-  assert.equal(await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).count(), 0);
-  await epubScroller.hover({ position: { x: 60, y: 80 } });
-  await page.mouse.wheel(0, 280);
-  await page.waitForFunction(start => document.querySelector('.reader-epub-view .epub-container').scrollTop > start, scrollStart);
-  await epubScroll.click();
-  assert.equal(await epubScroll.getAttribute('aria-pressed'), 'false');
+  const spreadStart = await spreadScroller.evaluate(element => element.scrollLeft);
+  await spreadScroller.hover({ position: { x: 70, y: 110 } });
+  await page.mouse.wheel(0, 220);
+  await page.waitForFunction(start => document.querySelector('[data-epub-mode="spread"] .epub-container')?.scrollLeft > start, spreadStart);
+  await epubSpread.click();
   await page.locator('[data-epub-mode="single"] .reader-epub-view[aria-busy="false"]').waitFor();
   await secondChapter.waitFor();
   await go('/read/' + fixedEpubId);
   await page.frameLocator('.reader-epub-view iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
   assert(await epubSpread.isDisabled());
-  assert(await epubScroll.isDisabled());
-  console.log('PASS: EPUB chapter scrolling and keyboard movement, spread, edge scrolling, sepia, and fixed-layout fallback.');
+  console.log('PASS: EPUB chapter scrolling and keyboard movement, complete spread scrolling, right-edge scrollbar, sepia, and fixed-layout fallback.');
 
   await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();

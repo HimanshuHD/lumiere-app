@@ -4,7 +4,7 @@ import { useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, MoveVertical, Sun, Moon, Coffee } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
 import { fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
@@ -120,6 +120,28 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     return () => window.removeEventListener('keydown', onEscape);
   }, [focusMode, panel]);
 
+  useEffect(() => {
+    if (!showSettings) return;
+    function dismissOutside(event: PointerEvent) {
+      const target = event.target as Element | null;
+      if (!target?.closest('#reader-settings, [data-reader-settings-toggle]')) setPanel(null);
+    }
+    // A pointer inside the EPUB changes window focus because the book is in an iframe.
+    let frame = 0;
+    function dismissAfterFrameFocus() {
+      frame = requestAnimationFrame(() => {
+        if (epubViewerRef.current?.contains(window.document.activeElement)) setPanel(null);
+      });
+    }
+    window.document.addEventListener('pointerdown', dismissOutside, true);
+    window.addEventListener('blur', dismissAfterFrameFocus);
+    return () => {
+      window.document.removeEventListener('pointerdown', dismissOutside, true);
+      window.removeEventListener('blur', dismissAfterFrameFocus);
+      cancelAnimationFrame(frame);
+    };
+  }, [showSettings, epubViewerRef]);
+
   if (locked || !positionReady) {
     return (
       <div className={`reader-workspace ${theme.bg}`}>
@@ -214,7 +236,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
-            <span className="reader-page-number" title={textMode ? 'Chapter' : undefined} data-epub-chapter={isEpub ? '' : undefined}>
+            <span className={isEpub ? "reader-chapter-detail" : "reader-page-number"} title={textMode ? 'Chapter' : undefined} data-epub-chapter={isEpub ? '' : undefined}>
               {chapterLabel}
             </span>
             {textMode && (
@@ -268,7 +290,7 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
       </div>
       <div className="reader-progress" role="progressbar" aria-label="Reading progress"
-        aria-valuenow={Math.round(progress)}><div style={{ width: `${progress}%` }} /></div>
+        aria-valuenow={Math.round(progress)}><div data-has-progress={progress > 0} style={{ width: `${progress}%` }} /></div>
 
       <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
         data-pdf={doc.file_format === 'pdf'}>
@@ -370,12 +392,12 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
 
         {/* EPUB Reader (epub.js) */}
         {!textMode && doc.file_format === 'epub' && (
-          <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme} data-epub-mode={epubMode}>
+          <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme} data-epub-mode={epubMode} data-epub-fixed={epubFixedLayout}>
             {epubPositionWarning && <p role="status" className="reader-epub-warning">{epubPositionWarning}</p>}
             {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth}
               data-loading={!epubReady || epubReflowing} tabIndex={0} role="region" aria-label="EPUB reading area"
               aria-busy={!epubReady || epubReflowing} />}
-            {fileUrl && epubMode !== 'continuous' && (
+            {fileUrl && (
               <>
                 <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-previous"
                   aria-label="Previous EPUB chapter" title="Previous EPUB chapter" disabled={!epubReady || epubReflowing || epubAtStart}
@@ -394,11 +416,6 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 aria-pressed={epubMode === 'spread'} disabled={!epubReady || epubFixedLayout}
                 onClick={() => setEpubMode(epubMode === 'spread' ? 'single' : 'spread')}>
                 <BookOpen aria-hidden="true" />
-              </button>
-              <button type="button" className="reader-fit-button" aria-label="Continuous scroll" data-tooltip="Continuous scroll"
-                aria-pressed={epubMode === 'continuous'} disabled={!epubReady || epubFixedLayout}
-                onClick={() => setEpubMode(epubMode === 'continuous' ? 'single' : 'continuous')}>
-                <MoveVertical aria-hidden="true" />
               </button>
               {themeControls}
             </div>

@@ -51,7 +51,9 @@ try{
  assert.equal(await readerSettings.getAttribute('aria-modal'), null);
  assert.equal(await page.getByRole('button',{name:'Reader settings',exact:true}).getAttribute('aria-expanded'), 'true');
  await scan('reader-settings');
- await page.keyboard.press('Escape');
+ // The settings panel does not intercept pointer actions outside it.
+ await page.getByRole('region',{name:'Reading area',exact:true}).click({position:{x:20,y:150}});
+ await readerSettings.waitFor({state:'hidden'});
  await page.getByRole('button',{name:'Switch to dark reader theme',exact:true}).click();
  await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='dark');
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(28, 25, 23)');
