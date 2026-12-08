@@ -113,7 +113,7 @@ try {
   await page.evaluate(async id => (await import('/src/app/navigation.ts')).navigate({ kind: 'reader', documentId: id }), docId);
   await page.waitForFunction(() => !!document.querySelector('[data-page-outgoing]'));
   assert.equal(await page.evaluate(() => document.documentElement.dataset.pageMotion), undefined);
-  await page.waitForFunction(() => document.querySelector('#root main h1')?.textContent === 'Opening document…');
+  await page.waitForFunction(() => document.querySelector('#root main h1')?.textContent === 'Loading document…');
   documentResponse.resolve();
   await idle();
   await page.getByRole('heading', { name: 'Document access denied' }).waitFor();

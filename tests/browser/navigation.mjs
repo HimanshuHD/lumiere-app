@@ -77,6 +77,7 @@ async function pageFor(server,base,account=a) {
         state.bookmarks=state.bookmarks.filter(row=>row.user_id!==requestAccount || url.searchParams.get('id')!==`eq.${row.id}`);
         return route.fulfill({status:204});
       }
+      if (state.bookmarkGate) await state.bookmarkGate;
       data=state.bookmarks.filter(row=>row.user_id===requestAccount).map(row=>({
         ...row, document: {...doc, id:row.document_id, title:row.format.toUpperCase()+' workspace fixture', file_format:row.format},
       }));
@@ -188,20 +189,29 @@ try{
   assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
   const progressDot = page.locator('.reader-progress-dot');
-  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(0, 0, 0)');
-  assert.equal(await progressDot.evaluate(dot => getComputedStyle(dot).borderTopColor), 'rgb(235, 180, 118)');
-  await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
+  const markerFace = progressDot.locator('.reader-progress-marker-face');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(235, 180, 118)');
+  assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'hidden');
+  await progressDot.hover();
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face').getBoundingClientRect().width === 18);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(0, 0, 0)');
+  await progressDot.locator('.ui-tooltip').waitFor();
+  const lightMode = rail.getByRole('button', { name: 'Switch to light reader theme' });
+  await lightMode.hover();
+  await lightMode.locator('.ui-tooltip').waitFor();
+  await lightMode.click();
   assert(await progressDot.evaluate(dot => {
     const bounds = dot.getBoundingClientRect();
     const header = document.querySelector('.reader-header');
     const track = dot.parentElement;
-    return bounds.width === 28 && bounds.height === 28
+    return bounds.width === 16 && bounds.height === 16
       && bounds.top < header.getBoundingClientRect().bottom
-      && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex)
-      && getComputedStyle(dot).backgroundColor === 'rgb(255, 255, 255)'
-      && getComputedStyle(dot).borderTopColor === 'rgb(128, 80, 25)'
-      && getComputedStyle(dot).borderTopWidth === '1px';
+      && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex);
   }));
+  await progressDot.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(255, 255, 255)');
+  assert.equal(await markerFace.evaluate(face => getComputedStyle(face).borderTopColor), 'rgb(128, 80, 25)');
+  assert.equal(await markerFace.evaluate(face => getComputedStyle(face).borderTopWidth), '1px');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open contents', exact: true }).waitFor();
 
@@ -582,7 +592,21 @@ try{
   await deletePrompt.getByRole('button',{name:'Cancel',exact:true}).click();
   await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+  const bookmarkGate = Promise.withResolvers();
+  state.bookmarkGate = bookmarkGate.promise;
+  try {
+    await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+    const loader = page.locator('.reader-loading');
+    await loader.waitFor();
+    assert.equal(await page.getByRole('progressbar', { name: 'Reading progress' }).count(), 0);
+    assert.equal(await page.getByText('Opening bookmark…', {exact:true}).count(), 0);
+    const loadingText = loader.locator('.reader-loading-message');
+    const firstMessage = await loadingText.textContent();
+    await page.waitForFunction(first => document.querySelector('.reader-loading-message')?.textContent !== first, firstMessage);
+  } finally {
+    state.bookmarkGate = null;
+    bookmarkGate.resolve();
+  }
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
 
@@ -595,11 +619,19 @@ try{
   await go('/read/' + longPdfId);
   const nearMarkers = page.getByRole('button',{name:/Go to saved bookmark: Page 11[01]/});
   await nearMarkers.nth(1).waitFor();
+  await edit(pdfPage, '109', '109');
   assert(await nearMarkers.evaluateAll(([first, second]) => {
     const a = first.getBoundingClientRect();
     const b = second.getBoundingClientRect();
-    return a.bottom <= b.top || b.bottom <= a.top;
-  }), 'Nearby bookmark controls should remain independently clickable');
+    const line = first.closest('.reader-progress').getBoundingClientRect();
+    const current = first.parentElement.querySelector('.reader-progress-dot').getBoundingClientRect();
+    return a.width === 16 && b.width === 16 && a.right < b.left && current.right < a.left
+      && [a, b, current].every(rect => Math.abs(rect.top + rect.height / 2 - (line.top + line.height / 2)) < 1);
+  }), 'Current and saved bookmark controls should remain centered and separately clickable');
+  await nearMarkers.first().hover();
+  await nearMarkers.first().locator('.ui-tooltip').waitFor();
+  assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
+  await page.waitForFunction(() => document.querySelector('.reader-progress-marker:hover .reader-progress-marker-face')?.getBoundingClientRect().width === 18);
 
   await go('/read/' + epubId);
   const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });
@@ -668,7 +700,7 @@ try{
   state.fail=true;await go('/read/'+id);await page.getByRole('heading',{name:'Could not open document'}).waitFor();state.fail=false;
   await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   console.log('PASS: reader deep links/reload, invalid identity, RLS-empty result, explicit denial and retry.');
-  state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Opening document…'}).waitFor();
+  state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Loading document…'}).waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();state.hold=false;
   for(const pending of state.pending.splice(0))await pending.route.fulfill({json:[{...doc,id:hidden,title:'Late private story'}]}).catch(()=>{});
   await page.getByText('Navigation story',{exact:true}).first().waitFor();assert.equal(new URL(page.url()).pathname,'/');assert(!(await page.textContent('body')).includes('Late private story'));
