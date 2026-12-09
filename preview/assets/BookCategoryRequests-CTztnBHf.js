@@ -1,4 +1,4 @@
-import{c as B,r as t,j as e}from"./index-DCE2P4PT.js";import{a as E,r as L,b as D}from"./book-categories-wyjiUSb8.js";/**
+import{c as B,r as t,j as e}from"./index-2JZ83bIU.js";import{a as E,r as L,b as D}from"./book-categories-BhkjN41W.js";/**
  * @license lucide-react v0.446.0 - ISC
  *
  * This source code is licensed under the ISC license.
