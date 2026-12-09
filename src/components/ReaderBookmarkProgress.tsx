@@ -97,6 +97,12 @@ function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: 
   </div>;
 }
 
+function ProgressPulse() {
+  return <span className="reader-progress-pulse" aria-hidden="true">
+    <i /><i /><i /><i />
+  </span>;
+}
+
 export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready, onSave, onJump }: ReaderBookmarkProgressProps) {
   const track = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
@@ -127,13 +133,14 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     <div className="reader-progress-track" role="progressbar" aria-label="Reading progress" aria-valuenow={Math.round(progress)}>
       <div className="reader-progress-fill" style={{ width: `${progress}%` }} />
     </div>
-    {hasCurrentMarker && <span aria-hidden="true" className="reader-progress-indicator" style={{ insetInlineStart: currentCenter }} />}
+    {hasCurrentMarker && <span aria-hidden="true" className="reader-progress-indicator" style={{ insetInlineStart: currentCenter }}><ProgressPulse /></span>}
     {!hasCurrentMarker && <button type="button" ref={current}
       className="reader-progress-marker reader-progress-dot"
       data-current="true"
       aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
       style={{ insetInlineStart: currentCenter }}
       onClick={() => { if (ready && !saving && !saved) onSave(); }}>
+      <ProgressPulse />
       <span className="reader-progress-marker-face">
         <Bookmark aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
       </span>

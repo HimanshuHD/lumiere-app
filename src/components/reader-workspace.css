@@ -559,8 +559,8 @@
 }
 .reader-progress-marker-face svg {
   position: absolute;
-  inset: 0;
-  margin: auto;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, calc(-50% + 0.4px));
   inline-size: 9px;
   block-size: 9px;
   stroke-width: 1.75;
@@ -641,7 +641,10 @@
   inline-size: 12px;
   block-size: 12px;
 }
-.reader-progress-dot .reader-progress-marker-face svg { inline-size: 7px; block-size: 7px; }
+.reader-progress-dot .reader-progress-marker-face svg { inline-size: 9px; block-size: 9px; }
+.reader-progress-dot .reader-progress-marker-face { z-index: 1; }
+.reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible))
+  .reader-progress-dot .reader-progress-marker-face { transform: scale(1.333333); }
 .reader-progress-indicator {
   position: absolute;
   inset-block-start: 50%;
@@ -649,26 +652,33 @@
   border-radius: 50%;
   background: var(--app-primary-bg);
 }
-:is(.reader-progress-dot .reader-progress-marker-face, .reader-progress-indicator)::after {
-  content: "";
+.reader-progress-pulse {
   position: absolute;
   inset: 50% auto auto 50%;
   inline-size: 18px;
   block-size: 18px;
-  box-sizing: border-box;
-  border: 1px solid var(--app-primary-bg);
-  border-radius: 50%;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  animation: reader-progress-pulse 1.8s ease-out infinite;
 }
+.reader-progress-pulse i {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--app-primary-bg);
+  border-radius: 50%;
+  opacity: 0;
+  animation: reader-progress-pulse 2.4s infinite cubic-bezier(0.36, 0.11, 0.32, 1);
+}
+.reader-progress-pulse i:nth-child(2) { animation-delay: -1.8s; }
+.reader-progress-pulse i:nth-child(3) { animation-delay: -1.2s; }
+.reader-progress-pulse i:nth-child(4) { animation-delay: -0.6s; }
 @keyframes reader-progress-pulse {
-  from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.8); }
-  to { opacity: 0.15; transform: translate(-50%, -50%); }
+  from { opacity: 0.7; transform: scale(0.66); }
+  to { opacity: 0; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
   .reader-progress-marker-face { transition: none; }
-  :is(.reader-progress-dot .reader-progress-marker-face, .reader-progress-indicator)::after { animation: none; }
+  .reader-progress-pulse i { animation: none; }
+  .reader-progress-pulse i:first-child { opacity: 0.65; }
 }
 
 .reader-loading {
