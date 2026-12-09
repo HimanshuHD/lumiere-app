@@ -193,7 +193,7 @@ try{
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(235, 180, 118)');
   assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'hidden');
   await progressDot.hover();
-  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face').getBoundingClientRect().width === 18);
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face').getBoundingClientRect().width === 12);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(0, 0, 0)');
   await progressDot.locator('.ui-tooltip').waitFor();
   const lightMode = rail.getByRole('button', { name: 'Switch to light reader theme' });
@@ -203,7 +203,7 @@ try{
   await page.waitForFunction(() => {
     const face = document.querySelector('.reader-progress-dot .reader-progress-marker-face');
     const bounds = face?.getBoundingClientRect();
-    return bounds && Math.abs(bounds.width - 16) < 0.05 && Math.abs(bounds.height - 16) < 0.05;
+    return bounds && Math.abs(bounds.width - 12) < 0.05 && Math.abs(bounds.height - 12) < 0.05;
   });
   assert(await progressDot.evaluate(dot => {
     const hitArea = dot.getBoundingClientRect();
@@ -633,20 +633,27 @@ try{
   assert(await progressDot.evaluate(dot => {
     const marker = dot.getBoundingClientRect();
     const fill = dot.parentElement.querySelector('.reader-progress-fill').getBoundingClientRect();
+    const bar = dot.parentElement.getBoundingClientRect();
+    const pulse = getComputedStyle(dot.querySelector('.reader-progress-marker-face'), '::after');
     return Math.abs(marker.left + marker.width / 2 - fill.right) < 1
-      && getComputedStyle(dot.querySelector('.reader-progress-marker-face'), '::after').animationName === 'reader-progress-pulse';
+      && Math.abs(marker.top + marker.height / 2 - (bar.top + bar.height / 2)) < 1
+      && Math.abs(fill.left - bar.left) < 1 && pulse.width === '18px'
+      && pulse.animationName === 'reader-progress-pulse';
   }), 'The current marker and its pulse stay anchored to the end of the progress fill');
+  const dotBox = await progressDot.boundingBox();
+  assert.equal(Math.round(clusterBox.y - dotBox.y), 16, 'Saved bookmarks hang below the current position');
   await cluster.hover();
   const clusterItems = page.getByRole('group', { name:/^2 overlapping bookmarks/ });
   await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
   assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
-  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width === 18);
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width === 12);
   await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
   await cluster.getByText('2', { exact:true }).waitFor();
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Joining the cluster keeps its original position');
   assert.equal(await progressDot.count(), 0, 'The matching bookmark shares the cluster control');
   assert.equal(await cluster.getAttribute('data-current'), 'true');
+  await page.locator('.reader-progress-indicator').waitFor();
   await cluster.hover();
   await clusterItems.getByRole('button', { name:'Saved Bookmark · Page 111' }).waitFor();
   await cluster.focus();

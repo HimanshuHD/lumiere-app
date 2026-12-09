@@ -120,7 +120,6 @@
 }
 
 .reader-progress {
-  --reader-progress-inset: 12px;
   flex: none;
   position: relative;
   z-index: 21;
@@ -128,7 +127,6 @@
   pointer-events: none;
 }
 .reader-progress-track {
-  margin-inline: var(--reader-progress-inset);
   block-size: 100%;
   background: color-mix(in srgb, var(--reader-control-ink) 15%, var(--reader-control-surface));
   box-shadow: 0 3px 7px 1px rgb(12 10 9 / 22%);
@@ -576,8 +574,7 @@
 }
 .reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible)) .reader-progress-dot svg { visibility: visible; }
 .reader-progress-marker:is(:hover, :focus-visible) { z-index: 2; }
-.reader-progress-marker:is(:hover, :focus-visible) .reader-progress-marker-face,
-.reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible)) .reader-progress-dot .reader-progress-marker-face {
+.reader-progress-marker:not(.reader-progress-dot):is(:hover, :focus-visible) .reader-progress-marker-face {
   transform: scale(1.125);
 }
 .reader-progress-cluster {
@@ -625,36 +622,53 @@
   background: var(--app-primary-bg);
   color: var(--app-primary-ink);
 }
-.reader-progress-dot[data-overlap="true"] {
-  /* Keep both controls tappable while the current marker passes a saved one. */
-  inset-block-start: calc(50% + 26px);
+.reader-progress-saved, .reader-progress-cluster {
+  inset-block-start: calc(50% + 16px);
 }
-.reader-progress-dot[data-overlap="true"]::before {
+.reader-progress-saved::before, .reader-progress-cluster::before {
   content: "";
   position: absolute;
-  inset-block-start: -14px;
+  inset-block-start: -4px;
   inset-inline-start: calc(50% - 0.5px);
   inline-size: 1px;
-  block-size: 18px;
+  block-size: 12px;
   background: var(--app-primary-bg);
   pointer-events: none;
 }
-.reader-progress-marker[data-current="true"] .reader-progress-marker-face::after {
+.reader-progress-dot { z-index: 2; }
+.reader-progress-dot .reader-progress-marker-face,
+.reader-progress-indicator {
+  inline-size: 12px;
+  block-size: 12px;
+}
+.reader-progress-dot .reader-progress-marker-face svg { inline-size: 7px; block-size: 7px; }
+.reader-progress-indicator {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--app-primary-bg);
+}
+:is(.reader-progress-dot .reader-progress-marker-face, .reader-progress-indicator)::after {
   content: "";
   position: absolute;
-  inset: -2px;
+  inset: 50% auto auto 50%;
+  inline-size: 18px;
+  block-size: 18px;
+  box-sizing: border-box;
   border: 1px solid var(--app-primary-bg);
-  border-radius: inherit;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
   pointer-events: none;
   animation: reader-progress-pulse 1.8s ease-out infinite;
 }
 @keyframes reader-progress-pulse {
-  from { opacity: 0.9; transform: scale(0.85); }
-  to { opacity: 0.15; transform: scale(1.05); }
+  from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.8); }
+  to { opacity: 0.15; transform: translate(-50%, -50%); }
 }
 @media (prefers-reduced-motion: reduce) {
   .reader-progress-marker-face { transition: none; }
-  .reader-progress-marker[data-current="true"] .reader-progress-marker-face::after { animation: none; }
+  :is(.reader-progress-dot .reader-progress-marker-face, .reader-progress-indicator)::after { animation: none; }
 }
 
 .reader-loading {

@@ -24,7 +24,7 @@ const markerSpacing = 26;
 const savedLabel = 'Saved Bookmark';
 
 function markerCenter(percent: number, width: number) {
-  return markerClearance + Math.max(0, width - 2 * markerClearance) * percent / 100;
+  return Math.max(markerClearance, Math.min(width - markerClearance, width * percent / 100));
 }
 
 function groupMarkers(markers: SavedMarker[], width: number) {
@@ -113,8 +113,7 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
 
   const groups = width ? groupMarkers(markers, width) : [];
   const hasCurrentMarker = groups.some(group => group.markers.some(marker => marker.isCurrent));
-  const currentCenter = markerCenter(progress, width);
-  const overlapsSaved = groups.some(group => Math.abs(group.center - currentCenter) < markerSpacing);
+  const currentCenter = `clamp(9px, ${progress}%, 100% - 9px)`;
   const label = saving ? 'Saving bookmark…' : saved ? savedLabel : 'Bookmark current location';
   const tooltipAlign = (center: number) => center < 96 ? 'start' : width - center < 96 ? 'end' : 'center';
 
@@ -128,16 +127,17 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     <div className="reader-progress-track" role="progressbar" aria-label="Reading progress" aria-valuenow={Math.round(progress)}>
       <div className="reader-progress-fill" style={{ width: `${progress}%` }} />
     </div>
+    {hasCurrentMarker && <span aria-hidden="true" className="reader-progress-indicator" style={{ insetInlineStart: currentCenter }} />}
     {!hasCurrentMarker && <button type="button" ref={current}
       className="reader-progress-marker reader-progress-dot"
-      data-current="true" data-overlap={overlapsSaved}
+      data-current="true"
       aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
-      style={{ insetInlineStart: width ? currentCenter : `${progress}%` }}
+      style={{ insetInlineStart: currentCenter }}
       onClick={() => { if (ready && !saving && !saved) onSave(); }}>
       <span className="reader-progress-marker-face">
         <Bookmark aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
       </span>
-      <Tooltip label={label} placement="below" align={tooltipAlign(currentCenter)} />
+      <Tooltip label={label} placement="below" align={tooltipAlign(width * progress / 100)} />
     </button>}
     {groups.map(({ center, markers: grouped }) => {
       const [{ bookmark, isCurrent }] = grouped;
@@ -147,7 +147,7 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
       const location = locationLabel(bookmark.location);
       const title = `${isCurrent ? savedLabel : 'Go to saved bookmark'} · ${location}`;
       return <button type="button" key={bookmark.id} ref={isCurrent ? current : undefined}
-        className={`reader-progress-marker${isCurrent ? ' reader-progress-dot' : ''}`}
+        className="reader-progress-marker reader-progress-saved"
         data-current={isCurrent} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
         disabled={!ready} style={{ insetInlineStart: center }}
         onClick={() => { if (!isCurrent) void jump(bookmark); }}>
