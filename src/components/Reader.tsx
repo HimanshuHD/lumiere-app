@@ -266,18 +266,22 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
   const saveState = getSaveState(doc.id);
   const pending = !!saveState?.pending;
-  const saveMessage = saveState?.storageError && pending
-    ? 'Position is not saved on this device. Keep this page open until synced.'
-    : saveState?.status === 'conflict' ? saveState.error
-    : saveState?.status === 'error' ? 'Could not sync. Position saved on this device; waiting to sync.'
+  const conflict = saveState?.status === 'conflict';
+  const saveFailed = saveState?.status === 'error';
+  const storageFailed = !!saveState?.storageError && pending;
+  const positionStatus = conflict ? 'Position conflict' : saveFailed ? 'Could not sync'
     : saveState?.status === 'saving' ? 'Saving position…'
-    : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
+    : pending ? (storageFailed ? 'Position not saved' : 'Waiting to sync')
+    : saveState?.row ? 'Position saved' : 'Reading position ready';
+  const saveNotice = conflict ? 'A newer position is saved on the server. Use this device’s position to replace it.'
+    : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Your position is saved on this device.')
+    : null;
 
   const showPageControls = (textMode && !!chapter) || isEpub;
   const chapterLabel = textMode ? `${chapterIndex + 1} / ${doc.chapters.length}`
     : !epubReady ? 'Loading chapter…'
     : epubPosition.chapter ? `Chapter ${epubPosition.chapter} of ${epubPosition.total}` : 'Supplementary section';
-  const showSaveAction = saveState?.status === 'error' || saveState?.status === 'conflict' || (saveState?.storageError && pending);
+  const showSaveAction = conflict || saveFailed || storageFailed;
 
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
     : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
@@ -362,7 +366,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             {textMode && (
@@ -413,15 +417,16 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         </div>
       </ReaderHeader>
 
-      <div className={`reader-feedback ${showSaveAction || openStatusFailed ? theme.text : 'sr-only'}`}>
-        <span role="status">{saveMessage}</span>
+      {(showSaveAction || openStatusFailed) && <div className={`reader-feedback ${theme.text}`}>
+        {saveNotice && <span>{saveNotice}</span>}
+        {storageFailed && <span role="status">Your position could not be saved on this device. Keep this page open until it syncs.</span>}
         {openStatusFailed && <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>}
-        {(saveState?.status === 'error' || saveState?.status === 'conflict') && (
+        {(saveFailed || conflict) && (
           <button className="underline" onClick={() => void retryProgress(doc.id)}>
-            {saveState.status === 'conflict' ? 'Use this device’s position' : 'Retry saving position'}
+            {conflict ? 'Use this device’s position' : 'Retry saving position'}
           </button>
         )}
-      </div>
+      </div>}
       {bookmarkId && documentReady && (unavailableBookmark || bookmarks.error) && (
         <div className="reader-feedback">
           <span role="status">{removedUnavailable ? 'Bookmark removed.' : unavailableBookmark

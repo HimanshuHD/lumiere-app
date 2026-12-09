@@ -18,6 +18,10 @@ Library completion cards continue using the legacy progress columns, which new s
   on the asynchronous flush: pending entries were already stored synchronously.
 - Successful saves remove only the acknowledged mutation. An uncertain acknowledgement can replay
   idempotently. Failures remain locally pending; Retry and the online event attempt synchronization.
+- The reader shows pending, syncing, and confirmed progress in its header. A sync failure with
+  a queued local copy is distinct from a local-storage failure, which requires keeping the reader open.
+  If you keep reading during a conflict, the retry uses your latest queued position and still requires
+  explicit confirmation before attempting to replace the newer server revision.
 - Revision comparison is atomic in PostgreSQL. A conflict never auto-overwrites remote progress.
   “Use this device’s position” explicitly retries against the returned revision. Another conflict
   requires another explicit choice; higher reading percentage is not treated as newer.
