@@ -638,6 +638,14 @@
   background: var(--app-primary-bg);
   pointer-events: none;
 }
+/* Stagger nearby groups so their hit areas stay separate as a cluster moves. */
+.reader-progress-saved[data-lower="true"], .reader-progress-cluster[data-lower="true"] {
+  inset-block-start: calc(50% + 40px);
+}
+.reader-progress-saved[data-lower="true"]::before, .reader-progress-cluster[data-lower="true"]::before {
+  inset-block-start: -28px;
+  block-size: 36px;
+}
 .reader-progress-dot { z-index: 2; }
 .reader-progress-dot .reader-progress-marker-face {
   inline-size: 7px;

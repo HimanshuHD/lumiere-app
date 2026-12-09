@@ -618,7 +618,7 @@ try{
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
 
-  for (const pdf_page of [110, 111]) {
+  for (const pdf_page of [110, 111, 113]) {
     state.bookmarks.unshift({
       id: crypto.randomUUID(), user_id: a, document_id: longPdfId, location_version: 1,
       format: 'pdf', pdf_page, created_at: new Date().toISOString(),
@@ -628,6 +628,8 @@ try{
   const cluster = page.getByRole('button', { name:/^2 overlapping bookmarks/ });
   await cluster.waitFor();
   const clusterBox = await cluster.boundingBox();
+  const separateMarker = page.getByRole('button', { name:'Go to saved bookmark · Page 113', exact:true });
+  await separateMarker.waitFor();
   await edit(pdfPage, '109', '109');
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
   assert(await progressDot.evaluate(dot => {
@@ -656,6 +658,8 @@ try{
   assert(advancedBox.x > clusterBox.x, 'The cluster moves forward to the active saved position');
   const activeDotBox = await progressDot.boundingBox();
   assert(Math.abs(advancedBox.x - activeDotBox.x) < 1, 'The cluster hangs directly below the current dot');
+  const separateBox = await separateMarker.boundingBox();
+  assert(separateBox.y >= advancedBox.y + advancedBox.height, 'Nearby marks keep separate hit areas as the cluster moves');
   await progressDot.hover();
   await progressDot.locator('.ui-tooltip').waitFor({ state:'visible' });
   assert.equal(await progressDot.locator('svg').getAttribute('fill'), 'currentColor');

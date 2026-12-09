@@ -28,25 +28,28 @@ function markerCenter(percent: number, width: number) {
 }
 
 function groupMarkers(markers: SavedMarker[], width: number) {
-  const groups: { center: number; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
+  const groups: { center: number; lower: boolean; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
   let previousCenter = -Infinity;
   for (const marker of markers) {
     const center = markerCenter(marker.percent, width);
     const previous = groups[groups.length - 1];
-    if (previous && center - previousCenter < markerSpacing) {
+    if (previous && center - previous.center < markerSpacing) {
       previous.markers.push(marker);
     } else {
-      groups.push({ center, markers: [marker] });
+      // Separate nearby groups vertically so either can follow any of its members.
+      const lower = !!previous && !previous.lower && center - previousCenter < markerSpacing;
+      groups.push({ center, lower, markers: [marker] });
     }
     previousCenter = center;
   }
   return groups;
 }
 
-function BookmarkCluster({ progress, width, markers, ready, currentRef, onJump }: {
+function BookmarkCluster({ progress, width, markers, lower, ready, currentRef, onJump }: {
   progress: number;
   width: number;
   markers: SavedMarker[];
+  lower: boolean;
   ready: boolean;
   currentRef?: Ref<HTMLButtonElement>;
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
@@ -75,7 +78,7 @@ function BookmarkCluster({ progress, width, markers, ready, currentRef, onJump }
 
   const panelWidth = Math.min(216, Math.max(0, width - 8));
   const panelOffset = Math.min(Math.max(4, center - panelWidth / 2), width - panelWidth - 4) - center + markerClearance;
-  return <div className="reader-progress-cluster" ref={root} style={{ insetInlineStart: center }} data-open={open}
+  return <div className="reader-progress-cluster" ref={root} style={{ insetInlineStart: center }} data-open={open} data-lower={lower}
     onPointerEnter={event => { if (event.pointerType === 'mouse' && ready) setOpen(true); }}
     onPointerLeave={event => {
       if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) setOpen(false);
@@ -156,16 +159,16 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
       </span>
       <Tooltip label={label} placement="below" align={tooltipAlign(width * progress / 100)} />
     </button>
-    {groups.map(({ center, markers: grouped }) => {
+    {groups.map(({ center, lower, markers: grouped }) => {
       const [{ bookmark, isCurrent }] = grouped;
       if (grouped.length > 1) return <BookmarkCluster key={bookmark.id} progress={progress} width={width}
-        markers={grouped} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
+        markers={grouped} lower={lower} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
 
       const location = locationLabel(bookmark.location);
       const title = `${isCurrent ? savedLabel : 'Go to saved bookmark'} · ${location}`;
       return <button type="button" key={bookmark.id} ref={isCurrent ? current : undefined}
         className="reader-progress-marker reader-progress-saved"
-        data-current={isCurrent} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
+        data-current={isCurrent} data-lower={lower} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
         disabled={!ready} style={{ insetInlineStart: center }}
         onClick={() => { if (!isCurrent) void jump(bookmark); }}>
         <span className="reader-progress-marker-face"><Bookmark aria-hidden="true" fill="currentColor" /></span>
