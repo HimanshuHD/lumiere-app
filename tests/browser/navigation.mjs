@@ -681,7 +681,7 @@ try{
   assert.deepEqual(await cluster.boundingBox(), advancedBox, 'The cluster stays at the last active bookmark after reading on');
   await edit(pdfPage, '110', '110');
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'The cluster moves backward to the earlier bookmark');
-  await cluster.hover();
+  await cluster.press('Enter');
   await clusterItems.getByRole('button', { name:'Page 113', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '113');
   const lastMemberBox = await cluster.boundingBox();
