@@ -21,7 +21,9 @@ export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options:
   if (snapshot() !== path) {
     if (options.transition !== false) beginPageTransition();
     const current = parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
-    const readerOrigin = !options.replace && route.kind === 'reader' && current.kind === 'view' ? current.view : null;
+    const readerOrigin = route.kind === 'reader' && current.kind === 'view' && !options.replace ? current.view
+      : route.kind === 'reader' && current.kind === 'reader' && options.replace && route.documentId === current.documentId
+        ? window.history.state?.readerOrigin : null;
     window.history[options.replace ? 'replaceState' : 'pushState'](readerOrigin ? { readerOrigin } : null, '', path);
     window.dispatchEvent(new Event(changed));
   }
@@ -43,11 +45,11 @@ function readerOriginLabel() {
   if (state?.fromFilteredLibrary === true) return 'library';
 }
 
-export function readerReturnDestination() {
-  return readerOriginLabel() ?? 'library';
+export function readerReturnDestination(bookmark = false) {
+  return readerOriginLabel() ?? (bookmark ? 'Bookmarks' : 'library');
 }
 
-export function returnFromReader() {
+export function returnFromReader(bookmark = false) {
   if (readerOriginLabel()) window.history.back();
-  else navigate({ kind: 'view', view: 'library' }, { replace: true });
+  else navigate({ kind: 'view', view: bookmark ? 'bookmarks' : 'library' }, { replace: true });
 }

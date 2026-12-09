@@ -1,5 +1,5 @@
-import { ServiceError } from '@/domain/errors';
 import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
+import type { BookmarkLocation } from '@/domain/location-bookmarks';
 import type { ReadingStatusAction } from '@/domain/reading-status';
 import type { ReadingProgress } from '@/domain/documents';
 import { useAuth } from '@/features/auth';
@@ -27,20 +27,18 @@ function useQuery<T>(query: QueryCache<T> | undefined, auto = true) {
   const refetch = useCallback(() => query?.load(true).catch(() => {}) ?? Promise.resolve(), [query]);
   return { ...snapshot, loading: snapshot.status === 'idle' || snapshot.status === 'loading', refetch };
 }
-function useReferences(table: 'bookmarks' | 'reading_list') {
+export function useLocationBookmarks(auto = true) {
   const store = useAccountStore();
-  const query = table === 'bookmarks' ? store?.bookmarks : store?.readingList;
-  const state = useQuery(query);
-  const pending = useSyncExternalStore(store?.mutations.subscribe ?? subscribeEmpty, store?.mutations.getSnapshot ?? getEmptyPending);
-  const toggle = useCallback((id: string) => store?.toggle(table, id) ?? Promise.resolve({ ok: false as const, error: new ServiceError('permission', 'Sign in to save documents.') }), [store, table]);
-  const selected = useCallback((id: string) => state.data.some(row => row.document_id === id), [state.data]);
-  const busy = useCallback((id: string) => pending.has(`${table}:${id}`), [pending, table]);
-  return { ...state, toggle, selected, busy };
-}
-export function useBookmarks() {
-  const state = useReferences('bookmarks');
-  return { bookmarks: state.data, loading: state.loading, error: state.error, refetch: state.refetch,
-    toggleBookmark: state.toggle, isBookmarked: state.selected, isBookmarkPending: state.busy };
+  const state = useQuery(store?.locationBookmarks, auto);
+  const save = useCallback((documentId: string, location: BookmarkLocation) => {
+    if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to save bookmarks.'));
+    return store.saveLocation(documentId, location);
+  }, [store]);
+  const remove = useCallback((id: string) => {
+    if (!store || !isActiveAccount(store.userId)) return Promise.reject(new Error('Sign in to remove bookmarks.'));
+    return store.removeLocation(id);
+  }, [store]);
+  return { ...state, save, remove };
 }
 export function useReadingStatuses(auto = true) {
   const store = useAccountStore();

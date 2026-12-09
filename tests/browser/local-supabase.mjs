@@ -91,10 +91,12 @@ try {
   assert.deepEqual(check(await other.from('documents').select('id').eq('id', document.id)), []);
   assert.ok((await other.storage.from('documents').createSignedUrl(document.file_storage_path, 60)).error, 'Private storage cannot be signed by another user');
   await page.goto(origin + '/read/' + document.id);
-  await page.getByRole('button', { name: 'Bookmark document', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove bookmark', exact: true }).waitFor();
-  assert.equal(check(await owner.from('bookmarks').select('id').eq('document_id', document.id)).length, 1);
-  assert.deepEqual(check(await other.from('bookmarks').select('id').eq('document_id', document.id)), []);
+  await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+  await page.getByRole('button', { name: /Save current location/ }).click();
+  await page.getByRole('button', { name: /Remove bookmark: Chapter 1/ }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(check(await owner.from('reading_location_bookmarks').select('id').eq('document_id', document.id)).length, 1);
+  assert.deepEqual(check(await other.from('reading_location_bookmarks').select('id').eq('document_id', document.id)), []);
   await page.getByRole('banner').getByRole('button', { name: 'Next chapter', exact: true }).click();
   await until(async () => check(await owner.from('reading_progress').select('position').eq('document_id', document.id)).at(0)?.position?.chapterIndex === 1);
   await page.reload();

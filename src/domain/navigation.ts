@@ -14,7 +14,7 @@ export interface LibraryFilters {
 }
 export type AppRoute = { kind: 'view'; view: Exclude<View, 'discover' | 'library'> }
   | ({ kind: 'view'; view: 'library' } & LibraryFilters)
-  | { kind: 'view'; view: 'discover'; filters?: DiscoverFilters } | { kind: 'reader'; documentId: string }
+  | { kind: 'view'; view: 'discover'; filters?: DiscoverFilters } | { kind: 'reader'; documentId: string; bookmarkId?: string }
   | { kind: 'callback' } | { kind: 'not-found' };
 const documentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isDocumentId(id: string) { return documentIdPattern.test(id); }
@@ -27,8 +27,9 @@ export function normalizeBase(base: string): string {
 }
 export function routePath(route: Exclude<AppRoute, {kind: 'not-found'}>, base = '/'): string {
   const root = normalizeBase(base);
-  const path = route.kind === 'view' ? viewPaths[route.view] : route.kind === 'callback' ? '/auth/callback' : `/read/${route.documentId}`;
-  if (route.kind === 'reader' && !isDocumentId(route.documentId)) throw new Error('Invalid document identity.');
+  const path = route.kind === 'view' ? viewPaths[route.view] : route.kind === 'callback' ? '/auth/callback' : `/read/${route.documentId}${route.bookmarkId ? `/bookmark/${route.bookmarkId}` : ''}`;
+  if (route.kind === 'reader' && (!isDocumentId(route.documentId) ||
+      (route.bookmarkId !== undefined && !isDocumentId(route.bookmarkId)))) throw new Error('Invalid reader identity.');
   if (route.kind === 'view' && route.view === 'library') {
     const params = new URLSearchParams();
     if (route.status && route.status !== 'all') params.set('status', route.status);
@@ -61,8 +62,9 @@ export function parseRoute(location: string, base = '/'): AppRoute {
     return {kind: 'view', view: 'discover', filters: parseDiscoverFilters(location.slice(queryStart + 1))};
   }
   for (const [view, value] of Object.entries(viewPaths)) if (path === value) return {kind: 'view', view: view as View};
-  const match = /^\/read\/([^/]+)$/.exec(path);
-  return match && isDocumentId(match[1]) ? {kind: 'reader', documentId: match[1]} : {kind: 'not-found'};
+  const match = /^\/read\/([^/]+)(?:\/bookmark\/([^/]+))?$/.exec(path);
+  return match && isDocumentId(match[1]) && (!match[2] || isDocumentId(match[2]))
+    ? {kind: 'reader', documentId: match[1], ...(match[2] && { bookmarkId: match[2] })} : {kind: 'not-found'};
 }
 /** Carry only typed Discover and Library filters through sign-in. */
 export function safeReturnPath(value: unknown, base = '/'): string | null {

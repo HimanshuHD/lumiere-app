@@ -52,7 +52,8 @@ function AppContent() {
   const mobileNav = useDisclosure();
   const [readerHeader, setReaderHeader] = useState<HTMLDivElement | null>(null);
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
-  const readerDestination = activeDoc ? readerReturnDestination() : 'library';
+  const activeBookmark = route.kind === 'reader' ? route.bookmarkId : undefined;
+  const readerDestination = activeDoc ? readerReturnDestination(!!activeBookmark) : 'library';
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
   const [hasOpenedOnlineLibrary, setHasOpenedOnlineLibrary] = useState(false);
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
@@ -188,8 +189,9 @@ function AppContent() {
               </div>
             )
           ) : activeDoc ? (
-            <ReaderLoader key={activeDoc} documentId={activeDoc} backDestination={readerDestination} headerTarget={readerHeader}
-              onBack={returnFromReader} />
+            <ReaderLoader key={activeBookmark ?? activeDoc} documentId={activeDoc} bookmarkId={activeBookmark} backDestination={readerDestination} headerTarget={readerHeader}
+              onBack={() => returnFromReader(!!activeBookmark)}
+              onResume={() => navigate({ kind: 'reader', documentId: activeDoc }, { replace: true, transition: false })} />
           ) : (
             <>
               {isLibraryView && !(docsError && documents.length === 0) && (
@@ -213,7 +215,7 @@ function AppContent() {
                   onRead={documentId => navigate({ kind: 'reader', documentId })}
                 />
               )}
-              {view === 'bookmarks' && <BookmarksView onOpenDoc={openDocument} />}
+              {view === 'bookmarks' && <BookmarksView onOpenBookmark={(documentId, bookmarkId) => navigate({ kind: 'reader', documentId, bookmarkId })} />}
               {view === 'upload' && <UploadPanel onUploaded={handleUploaded} />}
               {view === 'profile' && <Profile />}
               {view === 'my-uploads' && <MyUploads />}
