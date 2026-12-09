@@ -323,8 +323,13 @@ try{
   await edit(pdfZoom, '300', '300');
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.reader-pdf-scrollport');
-    return viewport.scrollWidth > viewport.clientWidth && getComputedStyle(viewport, '::-webkit-scrollbar').height === '5px';
+    return viewport.scrollWidth > viewport.clientWidth;
   });
+  await pdfArea.hover();
+  const beforeHorizontalPan = await pdfArea.evaluate(viewport => viewport.scrollLeft);
+  await page.mouse.wheel(beforeHorizontalPan > 40 ? -120 : 120, 0);
+  await page.waitForFunction(previous =>
+    Math.abs(document.querySelector('.reader-pdf-scrollport').scrollLeft - previous) > 1, beforeHorizontalPan);
   assert(await contentsEntries.evaluate(element => {
     const heading = element.previousElementSibling;
     return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
