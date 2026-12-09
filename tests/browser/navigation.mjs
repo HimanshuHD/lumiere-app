@@ -488,7 +488,7 @@ try{
   await page.waitForFunction(() => {
     const viewport = document.querySelector('[data-epub-mode="single"] .epub-container');
     return viewport && viewport.scrollHeight > viewport.clientHeight + 100
-      && Math.abs(viewport.getBoundingClientRect().right - document.querySelector('.reader-progress-rail').getBoundingClientRect().left) < 2
+      && Math.abs(viewport.getBoundingClientRect().right - document.documentElement.clientWidth) < 2
       && getComputedStyle(viewport).overflowX === 'hidden';
   });
   await singleScroller.hover({ position: { x: 60, y: 80 } });
@@ -502,7 +502,7 @@ try{
   await epubArea.press('ArrowUp');
   await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop < top, beforeArrowUp);
   assert.equal(await epubChapter.innerText(), 'Chapter 2 of 2');
-  await page.getByRole('slider', { name:'Seek reading progress', exact:true }).press('Home');
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
   await secondChapter.waitFor();
@@ -624,27 +624,18 @@ try{
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
 
-  for (const pdf_page of [110, 111, 113]) {
+  for (const pdf_page of [110, 111, 113, 116]) {
     state.bookmarks.unshift({
       id: crypto.randomUUID(), user_id: a, document_id: longPdfId, location_version: 1,
       format: 'pdf', pdf_page, created_at: new Date().toISOString(),
     });
   }
   await go('/read/' + longPdfId);
-  const cluster = page.getByRole('button', { name:/^2 overlapping bookmarks/ });
+  const cluster = page.getByRole('button', { name:/^3 overlapping bookmarks/ });
   await cluster.waitFor();
   const clusterBox = await cluster.boundingBox();
-  const progressSlider = page.getByRole('slider', { name:'Seek reading progress', exact:true });
-  const sliderBounds = await progressSlider.boundingBox();
-  const railX = sliderBounds.x + sliderBounds.width / 2;
-  await page.mouse.click(railX, sliderBounds.y + sliderBounds.height / 2);
-  await page.waitForFunction(() => [64, 65].includes(Number(document.querySelector('input[aria-label="Current PDF page"]')?.value)));
-  await page.mouse.move(railX, sliderBounds.y + sliderBounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(railX, sliderBounds.y + sliderBounds.height / 4, { steps:4 });
-  await page.mouse.up();
-  await page.waitForFunction(() => [32, 33].includes(Number(document.querySelector('input[aria-label="Current PDF page"]')?.value)));
-  const separateMarker = page.getByRole('button', { name:'Go to saved bookmark · Page 113', exact:true });
+  assert.equal(await page.getByRole('slider', { name:'Seek reading progress', exact:true }).count(), 0);
+  const separateMarker = page.getByRole('button', { name:'Go to saved bookmark · Page 116', exact:true });
   await separateMarker.waitFor();
   await edit(pdfPage, '109', '109');
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
@@ -661,7 +652,7 @@ try{
   const dotBox = await progressDot.boundingBox();
   assert.equal(Math.round(clusterBox.y - dotBox.y), 16, 'Saved bookmarks hang below the current position');
   await cluster.hover();
-  const clusterItems = page.getByRole('group', { name:/^2 overlapping bookmarks/ });
+  const clusterItems = page.getByRole('group', { name:/^3 overlapping bookmarks/ });
   await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
   assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
   await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width > 15.95);
@@ -669,11 +660,11 @@ try{
   assert.notEqual(await cluster.locator('.reader-progress-marker-face').evaluate(face => getComputedStyle(face).boxShadow), 'none');
   await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
-  await cluster.getByText('2', { exact:true }).waitFor();
+  await cluster.getByText('3', { exact:true }).waitFor();
   const advancedBox = await cluster.boundingBox();
   assert(advancedBox.x > clusterBox.x, 'The cluster moves forward to the active saved position');
   const activeDotBox = await progressDot.boundingBox();
-  assert(Math.abs(advancedBox.x - activeDotBox.x) < 8, 'The cluster follows the current dot until it reaches the adjacent marker');
+  assert(Math.abs(advancedBox.x - activeDotBox.x) < 1, 'The cluster follows the current dot');
   const separateBox = await separateMarker.boundingBox();
   assert.equal(separateBox.y, advancedBox.y, 'Saved markers share one hanging height');
   assert(separateBox.x >= advancedBox.x + advancedBox.width - 0.1, 'Nearby marks keep separate hit areas');
@@ -690,9 +681,11 @@ try{
   assert.deepEqual(await cluster.boundingBox(), advancedBox, 'The cluster stays at the last active bookmark after reading on');
   await edit(pdfPage, '110', '110');
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'The cluster moves backward to the earlier bookmark');
-  await page.getByRole('button', { name:'3 nearby bookmarks', exact:true }).click();
-  await page.getByRole('group', { name:'3 nearby bookmarks', exact:true }).getByRole('button', { name:'Page 113', exact:true }).click();
+  await cluster.hover();
+  await clusterItems.getByRole('button', { name:'Page 113', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '113');
+  const lastMemberBox = await cluster.boundingBox();
+  assert(lastMemberBox.x > advancedBox.x, 'The stack follows a chained bookmark beyond its first marker width');
 
   await go('/read/' + epubId);
   const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });

@@ -29,23 +29,24 @@ function markerCenter(percent: number, width: number) {
 
 function groupMarkers(markers: SavedMarker[], width: number) {
   const groups: { center: number; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
+  let previousCenter = -Infinity;
   for (const marker of markers) {
     const center = markerCenter(marker.percent, width);
     const previous = groups[groups.length - 1];
-    if (previous && center - previous.center < markerSpacing) {
+    if (previous && center - previousCenter < markerSpacing) {
       previous.markers.push(marker);
     } else {
       groups.push({ center, markers: [marker] });
     }
+    previousCenter = center;
   }
   return groups;
 }
 
-function BookmarkCluster({ progress, width, markers, maxCenter, ready, currentRef, onJump }: {
+function BookmarkCluster({ progress, width, markers, ready, currentRef, onJump }: {
   progress: number;
   width: number;
   markers: SavedMarker[];
-  maxCenter: number;
   ready: boolean;
   currentRef?: Ref<HTMLButtonElement>;
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
@@ -58,7 +59,7 @@ function BookmarkCluster({ progress, width, markers, maxCenter, ready, currentRe
   }, [activeId]);
 
   const anchor = markers.find(marker => marker.bookmark.id === lastCurrentId) ?? markers[0];
-  const center = Math.min(maxCenter, markerCenter(activeId ? progress : anchor.percent, width));
+  const center = markerCenter(activeId ? progress : anchor.percent, width);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const label = `${markers.length} overlapping bookmarks${currentRef ? ` · ${savedLabel}` : ''}`;
@@ -155,10 +156,10 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
       </span>
       <Tooltip label={label} placement="below" align={tooltipAlign(width * progress / 100)} />
     </button>
-    {groups.map(({ center, markers: grouped }, index) => {
+    {groups.map(({ center, markers: grouped }) => {
       const [{ bookmark, isCurrent }] = grouped;
       if (grouped.length > 1) return <BookmarkCluster key={bookmark.id} progress={progress} width={width}
-        markers={grouped} maxCenter={(groups[index + 1]?.center ?? Infinity) - 24} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
+        markers={grouped} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
 
       const location = locationLabel(bookmark.location);
       const title = `${isCurrent ? savedLabel : 'Go to saved bookmark'} · ${location}`;

@@ -23,6 +23,9 @@ import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
 import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
 import './location-bookmarks.css';
 import { useReaderController } from '@/features/reader/session';
+// Keep the experimental rail available for a later preview.
+const progressRailEnabled = false;
+
 interface ReaderProps {
   document: Document;
   bookmarkId?: string;
@@ -355,7 +358,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     </>
   );
 
-  const showProgressRail = !showLoadProgress && (textMode ? !!chapter : isEpub ? epubReady : pdfLocation.total > 0);
+  const showProgressRail = progressRailEnabled && !showLoadProgress && (textMode ? !!chapter : isEpub ? epubReady : pdfLocation.total > 0);
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
