@@ -552,10 +552,13 @@
   border-radius: inherit;
   background: var(--reader-control-surface);
   color: var(--app-primary-bg);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
   font: 700 8px/1 var(--font-sans, sans-serif);
   font-variant-numeric: tabular-nums;
   transition: transform 150ms ease, background-color 150ms ease;
+}
+.reader-progress-saved .reader-progress-marker-face,
+.reader-progress-cluster .reader-progress-marker-face {
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--app-primary-bg) 35%, transparent);
 }
 .reader-progress-marker-face svg {
   position: absolute;
@@ -638,13 +641,18 @@
 .reader-progress-dot { z-index: 2; }
 .reader-progress-dot .reader-progress-marker-face,
 .reader-progress-indicator {
-  inline-size: 12px;
-  block-size: 12px;
+  inline-size: 7px;
+  block-size: 7px;
 }
-.reader-progress-dot .reader-progress-marker-face svg { inline-size: 9px; block-size: 9px; }
-.reader-progress-dot .reader-progress-marker-face { z-index: 1; }
+.reader-progress-dot .reader-progress-marker-face {
+  z-index: 1;
+  transition: inline-size 150ms ease, block-size 150ms ease, background-color 150ms ease;
+}
 .reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible))
-  .reader-progress-dot .reader-progress-marker-face { transform: scale(1.333333); }
+  .reader-progress-dot .reader-progress-marker-face {
+  inline-size: 16px;
+  block-size: 16px;
+}
 .reader-progress-indicator {
   position: absolute;
   inset-block-start: 50%;
@@ -672,11 +680,12 @@
 .reader-progress-pulse i:nth-child(3) { animation-delay: -1.2s; }
 .reader-progress-pulse i:nth-child(4) { animation-delay: -0.6s; }
 @keyframes reader-progress-pulse {
-  from { opacity: 0.7; transform: scale(0.66); }
+  from { opacity: 0.7; transform: scale(0.42); }
   to { opacity: 0; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reader-progress-marker-face { transition: none; }
+  .reader-progress-marker-face,
+  .reader-progress-dot .reader-progress-marker-face { transition: none; }
   .reader-progress-pulse i { animation: none; }
   .reader-progress-pulse i:first-child { opacity: 0.65; }
 }

@@ -203,7 +203,7 @@ try{
   await page.waitForFunction(() => {
     const face = document.querySelector('.reader-progress-dot .reader-progress-marker-face');
     const bounds = face?.getBoundingClientRect();
-    return bounds && Math.abs(bounds.width - 12) < 0.05 && Math.abs(bounds.height - 12) < 0.05;
+    return bounds && Math.abs(bounds.width - 7) < 0.05 && Math.abs(bounds.height - 7) < 0.05;
   });
   assert(await progressDot.evaluate(dot => {
     const hitArea = dot.getBoundingClientRect();
@@ -647,6 +647,8 @@ try{
   await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
   assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
   await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width > 15.95);
+  assert.equal(await progressDot.locator('svg').evaluate(icon => icon.getBoundingClientRect().width), 9);
+  assert.notEqual(await cluster.locator('.reader-progress-marker-face').evaluate(face => getComputedStyle(face).boxShadow), 'none');
   await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
   await cluster.getByText('2', { exact:true }).waitFor();
