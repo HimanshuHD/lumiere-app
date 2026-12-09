@@ -28,28 +28,24 @@ function markerCenter(percent: number, width: number) {
 }
 
 function groupMarkers(markers: SavedMarker[], width: number) {
-  const groups: { center: number; lower: boolean; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
-  let previousCenter = -Infinity;
+  const groups: { center: number; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
   for (const marker of markers) {
     const center = markerCenter(marker.percent, width);
     const previous = groups[groups.length - 1];
     if (previous && center - previous.center < markerSpacing) {
       previous.markers.push(marker);
     } else {
-      // Separate nearby groups vertically so either can follow any of its members.
-      const lower = !!previous && !previous.lower && center - previousCenter < markerSpacing;
-      groups.push({ center, lower, markers: [marker] });
+      groups.push({ center, markers: [marker] });
     }
-    previousCenter = center;
   }
   return groups;
 }
 
-function BookmarkCluster({ progress, width, markers, lower, ready, currentRef, onJump }: {
+function BookmarkCluster({ progress, width, markers, maxCenter, ready, currentRef, onJump }: {
   progress: number;
   width: number;
   markers: SavedMarker[];
-  lower: boolean;
+  maxCenter: number;
   ready: boolean;
   currentRef?: Ref<HTMLButtonElement>;
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
@@ -62,7 +58,7 @@ function BookmarkCluster({ progress, width, markers, lower, ready, currentRef, o
   }, [activeId]);
 
   const anchor = markers.find(marker => marker.bookmark.id === lastCurrentId) ?? markers[0];
-  const center = markerCenter(activeId ? progress : anchor.percent, width);
+  const center = Math.min(maxCenter, markerCenter(activeId ? progress : anchor.percent, width));
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const label = `${markers.length} overlapping bookmarks${currentRef ? ` · ${savedLabel}` : ''}`;
@@ -78,7 +74,7 @@ function BookmarkCluster({ progress, width, markers, lower, ready, currentRef, o
 
   const panelWidth = Math.min(216, Math.max(0, width - 8));
   const panelOffset = Math.min(Math.max(4, center - panelWidth / 2), width - panelWidth - 4) - center + markerClearance;
-  return <div className="reader-progress-cluster" ref={root} style={{ insetInlineStart: center }} data-open={open} data-lower={lower}
+  return <div className="reader-progress-cluster" ref={root} style={{ insetInlineStart: center }} data-open={open}
     onPointerEnter={event => { if (event.pointerType === 'mouse' && ready) setOpen(true); }}
     onPointerLeave={event => {
       if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) setOpen(false);
@@ -159,21 +155,101 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
       </span>
       <Tooltip label={label} placement="below" align={tooltipAlign(width * progress / 100)} />
     </button>
-    {groups.map(({ center, lower, markers: grouped }) => {
+    {groups.map(({ center, markers: grouped }, index) => {
       const [{ bookmark, isCurrent }] = grouped;
       if (grouped.length > 1) return <BookmarkCluster key={bookmark.id} progress={progress} width={width}
-        markers={grouped} lower={lower} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
+        markers={grouped} maxCenter={(groups[index + 1]?.center ?? Infinity) - 24} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
 
       const location = locationLabel(bookmark.location);
       const title = `${isCurrent ? savedLabel : 'Go to saved bookmark'} · ${location}`;
       return <button type="button" key={bookmark.id} ref={isCurrent ? current : undefined}
         className="reader-progress-marker reader-progress-saved"
-        data-current={isCurrent} data-lower={lower} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
+        data-current={isCurrent} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
         disabled={!ready} style={{ insetInlineStart: center }}
         onClick={() => { if (!isCurrent) void jump(bookmark); }}>
         <span className="reader-progress-marker-face"><Bookmark aria-hidden="true" fill="currentColor" /></span>
         <Tooltip label={title} placement="below" align={tooltipAlign(center)} />
       </button>;
+    })}
+  </div>;
+}
+
+export function ReaderProgressRail({ progress, markers, ready, onSeek, onJump }: {
+  progress: number;
+  markers: SavedMarker[];
+  ready: boolean;
+  onSeek: (percent: number) => void;
+  onJump: (bookmark: LocationBookmark) => Promise<boolean>;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  const [preview, setPreview] = useState<number | null>(null);
+  const dragging = useRef(false);
+  const [open, setOpen] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const element = rail.current;
+    if (!element) return;
+    const measure = () => setHeight(element.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
+  const value = preview ?? progress;
+  return <div ref={rail} className="reader-progress-rail" aria-label="Reading navigation">
+    <div className="reader-progress-rail-track" aria-hidden="true">
+      <div style={{ blockSize: `${value}%` }} />
+    </div>
+    <input type="range" min={0} max={100} step={0.1} value={value}
+      aria-label="Seek reading progress" aria-orientation="vertical" aria-valuetext={`${Math.round(value)}% read`} disabled={!ready}
+      onPointerDown={() => { dragging.current = true; }}
+      onPointerUp={event => {
+        if (!dragging.current) return;
+        dragging.current = false;
+        setPreview(null);
+        onSeek(event.currentTarget.valueAsNumber);
+      }}
+      onPointerCancel={() => { dragging.current = false; setPreview(null); }}
+      onBlur={() => { dragging.current = false; setPreview(null); }}
+      onChange={event => {
+        const next = event.currentTarget.valueAsNumber;
+        if (dragging.current) setPreview(next);
+        else onSeek(next);
+      }} />
+    {height > 0 && groupMarkers(markers, height).map(({ center, markers: group }) => {
+      const [{ bookmark, isCurrent }] = group;
+      const clustered = group.length > 1;
+      const expanded = open === bookmark.id;
+      const label = clustered ? `${group.length} nearby bookmarks`
+        : `Jump from progress rail · ${locationLabel(bookmark.location)}`;
+      return <div key={bookmark.id} className="reader-progress-rail-marker" style={{ insetBlockStart: center }}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(null); }}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || !expanded) return;
+          event.stopPropagation();
+          setOpen(null);
+          event.currentTarget.querySelector('button')?.focus();
+        }}>
+        <button type="button" aria-label={label} title={label} disabled={!ready}
+          aria-current={!clustered && isCurrent ? 'location' : undefined}
+          aria-expanded={clustered ? expanded : undefined}
+          onClick={() => clustered ? setOpen(expanded ? null : bookmark.id) : void onJump(bookmark)}>
+          <span aria-hidden="true" className="reader-progress-marker-face">
+            {clustered ? group.length : <Bookmark aria-hidden="true" fill="currentColor" />}
+          </span>
+        </button>
+        {expanded && <div className="reader-progress-popover-body" role="group" aria-label={label}
+          data-align={center > height / 2 ? 'end' : 'start'}>
+          {group.map(marker => <button key={marker.bookmark.id} type="button"
+            onClick={async () => {
+              if (await onJump(marker.bookmark)) {
+                setOpen(null);
+                rail.current?.querySelector('input')?.focus({ preventScroll: true });
+              }
+            }}>{locationLabel(marker.bookmark.location)}</button>)}
+        </div>}
+      </div>;
     })}
   </div>;
 }

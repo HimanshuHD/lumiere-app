@@ -18,7 +18,7 @@ import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
 import { bookmarkLocation, locationKey, locationLabel, type BookmarkLocation, type LocationBookmark } from '@/domain/location-bookmarks';
 import { Tooltip } from '@/shared/ui/tooltip';
 import { ReaderLoading } from './ReaderLoading';
-import { ReaderBookmarkProgress } from './ReaderBookmarkProgress';
+import { ReaderBookmarkProgress, ReaderProgressRail } from './ReaderBookmarkProgress';
 import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
 import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
 import './location-bookmarks.css';
@@ -58,7 +58,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
   const showBookmarks = panel === 'bookmarks';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
+  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
   const bookmarks = useLocationBookmarks(!locked);
@@ -279,6 +279,19 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
     : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
 
+  function seekReadingProgress(percent: number) {
+    const ratio = percent / 100;
+    if (textMode) {
+      const position = ratio * doc.chapters.length;
+      const index = Math.min(doc.chapters.length - 1, Math.floor(position));
+      if (index >= 0) goToTextBookmark({ chapterIndex: index, chapterProgress: position - index }, true);
+    } else if (isEpub) {
+      void seekEpubProgress(ratio);
+    } else if (pdfLocation.total) {
+      setRequestedPdfPage({ page: Math.max(1, Math.round(ratio * pdfLocation.total)) });
+    }
+  }
+
   const progressMarkers = bookBookmarks.flatMap(bookmark => {
     const { location } = bookmark;
     let percent: number | null = null;
@@ -341,6 +354,8 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
       </button>
     </>
   );
+
+  const showProgressRail = !showLoadProgress && (textMode ? !!chapter : isEpub ? epubReady : pdfLocation.total > 0);
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
@@ -428,7 +443,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         onJump={openPanelBookmark} />}
 
       <div className="reader-stage" data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
-        data-pdf={doc.file_format === 'pdf'} data-reader-loading={showLoadProgress || undefined}>
+        data-progress-rail={showProgressRail || undefined} data-pdf={doc.file_format === 'pdf'} data-reader-loading={showLoadProgress || undefined}>
         {documentReady && showLoadProgress && awaitingBookmark &&
           <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} overlay />}
         {(textMode || isEpub) && showSettings && (
@@ -655,6 +670,8 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
             )}
           </div>
         )}
+        {showProgressRail && <ReaderProgressRail progress={progress} markers={progressMarkers}
+          ready={!!currentLocation && !jumpingBookmark} onSeek={seekReadingProgress} onJump={openPanelBookmark} />}
       </div>
     </div>
   );

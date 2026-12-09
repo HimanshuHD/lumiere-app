@@ -376,6 +376,37 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     }
   }, []);
 
+  const seekEpubProgress = useCallback(async (ratio: number) => {
+    const rendition = epubRenditionRef.current;
+    const count = epubSpineSize.current;
+    if (!rendition || !count || bookmarkJump.current) return;
+    const position = ratio * count;
+    const index = Math.min(count - 1, Math.floor(position));
+    bookmarkJump.current = true;
+    epubInteractionRef.current = false;
+    try {
+      await rendition.display(index);
+      if (epubRenditionRef.current !== rendition) return;
+      const viewport = epubViewerRef.current?.querySelector<HTMLElement>('.epub-container');
+      const offset = position - index;
+      if (viewport) {
+        const direction = getComputedStyle(viewport).direction === 'rtl' ? -1 : 1;
+        viewport.scrollTo({
+          top: (viewport.scrollHeight - viewport.clientHeight) * offset,
+          left: direction * (viewport.scrollWidth - viewport.clientWidth) * offset,
+          behavior: 'instant',
+        });
+      }
+      epubInteractionRef.current = true;
+      bookmarkJump.current = false;
+      await rendition.reportLocation();
+    } catch {
+      if (epubRenditionRef.current === rendition) setEpubPositionWarning('Could not move to the requested reading position.');
+    } finally {
+      bookmarkJump.current = false;
+    }
+  }, []);
+
   const getEpubBookmarkPercent = useCallback((cfi: string, chapterProgress = 0) => {
     const book = epubBookRef.current;
     if (!book || !epubSpineSize.current) return null;
@@ -387,6 +418,6 @@ export function useEpubController(fileUrl: string | null, enabled: boolean, init
     }
   }, []);
 
-  return { getEpubBookmarkPercent, epubBookmarkLocation, goToEpubBookmark, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
+  return { seekEpubProgress, getEpubBookmarkPercent, epubBookmarkLocation, goToEpubBookmark, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd,
     epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection };
 }

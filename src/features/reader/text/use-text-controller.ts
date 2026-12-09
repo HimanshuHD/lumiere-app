@@ -10,6 +10,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textTrackingRef = useRef(false);
+  const saveRestoredPosition = useRef(false);
   const trackedRange = useRef({ start: 0, length: 0 });
   const paragraphAnchor = useRef<{ paragraph: HTMLElement; fraction: number } | null>(null);
   const layoutScroll = useRef<number | null>(null);
@@ -64,6 +65,10 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
           captureParagraph(scrollport);
           textTrackingRef.current = true;
           setTextReady(true);
+          if (saveRestoredPosition.current) {
+            saveRestoredPosition.current = false;
+            onPosition({ version: 1, format: 'txt', chapterIndex, chapterProgress: fraction }, (chapterIndex + fraction) / chapterCount);
+          }
         });
       });
     };
@@ -75,7 +80,7 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
       cancelAnimationFrame(frame);
       textTrackingRef.current = false;
     };
-  }, [bookmarkRestore, chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef, captureParagraph]);
+  }, [bookmarkRestore, chapterIndex, chapterCount, getTextRange, enabled, positionReady, textRestoreRef, captureParagraph, onPosition]);
 
   const restoreLayout = useCallback(() => {
     const scrollport = scrollRef.current;
@@ -133,9 +138,10 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
     onPosition({ version: 1, format: 'txt', chapterIndex: idx, chapterProgress: 0 }, idx / chapterCount);
   }, [chapterIndex, chapterCount, onFlush, positionReady, onPosition, textRestoreRef]);
 
-  const goToTextBookmark = useCallback((location: { chapterIndex: number; chapterProgress: number }) => {
+  const goToTextBookmark = useCallback((location: { chapterIndex: number; chapterProgress: number }, savePosition = false) => {
     if (!textReady || location.chapterIndex >= chapterCount) return false;
     textTrackingRef.current = false;
+    saveRestoredPosition.current = savePosition;
     textRestoreRef.current = location;
     setChapterIndex(location.chapterIndex);
     setBookmarkRestore(value => value + 1);
