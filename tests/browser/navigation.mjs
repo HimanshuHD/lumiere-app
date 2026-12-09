@@ -636,8 +636,8 @@ try{
   const clusterBox = await cluster.boundingBox();
   assert.equal(await page.getByRole('slider', { name:'Seek reading progress', exact:true }).count(), 0);
   const separateMarker = page.getByRole('button', { name:'Go to saved bookmark · Page 116', exact:true });
-  await separateMarker.waitFor();
   await edit(pdfPage, '109', '109');
+  await separateMarker.waitFor();
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
   assert(await progressDot.evaluate(dot => {
     const marker = dot.getBoundingClientRect();
