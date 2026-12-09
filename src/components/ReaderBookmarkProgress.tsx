@@ -21,10 +21,10 @@ interface ReaderBookmarkProgressProps {
 
 const markerClearance = 12;
 const markerSpacing = 26;
-const currentLabel = 'Current location bookmarked';
+const savedLabel = 'Saved Bookmark';
 
 function markerCenter(percent: number, width: number) {
-  return Math.min(Math.max(markerClearance, width * percent / 100), Math.max(markerClearance, width - markerClearance));
+  return markerClearance + Math.max(0, width - 2 * markerClearance) * percent / 100;
 }
 
 function groupMarkers(markers: SavedMarker[], width: number) {
@@ -41,14 +41,6 @@ function groupMarkers(markers: SavedMarker[], width: number) {
   return groups;
 }
 
-function freeCurrentCenter(center: number, savedCenters: number[], width: number) {
-  const candidates = [center, ...savedCenters.flatMap(savedCenter => [savedCenter - markerSpacing, savedCenter + markerSpacing])];
-  return candidates
-    .filter(candidate => candidate >= markerClearance && candidate <= width - markerClearance
-      && savedCenters.every(savedCenter => Math.abs(savedCenter - candidate) >= markerSpacing))
-    .sort((a, b) => Math.abs(a - center) - Math.abs(b - center))[0] ?? center;
-}
-
 function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: {
   center: number;
   width: number;
@@ -60,7 +52,7 @@ function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: 
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
-  const label = `${markers.length} overlapping bookmarks${currentRef ? ` · ${currentLabel}` : ''}`;
+  const label = `${markers.length} overlapping bookmarks${currentRef ? ` · ${savedLabel}` : ''}`;
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +79,7 @@ function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: 
     }}>
     <button type="button" ref={currentRef} className="reader-progress-marker"
       aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={!ready} onClick={event => {
+      data-current={!!currentRef} disabled={!ready} onClick={event => {
         if (event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'mouse') setOpen(true);
         else setOpen(!open);
       }}>
@@ -98,8 +90,7 @@ function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: 
         {markers.map(({ bookmark, isCurrent }) => <button type="button" key={bookmark.id}
           aria-current={isCurrent ? 'location' : undefined}
           onClick={async () => { if (await onJump(bookmark)) setOpen(false); }}>
-          {locationLabel(bookmark.location)}
-          {isCurrent && <small>{currentLabel}</small>}
+          {isCurrent && `${savedLabel} · `}{locationLabel(bookmark.location)}
         </button>)}
       </div>
     </div>}
@@ -122,8 +113,9 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
 
   const groups = width ? groupMarkers(markers, width) : [];
   const hasCurrentMarker = groups.some(group => group.markers.some(marker => marker.isCurrent));
-  const currentCenter = freeCurrentCenter(markerCenter(progress, width), groups.map(group => group.center), width);
-  const label = saving ? 'Saving bookmark…' : saved ? currentLabel : 'Bookmark current location';
+  const currentCenter = markerCenter(progress, width);
+  const overlapsSaved = groups.some(group => Math.abs(group.center - currentCenter) < markerSpacing);
+  const label = saving ? 'Saving bookmark…' : saved ? savedLabel : 'Bookmark current location';
   const tooltipAlign = (center: number) => center < 96 ? 'start' : width - center < 96 ? 'end' : 'center';
 
   async function jump(bookmark: LocationBookmark) {
@@ -138,6 +130,7 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     </div>
     {!hasCurrentMarker && <button type="button" ref={current}
       className="reader-progress-marker reader-progress-dot"
+      data-current="true" data-overlap={overlapsSaved}
       aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
       style={{ insetInlineStart: width ? currentCenter : `${progress}%` }}
       onClick={() => { if (ready && !saving && !saved) onSave(); }}>
@@ -152,14 +145,14 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
         markers={grouped} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
 
       const location = locationLabel(bookmark.location);
-      const title = isCurrent ? currentLabel : `Go to saved bookmark: ${location}`;
+      const title = `${isCurrent ? savedLabel : 'Go to saved bookmark'} · ${location}`;
       return <button type="button" key={bookmark.id} ref={isCurrent ? current : undefined}
         className={`reader-progress-marker${isCurrent ? ' reader-progress-dot' : ''}`}
-        aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
+        data-current={isCurrent} aria-label={title} aria-pressed={isCurrent || undefined} aria-disabled={isCurrent || undefined}
         disabled={!ready} style={{ insetInlineStart: center }}
         onClick={() => { if (!isCurrent) void jump(bookmark); }}>
         <span className="reader-progress-marker-face"><Bookmark aria-hidden="true" fill="currentColor" /></span>
-        <Tooltip label={isCurrent ? `${title} · ${location}` : title} placement="below" align={tooltipAlign(center)} />
+        <Tooltip label={title} placement="below" align={tooltipAlign(center)} />
       </button>;
     })}
   </div>;

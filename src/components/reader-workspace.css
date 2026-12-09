@@ -120,6 +120,7 @@
 }
 
 .reader-progress {
+  --reader-progress-inset: 12px;
   flex: none;
   position: relative;
   z-index: 21;
@@ -127,6 +128,7 @@
   pointer-events: none;
 }
 .reader-progress-track {
+  margin-inline: var(--reader-progress-inset);
   block-size: 100%;
   background: color-mix(in srgb, var(--reader-control-ink) 15%, var(--reader-control-surface));
   box-shadow: 0 3px 7px 1px rgb(12 10 9 / 22%);
@@ -623,9 +625,36 @@
   background: var(--app-primary-bg);
   color: var(--app-primary-ink);
 }
-.reader-progress-popover small { font-size: 0.6875rem; }
+.reader-progress-dot[data-overlap="true"] {
+  /* Keep both controls tappable while the current marker passes a saved one. */
+  inset-block-start: calc(50% + 26px);
+}
+.reader-progress-dot[data-overlap="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -14px;
+  inset-inline-start: calc(50% - 0.5px);
+  inline-size: 1px;
+  block-size: 18px;
+  background: var(--app-primary-bg);
+  pointer-events: none;
+}
+.reader-progress-marker[data-current="true"] .reader-progress-marker-face::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1px solid var(--app-primary-bg);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: reader-progress-pulse 1.8s ease-out infinite;
+}
+@keyframes reader-progress-pulse {
+  from { opacity: 0.9; transform: scale(0.85); }
+  to { opacity: 0.15; transform: scale(1.05); }
+}
 @media (prefers-reduced-motion: reduce) {
   .reader-progress-marker-face { transition: none; }
+  .reader-progress-marker[data-current="true"] .reader-progress-marker-face::after { animation: none; }
 }
 
 .reader-loading {

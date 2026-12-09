@@ -575,23 +575,23 @@ try{
   await pdfArea.locator('canvas').first().waitFor();
   await edit(pdfPage, '1', '1');
   const quickBookmark = page.getByRole('button',{name:'Bookmark current location',exact:true});
-  const savedDot = page.getByRole('button',{name:'Current location bookmarked',exact:true,pressed:true});
+  const savedDot = number => page.getByRole('button', { name: `Saved Bookmark · Page ${number}`, exact: true, pressed: true });
   await quickBookmark.click();
-  await savedDot.waitFor();
-  assert.equal(await savedDot.locator('svg').getAttribute('fill'), 'currentColor');
+  await savedDot(1).waitFor();
+  assert.equal(await savedDot(1).locator('svg').getAttribute('fill'), 'currentColor');
   await edit(pdfPage, '2', '2');
-  const firstPageMarker = page.getByRole('button',{name:'Go to saved bookmark: Page 1',exact:true});
+  const firstPageMarker = page.getByRole('button',{name:'Go to saved bookmark · Page 1',exact:true});
   await firstPageMarker.waitFor();
   await quickBookmark.click();
-  await savedDot.waitFor();
+  await savedDot(2).waitFor();
   const pdfBookmarks = state.bookmarks.filter(row => row.document_id === pdfId);
   assert.deepEqual(pdfBookmarks.map(row => row.pdf_page), [2, 1]);
   await positionSaved.waitFor({state:'attached'});
   const pdfWrites = state.saved.filter(row => row.p_document_id === pdfId).length;
   await firstPageMarker.click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
-  await savedDot.waitFor();
-  const secondPageMarker = page.getByRole('button',{name:'Go to saved bookmark: Page 2',exact:true});
+  await savedDot(1).waitFor();
+  const secondPageMarker = page.getByRole('button',{name:'Go to saved bookmark · Page 2',exact:true});
   await secondPageMarker.waitFor();
   await bookmarkTrigger.click();
   await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).click();
@@ -630,6 +630,12 @@ try{
   const clusterBox = await cluster.boundingBox();
   await edit(pdfPage, '109', '109');
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
+  assert(await progressDot.evaluate(dot => {
+    const marker = dot.getBoundingClientRect();
+    const fill = dot.parentElement.querySelector('.reader-progress-fill').getBoundingClientRect();
+    return Math.abs(marker.left + marker.width / 2 - fill.right) < 1
+      && getComputedStyle(dot.querySelector('.reader-progress-marker-face'), '::after').animationName === 'reader-progress-pulse';
+  }), 'The current marker and its pulse stay anchored to the end of the progress fill');
   await cluster.hover();
   const clusterItems = page.getByRole('group', { name:/^2 overlapping bookmarks/ });
   await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
@@ -640,8 +646,9 @@ try{
   await cluster.getByText('2', { exact:true }).waitFor();
   assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Joining the cluster keeps its original position');
   assert.equal(await progressDot.count(), 0, 'The matching bookmark shares the cluster control');
+  assert.equal(await cluster.getAttribute('data-current'), 'true');
   await cluster.hover();
-  await clusterItems.getByRole('button', { name:'Page 111 Current location bookmarked' }).waitFor();
+  await clusterItems.getByRole('button', { name:'Saved Bookmark · Page 111' }).waitFor();
   await cluster.focus();
   await page.keyboard.press('Escape');
   await clusterItems.waitFor({ state:'hidden' });
@@ -670,7 +677,7 @@ try{
   assert.equal(sameChapter.length, 2);
   assert.notEqual(sameChapter[0].epub_cfi, sameChapter[1].epub_cfi);
   assert(sameChapter[0].epub_chapter_progress > sameChapter[1].epub_chapter_progress);
-  await page.getByRole('button', { name:`Go to saved bookmark: Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`, exact:true }).waitFor();
+  await page.getByRole('button', { name:`Go to saved bookmark · Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`, exact:true }).waitFor();
   await positionSaved.waitFor({state:'attached'});
   const epubWrites = state.saved.filter(row => row.p_document_id === epubId).length;
   await go('/read/' + epubId + '/bookmark/' + epubBookmark.id);
