@@ -568,10 +568,10 @@
   block-size: 9px;
   stroke-width: 1.75;
 }
-.reader-progress-dot[aria-pressed="false"] .reader-progress-marker-face {
+.reader-progress-dot .reader-progress-marker-face {
   background: var(--app-primary-bg);
 }
-.reader-progress-dot[aria-pressed="false"] svg { visibility: hidden; }
+.reader-progress-dot svg { visibility: hidden; }
 .reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible)) .reader-progress-dot .reader-progress-marker-face {
   background: var(--reader-control-surface);
 }
@@ -639,8 +639,7 @@
   pointer-events: none;
 }
 .reader-progress-dot { z-index: 2; }
-.reader-progress-dot .reader-progress-marker-face,
-.reader-progress-indicator {
+.reader-progress-dot .reader-progress-marker-face {
   inline-size: 7px;
   block-size: 7px;
 }
@@ -653,12 +652,8 @@
   inline-size: 16px;
   block-size: 16px;
 }
-.reader-progress-indicator {
-  position: absolute;
-  inset-block-start: 50%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: var(--app-primary-bg);
+.reader-progress-dot[aria-pressed="true"] > .ui-tooltip[data-placement="below"] {
+  inset-block-start: calc(100% + 16px);
 }
 .reader-progress-pulse {
   position: absolute;

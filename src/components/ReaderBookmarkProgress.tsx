@@ -29,20 +29,22 @@ function markerCenter(percent: number, width: number) {
 
 function groupMarkers(markers: SavedMarker[], width: number) {
   const groups: { center: number; markers: [SavedMarker, ...SavedMarker[]] }[] = [];
+  let previousCenter = -Infinity;
   for (const marker of markers) {
     const center = markerCenter(marker.percent, width);
     const previous = groups[groups.length - 1];
-    if (previous && center - previous.center < markerSpacing) {
+    if (previous && center - previousCenter < markerSpacing) {
       previous.markers.push(marker);
     } else {
       groups.push({ center, markers: [marker] });
     }
+    previousCenter = center;
   }
   return groups;
 }
 
-function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: {
-  center: number;
+function BookmarkCluster({ progress, width, markers, ready, currentRef, onJump }: {
+  progress: number;
   width: number;
   markers: SavedMarker[];
   ready: boolean;
@@ -50,6 +52,14 @@ function BookmarkCluster({ center, width, markers, ready, currentRef, onJump }: 
   onJump: (bookmark: LocationBookmark) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
+  const [lastCurrentId, setLastCurrentId] = useState<string>();
+  const activeId = markers.find(marker => marker.isCurrent)?.bookmark.id;
+  useLayoutEffect(() => {
+    if (activeId) setLastCurrentId(activeId);
+  }, [activeId]);
+
+  const anchor = markers.find(marker => marker.bookmark.id === lastCurrentId) ?? markers[0];
+  const center = markerCenter(activeId ? progress : anchor.percent, width);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const label = `${markers.length} overlapping bookmarks${currentRef ? ` · ${savedLabel}` : ''}`;
@@ -118,9 +128,10 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
   }, []);
 
   const groups = width ? groupMarkers(markers, width) : [];
-  const hasCurrentMarker = groups.some(group => group.markers.some(marker => marker.isCurrent));
-  const currentCenter = `clamp(9px, ${progress}%, 100% - 9px)`;
-  const label = saving ? 'Saving bookmark…' : saved ? savedLabel : 'Bookmark current location';
+  const currentMarker = markers.find(marker => marker.isCurrent);
+  const currentCenter = `clamp(${markerClearance}px, ${progress}%, 100% - ${markerClearance}px)`;
+  const savedTitle = currentMarker ? `${savedLabel} · ${locationLabel(currentMarker.bookmark.location)}` : savedLabel;
+  const label = saving ? 'Saving bookmark…' : saved ? savedTitle : 'Bookmark current location';
   const tooltipAlign = (center: number) => center < 96 ? 'start' : width - center < 96 ? 'end' : 'center';
 
   async function jump(bookmark: LocationBookmark) {
@@ -133,11 +144,10 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
     <div className="reader-progress-track" role="progressbar" aria-label="Reading progress" aria-valuenow={Math.round(progress)}>
       <div className="reader-progress-fill" style={{ width: `${progress}%` }} />
     </div>
-    {hasCurrentMarker && <span aria-hidden="true" className="reader-progress-indicator" style={{ insetInlineStart: currentCenter }}><ProgressPulse /></span>}
-    {!hasCurrentMarker && <button type="button" ref={current}
+    <button type="button" ref={currentMarker ? undefined : current}
       className="reader-progress-marker reader-progress-dot"
       data-current="true"
-      aria-label={label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
+      aria-label={saved ? `Current position · ${label}` : label} aria-pressed={saved} aria-disabled={!ready || saving || saved}
       style={{ insetInlineStart: currentCenter }}
       onClick={() => { if (ready && !saving && !saved) onSave(); }}>
       <ProgressPulse />
@@ -145,10 +155,10 @@ export function ReaderBookmarkProgress({ progress, markers, saved, saving, ready
         <Bookmark aria-hidden="true" fill={saved ? 'currentColor' : 'none'} />
       </span>
       <Tooltip label={label} placement="below" align={tooltipAlign(width * progress / 100)} />
-    </button>}
+    </button>
     {groups.map(({ center, markers: grouped }) => {
       const [{ bookmark, isCurrent }] = grouped;
-      if (grouped.length > 1) return <BookmarkCluster key={bookmark.id} center={center} width={width}
+      if (grouped.length > 1) return <BookmarkCluster key={bookmark.id} progress={progress} width={width}
         markers={grouped} ready={ready} currentRef={grouped.some(marker => marker.isCurrent) ? current : undefined} onJump={jump} />;
 
       const location = locationLabel(bookmark.location);

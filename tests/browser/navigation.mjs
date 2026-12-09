@@ -652,15 +652,23 @@ try{
   await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
   await cluster.getByText('2', { exact:true }).waitFor();
-  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Joining the cluster keeps its original position');
-  assert.equal(await progressDot.count(), 0, 'The matching bookmark shares the cluster control');
+  const advancedBox = await cluster.boundingBox();
+  assert(advancedBox.x > clusterBox.x, 'The cluster moves forward to the active saved position');
+  const activeDotBox = await progressDot.boundingBox();
+  assert(Math.abs(advancedBox.x - activeDotBox.x) < 1, 'The cluster hangs directly below the current dot');
+  await progressDot.hover();
+  await progressDot.locator('.ui-tooltip').waitFor({ state:'visible' });
+  assert.equal(await progressDot.locator('svg').getAttribute('fill'), 'currentColor');
   assert.equal(await cluster.getAttribute('data-current'), 'true');
-  await page.locator('.reader-progress-indicator').waitFor();
   await cluster.hover();
   await clusterItems.getByRole('button', { name:'Saved Bookmark · Page 111' }).waitFor();
   await cluster.focus();
   await page.keyboard.press('Escape');
   await clusterItems.waitFor({ state:'hidden' });
+  await edit(pdfPage, '112', '112');
+  assert.deepEqual(await cluster.boundingBox(), advancedBox, 'The cluster stays at the last active bookmark after reading on');
+  await edit(pdfPage, '110', '110');
+  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'The cluster moves backward to the earlier bookmark');
 
   await go('/read/' + epubId);
   const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });
