@@ -538,15 +538,20 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
               className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           {showBookmarks && <>
-            <SaveLocationButton label={currentLocation ? locationLabel(currentLocation) : 'Open a reading location first'}
-              saved={currentSaved} saving={savingBookmark}
-              disabled={!currentLocation || jumpingBookmark || bookmarks.loading || !!bookmarks.error}
-              onSave={() => void saveCurrentBookmark()} />
-            {bookmarks.loading && <p className="text-sm" role="status">Loading bookmarks…</p>}
-            {!bookmarks.loading && !bookmarks.error && bookBookmarks.length === 0 &&
-              <p className="mt-2 text-sm">No bookmarks in this book yet.</p>}
-            <LocationBookmarkList bookmarks={bookBookmarks} onJump={bookmark => void openPanelBookmark(bookmark)}
-              onRemove={bookmarks.remove} disabled={!currentLocation || jumpingBookmark} />
+            <div className="reader-bookmarks-save">
+              <SaveLocationButton label={currentLocation ? locationLabel(currentLocation) : 'Open a reading location first'}
+                saved={currentSaved} saving={savingBookmark}
+                disabled={!currentLocation || jumpingBookmark || bookmarks.loading || !!bookmarks.error}
+                onSave={() => void saveCurrentBookmark()} />
+            </div>
+            <section className="reader-bookmarks-saved" aria-labelledby="reader-saved-locations">
+              <h3 id="reader-saved-locations" className="reader-bookmarks-list-heading">Saved locations</h3>
+              {bookmarks.loading && <p className="text-sm" role="status">Loading bookmarks…</p>}
+              {!bookmarks.loading && !bookmarks.error && bookBookmarks.length === 0 &&
+                <p className="text-sm">No bookmarks in this book yet.</p>}
+              <LocationBookmarkList bookmarks={bookBookmarks} onJump={bookmark => void openPanelBookmark(bookmark)}
+                onRemove={bookmarks.remove} disabled={!currentLocation || jumpingBookmark} />
+            </section>
           </>}
         </aside>
         <aside id="reader-book-actions" className={`reader-sidebar reader-book-panel ${theme.sidebarBg} ${theme.text}`}
