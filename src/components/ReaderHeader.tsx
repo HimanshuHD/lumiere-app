@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 import { HeaderBrand } from '@/shared/ui/brand-logo';
 
-export function ReaderHeader({ title, author, backDestination, onBack, target, theme, hideControls = false, positionStatus, children }: {
+export function ReaderHeader({ title, author, backDestination, onBack, target, theme, hideControls = false, positionStatus, positionDetail, children }: {
   title?: string;
   author?: string | null;
   backDestination: string;
@@ -13,6 +13,7 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
   hideControls?: boolean;
   theme?: 'light' | 'dark' | 'sepia';
   positionStatus?: string;
+  positionDetail?: string;
   children?: ReactNode;
 }) {
   if (!target) return null;
@@ -29,7 +30,7 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
             <p title={title}>{title}</p>
             {(author || positionStatus) && <div className="reader-title-details">
               {author && <span className="reader-author" title={author}>{author}</span>}
-              {positionStatus && <span className="reader-position-status" role="status" title={positionStatus}>{positionStatus}</span>}
+              {positionStatus && <span className="reader-position-status" role="status" title={positionDetail ? `${positionStatus} · ${positionDetail}` : positionStatus}>{positionStatus}</span>}
             </div>}
           </div>
         )}

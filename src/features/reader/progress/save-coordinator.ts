@@ -114,6 +114,8 @@ export class SaveCoordinator {
           e.pending.expectedRevision = e.revision; this.persist(id, e);
         }
         this.notify();
+        // A newer position recorded during this write still gets its full quiet period.
+        if (e.timer !== undefined) return;
       } catch (error) {
         e.status = 'error'; e.error = error instanceof Error ? error.message : 'Could not sync reading position.';
         this.notify(); return;

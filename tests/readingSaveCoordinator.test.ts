@@ -8,13 +8,20 @@ function storage() {
   const data = new Map<string, PendingSave>();
   return { data, read:(id:string)=>data.get(id), write:(id:string,p:PendingSave)=>{data.set(id,structuredClone(p));}, remove:(id:string,mutation:string)=>{if(data.get(id)?.mutationId===mutation)data.delete(id);},documentIds:()=>[...data.keys()] };
 }
-test('serializes writes, coalesces intermediate actions, and allows intentional backwards navigation', async () => {
+test('serializes writes, coalesces intermediate actions, and allows intentional backwards navigation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const disk=storage(); const calls: PendingSave[]=[]; let release!: (r:SaveResult)=>void;
   const queue=new SaveCoordinator(disk,async (_id,p)=>{calls.push(structuredClone(p)); if(calls.length===1)return new Promise(r=>{release=r;}); return {accepted:true,row:row(p)};});
   queue.hydrate([]); queue.record('doc',position(8),0,.8); const flushed=queue.flush('doc');
   queue.record('doc',position(9),0,.9); queue.record('doc',position(3),0,.3);
   assert.equal(calls.length,1); release({accepted:true,row:row(calls[0])}); await flushed;
-  assert.equal(calls.length,2); assert.equal(calls[1].expectedRevision,1);
+  assert.equal(queue.snapshot('doc').status, 'pending');
+  t.mock.timers.tick(749);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(calls.length, 2);
+  await queue.flush('doc');
+  assert.equal(calls[1].expectedRevision,1);
   assert.equal((calls[1].position as {page:number}).page,3); assert.equal(disk.data.size,0);
   assert.equal(queue.snapshot('doc').status,'saved');
 });

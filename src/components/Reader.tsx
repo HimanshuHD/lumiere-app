@@ -1,3 +1,4 @@
+import { Snackbar } from '@/shared/ui';
 import { defaultSettings, readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocationBookmarks, useReadingStatuses } from '@/hooks/useData';
@@ -273,15 +274,18 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     : saveState?.status === 'saving' ? 'Saving position…'
     : pending ? (storageFailed ? 'Position not saved' : 'Waiting to sync')
     : saveState?.row ? 'Position saved' : 'Reading position ready';
-  const saveNotice = conflict ? 'A newer position is saved on the server. Use this device’s position to replace it.'
-    : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Your position is saved on this device.')
-    : null;
+  const saveNotice = [
+    conflict ? 'A newer position is saved on the server.'
+      : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Your position is saved on this device.')
+      : null,
+    storageFailed ? 'Keep this page open. The position could not be saved on this device.' : null,
+  ].filter(Boolean).join(' ');
+  const statusDetail = saveNotice || (currentLocation ? locationLabel(currentLocation) : undefined);
 
   const showPageControls = (textMode && !!chapter) || isEpub;
   const chapterLabel = textMode ? `${chapterIndex + 1} / ${doc.chapters.length}`
     : !epubReady ? 'Loading chapter…'
     : epubPosition.chapter ? `Chapter ${epubPosition.chapter} of ${epubPosition.total}` : 'Supplementary section';
-  const showSaveAction = conflict || saveFailed || storageFailed;
 
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
     : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
@@ -366,7 +370,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined} positionDetail={statusDetail}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             {textMode && (
@@ -417,15 +421,14 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         </div>
       </ReaderHeader>
 
-      {(showSaveAction || openStatusFailed) && <div className={`reader-feedback ${theme.text}`}>
-        {saveNotice && <span>{saveNotice}</span>}
-        {storageFailed && <span role="status">Your position could not be saved on this device. Keep this page open until it syncs.</span>}
-        {openStatusFailed && <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>}
-        {(saveFailed || conflict) && (
-          <button className="underline" onClick={() => void retryProgress(doc.id)}>
-            {conflict ? 'Use this device’s position' : 'Retry saving position'}
-          </button>
-        )}
+      {saveNotice && <div className="reader-save-snackbar">
+        <Snackbar message={saveNotice} type="error" action={saveFailed || conflict ? {
+          label: conflict ? 'Use this device’s position' : 'Retry saving position',
+          onClick: () => void retryProgress(doc.id),
+        } : undefined} />
+      </div>}
+      {openStatusFailed && <div className={`reader-feedback ${theme.text}`}>
+        <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>
       </div>}
       {bookmarkId && documentReady && (unavailableBookmark || bookmarks.error) && (
         <div className="reader-feedback">
