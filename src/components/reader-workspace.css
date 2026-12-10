@@ -61,7 +61,7 @@
   font-size: 0.85rem;
   font-weight: 400;
 }
-.reader-title-details > span {
+.reader-title-details > :is(span, button) {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;

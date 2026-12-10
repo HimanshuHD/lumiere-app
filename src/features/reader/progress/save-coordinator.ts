@@ -78,7 +78,7 @@ export class SaveCoordinator {
     if (!conflict) e.status = 'pending';
     this.persist(id, e);
     if (e.timer) clearTimeout(e.timer);
-    if (!conflict) e.timer = setTimeout(() => { void this.flush(id); }, 750);
+    if (!conflict) e.timer = setTimeout(() => { void this.flush(id); }, 1500);
     this.notify();
   }
   private persist(id: string, e: Entry) {
@@ -89,7 +89,11 @@ export class SaveCoordinator {
     const e = this.entry(id);
     if (e.timer) clearTimeout(e.timer);
     e.timer = undefined;
-    if (e.running) { await e.running; if (e.pending && e.status === 'pending') return this.flush(id); return; }
+    if (e.running) {
+      await e.running;
+      if (e.pending && e.status === 'pending' && e.timer === undefined) return this.flush(id);
+      return;
+    }
     if (!e.pending || !this.ready || e.status === 'conflict') return;
     e.running = this.drain(id, e).finally(() => { e.running = undefined; });
     await e.running;
@@ -144,6 +148,6 @@ export class SaveCoordinator {
   }
   flushAll() { return Promise.all([...this.entries.keys()].map(id => this.flush(id))); }
   retryFailed() {
-    for (const [id, e] of this.entries) if (e.pending && e.status !== 'conflict') void this.flush(id);
+    for (const [id, e] of this.entries) if (e.pending && e.status !== 'conflict' && e.timer === undefined) void this.flush(id);
   }
 }

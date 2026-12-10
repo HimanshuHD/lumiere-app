@@ -42,6 +42,7 @@ export function Reader(props: ReaderProps) {
 function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
   const readerTheme = useAppTheme();
   const [focusMode, setFocusMode] = useState(false);
+  const [dismissedSaveNotice, setDismissedSaveNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | 'bookmarks' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
   const [pdfLocation, setPdfLocation] = useState({ page: 0, total: 0 });
@@ -275,11 +276,13 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     : pending ? (storageFailed ? 'Position not saved' : 'Waiting to sync')
     : saveState?.row ? 'Position saved' : 'Reading position ready';
   const saveNotice = [
-    conflict ? 'A newer position is saved on the server.'
-      : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Your position is saved on this device.')
+    conflict ? 'A newer position is saved elsewhere.'
+      : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Saved on this device.')
       : null,
-    storageFailed ? 'Keep this page open. The position could not be saved on this device.' : null,
+    storageFailed ? 'Local save failed. Keep this page open.' : null,
   ].filter(Boolean).join(' ');
+  const saveNoticeKey = `${saveState?.pending?.mutationId ?? ''}:${saveNotice}`;
+  const saveNoticeDismissed = dismissedSaveNotice === saveNoticeKey;
   const statusDetail = saveNotice || (currentLocation ? locationLabel(currentLocation) : undefined);
 
   const showPageControls = (textMode && !!chapter) || isEpub;
@@ -370,7 +373,8 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
 
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined} positionDetail={statusDetail}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined} positionDetail={statusDetail}
+        onShowPositionDetail={saveNotice && saveNoticeDismissed ? () => setDismissedSaveNotice(null) : undefined}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
             {textMode && (
@@ -421,8 +425,8 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         </div>
       </ReaderHeader>
 
-      {saveNotice && <div className="reader-save-snackbar">
-        <Snackbar message={saveNotice} type="error" action={saveFailed || conflict ? {
+      {saveNotice && !saveNoticeDismissed && <div className="reader-save-snackbar">
+        <Snackbar message={saveNotice} type="error" compact onDismiss={() => setDismissedSaveNotice(saveNoticeKey)} action={saveFailed || conflict ? {
           label: conflict ? 'Use this device’s position' : 'Retry saving position',
           onClick: () => void retryProgress(doc.id),
         } : undefined} />

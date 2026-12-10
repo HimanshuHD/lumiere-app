@@ -38,10 +38,9 @@ export function useReaderController(doc: Document) {
   const onTextPosition = useCallback((position: Extract<ReaderPosition, {format: 'txt'}>, progress: number) => {
     savePosition(doc.id, position, position.chapterIndex, progress);
   }, [doc.id, savePosition]);
-  const onTextFlush = useCallback(() => { void flushProgress(doc.id); }, [doc.id, flushProgress]);
   const { chapterIndex, setChapterIndex, setScrollPercent, contentRef, scrollRef,
     textReady, goToTextBookmark, scrollPercent, goToChapter, prevChapter, nextChapter, totalProgress } = useTextController(
-      doc.chapters.length, !locked && textMode, positionReady, textRestoreRef, onTextPosition, onTextFlush);
+      doc.chapters.length, !locked && textMode, positionReady, textRestoreRef, onTextPosition);
   const chapter = doc.chapters[chapterIndex];
 
   // Restore once per document session. Save acknowledgements must not re-run restoration.

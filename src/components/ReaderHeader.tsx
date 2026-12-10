@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 import { HeaderBrand } from '@/shared/ui/brand-logo';
 
-export function ReaderHeader({ title, author, backDestination, onBack, target, theme, hideControls = false, positionStatus, positionDetail, children }: {
+export function ReaderHeader({ title, author, backDestination, onBack, target, theme, hideControls = false, positionStatus, positionDetail, onShowPositionDetail, children }: {
   title?: string;
   author?: string | null;
   backDestination: string;
@@ -14,9 +14,11 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
   theme?: 'light' | 'dark' | 'sepia';
   positionStatus?: string;
   positionDetail?: string;
+  onShowPositionDetail?: () => void;
   children?: ReactNode;
 }) {
   if (!target) return null;
+  const statusTitle = positionDetail ? `${positionStatus} · ${positionDetail}` : positionStatus;
   return createPortal(
     <header className="app-header reader-header" data-reader-theme={theme}>
       <div className="app-header-layout reader-header-layout">
@@ -30,7 +32,10 @@ export function ReaderHeader({ title, author, backDestination, onBack, target, t
             <p title={title}>{title}</p>
             {(author || positionStatus) && <div className="reader-title-details">
               {author && <span className="reader-author" title={author}>{author}</span>}
-              {positionStatus && <span className="reader-position-status" role="status" title={positionDetail ? `${positionStatus} · ${positionDetail}` : positionStatus}>{positionStatus}</span>}
+              {positionStatus && (onShowPositionDetail
+                ? <button type="button" className="reader-position-status" title={statusTitle}
+                    aria-label={`${positionStatus}. Show recovery options`} onClick={onShowPositionDetail}>{positionStatus}</button>
+                : <span className="reader-position-status" role="status" title={statusTitle}>{positionStatus}</span>)}
             </div>}
           </div>
         )}

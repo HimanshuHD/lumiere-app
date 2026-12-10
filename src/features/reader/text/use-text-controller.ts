@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useCallback, type Mutable
 import type { ReaderPosition } from '@/domain/reading-position';
 import { textScrollRange, textScrollProgress } from './scroll';
 export function useTextController(chapterCount: number, enabled: boolean, positionReady: boolean, textRestoreRef: MutableRefObject<{chapterIndex: number; chapterProgress: number}>,
-  onPosition: (position: Extract<ReaderPosition, {format: 'txt'}>, progress: number) => void, onFlush: () => void) {
+  onPosition: (position: Extract<ReaderPosition, {format: 'txt'}>, progress: number) => void) {
   const [chapterIndex, setChapterIndex] = useState(0);
   const [scrollPercent, setScrollPercent] = useState(0);
   const [bookmarkRestore, setBookmarkRestore] = useState(0);
@@ -129,14 +129,13 @@ export function useTextController(chapterCount: number, enabled: boolean, positi
 
   const goToChapter = useCallback((idx: number) => {
     if (!positionReady || idx < 0 || idx >= chapterCount || idx === chapterIndex) { return; }
-    onFlush();
     textTrackingRef.current = false;
     textRestoreRef.current = { chapterIndex: idx, chapterProgress: 0 };
     setTextReady(false);
     setChapterIndex(idx);
     setScrollPercent(0);
     onPosition({ version: 1, format: 'txt', chapterIndex: idx, chapterProgress: 0 }, idx / chapterCount);
-  }, [chapterIndex, chapterCount, onFlush, positionReady, onPosition, textRestoreRef]);
+  }, [chapterIndex, chapterCount, positionReady, onPosition, textRestoreRef]);
 
   const goToTextBookmark = useCallback((location: { chapterIndex: number; chapterProgress: number }, savePosition = false) => {
     if (!textReady || location.chapterIndex >= chapterCount) return false;

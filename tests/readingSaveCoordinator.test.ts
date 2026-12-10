@@ -16,7 +16,7 @@ test('serializes writes, coalesces intermediate actions, and allows intentional 
   queue.record('doc',position(9),0,.9); queue.record('doc',position(3),0,.3);
   assert.equal(calls.length,1); release({accepted:true,row:row(calls[0])}); await flushed;
   assert.equal(queue.snapshot('doc').status, 'pending');
-  t.mock.timers.tick(749);
+  t.mock.timers.tick(1499);
   assert.equal(calls.length, 1);
   t.mock.timers.tick(1);
   assert.equal(calls.length, 2);
@@ -25,6 +25,30 @@ test('serializes writes, coalesces intermediate actions, and allows intentional 
   assert.equal((calls[1].position as {page:number}).page,3); assert.equal(disk.data.size,0);
   assert.equal(queue.snapshot('doc').status,'saved');
 });
+test('an expired timer waiting on a request cannot bypass a newer scroll debounce', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: PendingSave[] = [];
+  const first = Promise.withResolvers<SaveResult>();
+  const queue = new SaveCoordinator(storage(), async (_id, pending) => {
+    calls.push(structuredClone(pending));
+    return calls.length === 1 ? first.promise : { accepted: true, row: row(pending) };
+  });
+  queue.hydrate([]);
+  queue.record('doc', position(1), 0, .1);
+  const running = queue.flush('doc');
+  queue.record('doc', position(2), 0, .2);
+  t.mock.timers.tick(1500);
+  queue.record('doc', position(3), 0, .3);
+  queue.retryFailed();
+  first.resolve({ accepted: true, row: row(calls[0]) });
+  await running;
+  t.mock.timers.tick(1499);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls.map(call => call.progress), [.1, .3]);
+  await queue.flush('doc');
+});
+
 test('failed saves survive a new coordinator and replay after reconnect',async()=>{
   const disk=storage(); const first=new SaveCoordinator(disk,async()=>{throw new Error('offline');});
   first.hydrate([]); first.record('doc',position(4),0,.4); await first.flush('doc');
