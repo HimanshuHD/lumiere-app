@@ -426,10 +426,24 @@ try{
   assert.equal(await pdfZoom.inputValue(), '300');
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  const withinPageWrite = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === longPdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
   await pdfArea.hover({ position: { x: 80, y: 80 } });
   await page.mouse.wheel(0, 300);
   await page.waitForFunction(() => document.querySelector('.reader-pdf-scrollport').scrollTop > 0);
   assert.equal(await pdfPage.inputValue(), '116');
+
+  await withinPageWrite;
+  await page.waitForFunction(() => document.querySelector('.reader-position-status')?.textContent === 'Position saved');
+  const savedWithinPage = state.saved.filter(save => save.p_document_id === longPdfId).at(-1).p_position;
+  assert(savedWithinPage.pageOffset > 0);
+  const viewportOffset = await pdfArea.evaluate(area => area.scrollTop);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForLongPage(116, 115);
+  await page.waitForFunction(offset =>
+    Math.abs((document.querySelector('.reader-pdf-scrollport')?.scrollTop ?? 0) - offset) < 2, viewportOffset);
 
   await fitPage.click();
   await pdfArea.focus();

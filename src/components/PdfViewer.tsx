@@ -61,11 +61,12 @@ export function PdfViewer(props: PdfViewerProps & {
   const embedded = controlsTarget !== undefined;
   const viewerLayout = embedded ? 'h-full min-h-0' : 'h-[calc(100vh-7rem)]';
   const pdf = usePdfController(props);
-  const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage } = pdf;
+  const { document, page, totalPages, target, spread, continuous, columns, rowStart, rowEnd, zoom, viewport, areaRef, goToPage, pageOffset } = pdf;
   const listRef = useRef<HTMLDivElement>(null);
   const [hasVerticalScrollbar, setHasVerticalScrollbar] = useState(false);
   const lastRequest = useRef<typeof requestedPage>(null);
-  const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; offset: number }>();
+  const anchor = useRef<{ target: typeof target; viewport: typeof viewport; row: number; top: number; height: number; offset: number }>();
+  const restoredScrollTop = useRef<number>();
   const turnDirection = useRef<-1 | 1>();
   const wheelGesture = useRef({ lastEvent: -Infinity, distance: 0, turned: false });
   const [busyPages, setBusyPages] = useState<Set<number>>(() => new Set());
@@ -104,20 +105,21 @@ export function PdfViewer(props: PdfViewerProps & {
     const area = areaRef.current;
     if (!area || !viewport.width) return;
     const previous = anchor.current;
-    const reposition = previous?.target !== target || previous.viewport !== viewport;
-    const active = reposition && previous?.target !== target ? target.page : page;
+    const newTarget = previous?.target !== target;
+    const active = newTarget ? target.page : page;
     const row = Math.floor((active - 1) / columns);
     const item = listRef.current?.children.item(continuous ? row : 0) as HTMLElement | null;
-    const top = continuous && item ? item.offsetTop : 0;
-
-    if (reposition) {
-      area.scrollTop = top;
-      area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
-    } else if (previous.row === row && top !== previous.top) {
-      // Replacing estimated sizes above the reader must keep the same point in the current row.
-      area.scrollTop = top + previous.offset;
+    const slot = item?.querySelector<HTMLElement>(`[data-pdf-page="${active}"]`);
+    if (!item || !slot) return;
+    const top = continuous ? item.offsetTop : 0;
+    const height = slot.offsetHeight;
+    const offset = newTarget ? target.offset : previous?.row === row ? previous.offset : pageOffset.current;
+    if (newTarget || previous?.viewport !== viewport || (previous.row === row && (top !== previous.top || height !== previous.height))) {
+      area.scrollTop = top + Math.min(Math.max(0, height - 1), offset * height);
+      restoredScrollTop.current = area.scrollTop;
+      if (newTarget || previous?.viewport !== viewport) area.scrollLeft = Math.max(0, (area.scrollWidth - area.clientWidth) / 2);
     }
-    anchor.current = { target, viewport, row, top, offset: area.scrollTop - top };
+    anchor.current = { target, viewport, row, top, height, offset };
     if (previous?.row !== row && turnDirection.current && item) {
       const direction = turnDirection.current;
       turnDirection.current = undefined;
@@ -126,7 +128,7 @@ export function PdfViewer(props: PdfViewerProps & {
           { duration: 170, easing: 'ease-out' });
       }
     }
-  }, [areaRef, columns, continuous, page, pdf.sizes, target, viewport]);
+  }, [areaRef, columns, continuous, page, pageOffset, pdf.sizes, target, viewport]);
 
   useEffect(() => {
     const area = areaRef.current;
@@ -175,23 +177,29 @@ export function PdfViewer(props: PdfViewerProps & {
   function activateVisiblePage() {
     const area = areaRef.current;
     const pages = listRef.current?.children;
-    if (!continuous || !area || !pages?.length) return;
-    // Resizing can clamp scrollTop before the new layout restores the current page.
+    if (!area || !pages?.length || area.scrollTop === restoredScrollTop.current) return;
+    restoredScrollTop.current = undefined;
+    // Resize and restore scroll events must not be persisted as user movement.
     if (area.clientWidth !== viewport.width || area.clientHeight !== viewport.height) return;
-    // Find the first page whose bottom is below the viewport's top reading edge.
     let low = 0;
-    let high = pages.length - 1;
-    const readingEdge = area.scrollTop + pdfPageGap;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      const item = pages[middle] as HTMLElement;
-      if (item.offsetTop + item.offsetHeight > readingEdge) high = middle;
-      else low = middle + 1;
+    if (continuous) {
+      let high = pages.length - 1;
+      const readingEdge = area.scrollTop + pdfPageGap;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        const item = pages[middle] as HTMLElement;
+        if (item.offsetTop + item.offsetHeight > readingEdge) high = middle;
+        else low = middle + 1;
+      }
     }
-    const firstPage = low * columns + 1;
-    // Stay on the chosen leaf while its spread is still visible.
-    if (page < firstPage || page >= firstPage + columns) goToPage(firstPage, false);
-    else if (anchor.current?.row === low) anchor.current.offset = area.scrollTop - anchor.current.top;
+    const firstPage = continuous ? low * columns + 1 : rowStart;
+    const visiblePage = page >= firstPage && page < firstPage + columns ? page : firstPage;
+    const item = pages.item(low) as HTMLElement;
+    const slot = item.querySelector<HTMLElement>(`[data-pdf-page="${visiblePage}"]`);
+    if (!slot?.offsetHeight) return;
+    const offset = Math.min(1, Math.max(0, (area.scrollTop - (continuous ? item.offsetTop : 0)) / slot.offsetHeight));
+    if (anchor.current?.row === Math.floor((visiblePage - 1) / columns)) anchor.current.offset = offset;
+    goToPage(visiblePage, false, false, offset);
   }
 
   function isFittedPage(area: HTMLDivElement) {

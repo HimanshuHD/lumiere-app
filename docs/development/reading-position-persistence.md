@@ -9,6 +9,8 @@ and the `save_reading_position` RPC. Existing rows remain readable through forma
 legacy conversion; PDF percentages become pages only after the document page count is known.
 Library completion cards continue using the legacy progress columns, which new saves update too.
 
+PDF positions may also include a normalized vertical offset within the active page. The reader reapplies it after layout so a saved position survives zoom and viewport changes where scroll bounds allow. Older saves default to the top of the saved page.
+
 ## Ownership and flow
 
 - `position.ts` defines and normalizes format-specific positions.

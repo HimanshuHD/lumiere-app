@@ -42,13 +42,14 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(1);
   const currentPage = useRef(1);
+  const pageOffset = useRef(0);
   const bookmarkPage = useRef<number | null>(null);
   const hasLoaded = useRef(false);
   const [layout, setLayout] = useState<PdfLayout>(saved?.layout ?? { spread: false, continuous: true });
   const [view, setView] = useState<PdfView>(saved?.view ?? { mode: 'manual', scale: 1 });
   const { spread, continuous } = layout;
   const scaleMode = view.mode;
-  const [target, setTarget] = useState({ page: 1 });
+  const [target, setTarget] = useState({ page: 1, offset: 0 });
   const [sizes, setSizes] = useState<Record<number, PdfSize>>({});
   const [viewport, setViewport] = useState({ width: 0, height: 0, gutter: 0 });
   const areaRef = useRef<HTMLDivElement>(null);
@@ -67,10 +68,11 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
         if (!pdf || !active) return;
         const restored = Math.min(pdf.numPages, hasLoaded.current ? currentPage.current
           : saved?.page ?? Math.round(fraction(initial.progress) * (pdf.numPages - 1)) + 1);
+        if (!hasLoaded.current) pageOffset.current = restored === saved?.page ? saved.pageOffset ?? 0 : 0;
         hasLoaded.current = true;
         currentPage.current = restored;
         setPage(restored);
-        setTarget({ page: restored });
+        setTarget({ page: restored, offset: pageOffset.current });
         setDocument(pdf);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Failed to load PDF');
@@ -143,17 +145,18 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
 
   function reportPosition(number: number, nextView = view, nextLayout = layout) {
     if (!totalPages || number === bookmarkPage.current) return;
-    onPositionChange?.({ version: 1, format: 'pdf', page: number, view: nextView, layout: nextLayout },
+    onPositionChange?.({ version: 1, format: 'pdf', page: number, view: nextView, layout: nextLayout, ...(pageOffset.current > 0 ? { pageOffset: pageOffset.current } : {}) },
       totalPages === 1 ? 1 : (number - 1) / (totalPages - 1));
   }
 
-  function goToPage(number: number, scroll = true, bookmark = false) {
+  function goToPage(number: number, scroll = true, bookmark = false, offset = 0) {
     if (!totalPages || !Number.isFinite(number)) return;
     const next = Math.min(totalPages, Math.max(1, Math.trunc(number)));
     if (bookmark) bookmarkPage.current = next;
     else if (next !== currentPage.current) bookmarkPage.current = null;
-    if (scroll) setTarget({ page: next });
-    if (next === currentPage.current) return;
+    if (scroll) setTarget({ page: next, offset });
+    if (next === currentPage.current && offset === pageOffset.current) return;
+    pageOffset.current = offset;
     currentPage.current = next;
     setPage(next);
     reportPosition(next);
@@ -168,16 +171,16 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
   function changeView(next: PdfView) {
     setView(next);
     reportPosition(currentPage.current, next);
-    setTarget({ page: currentPage.current });
+    setTarget({ page: currentPage.current, offset: pageOffset.current });
   }
 
   function toggleLayout(mode: keyof PdfLayout) {
     const next = { ...layout, [mode]: !layout[mode] };
     setLayout(next);
     reportPosition(currentPage.current, view, next);
-    setTarget({ page: currentPage.current });
+    setTarget({ page: currentPage.current, offset: pageOffset.current });
   }
 
   return { document, error, retry: () => setAttempt(current => current + 1), areaRef, viewport, totalPages, page, target,
-    spread, continuous, columns, rowStart, rowEnd, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeView, minZoom, zoom, scaleForRow, changeZoom, goToPage };
+    spread, continuous, columns, rowStart, rowEnd, pageOffset, toggleLayout, visibleStart, visibleEnd, sizes, defaultSize, scaleMode, changeView, minZoom, zoom, scaleForRow, changeZoom, goToPage };
 }
