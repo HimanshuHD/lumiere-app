@@ -10,12 +10,10 @@ export function LocationBookmarkList({ bookmarks, onJump, onRemove, disabled = f
   disabled?: boolean;
 }) {
   const [selected, setSelected] = useState<LocationBookmark | null>(null);
-  const [removed, setRemoved] = useState(false);
 
   return <>
-    <span className="sr-only" role="status">{removed && 'Bookmark removed.'}</span>
     {selected && <RemoveBookmarkDialog bookmark={selected} onRemove={onRemove}
-      onClose={() => setSelected(null)} onRemoved={() => { setSelected(null); setRemoved(true); }} />}
+      onClose={() => setSelected(null)} onRemoved={() => setSelected(null)} />}
     <ul className="location-bookmark-list">
       {bookmarks.map(bookmark => {
         const label = locationLabel(bookmark.location);
@@ -33,7 +31,7 @@ export function LocationBookmarkList({ bookmarks, onJump, onRemove, disabled = f
             </button>
             <button type="button" className="location-bookmark-remove"
               aria-label={`Remove bookmark: ${label}`} title={`Remove bookmark: ${label}`}
-              onClick={() => { setRemoved(false); setSelected(bookmark); }}>
+              onClick={() => setSelected(bookmark)}>
               <Trash2 aria-hidden="true" size={16} />
             </button>
           </div>

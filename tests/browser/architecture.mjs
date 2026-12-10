@@ -166,9 +166,10 @@ try {
   await bookmarkPanel.getByText('No bookmarks in this book yet.').waitFor();
   failBookmark=true;
   await bookmarkPanel.getByRole('button',{name:/Save current location/}).click();
-  await bookmarkPanel.getByRole('alert').filter({hasText:'Could not save bookmark.'}).waitFor();
+  await page.getByRole('alert').filter({hasText:'Could not save bookmark.'}).waitFor();
   failBookmark=false;
-  await bookmarkPanel.getByRole('button',{name:'Retry',exact:true}).click();
+  await page.getByRole('button',{name:'Retry saving bookmark',exact:true}).click();
+  await page.getByText('Bookmark saved.', { exact:true }).waitFor();
   await bookmarkPanel.getByRole('button',{name:/Remove bookmark: Chapter 1/}).waitFor();
   await bookmarkPanel.getByRole('button',{name:/^Saved/}).waitFor();
   await page.keyboard.press('Escape');

@@ -376,9 +376,10 @@ try{
     await pdfArea.locator(`[data-pdf-page="${number}"] .textLayer`).getByText(`Fixture page ${number}`, { exact: true }).waitFor({ state: 'attached' });
     await page.waitForFunction(({ number, rowStart }) => {
       const viewport = document.querySelector('.reader-pdf-scrollport');
-      const row = viewport.querySelector(`[data-pdf-page="${rowStart}"]`).parentElement;
-      return document.querySelector('input[aria-label="Current PDF page"]').value === String(number)
-        && (viewport.firstElementChild.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2);
+      const row = viewport?.querySelector(`[data-pdf-page="${rowStart}"]`)?.parentElement;
+      const pageInput = document.querySelector('input[aria-label="Current PDF page"]');
+      if (!viewport || !row || pageInput?.value !== String(number)) return false;
+      return viewport.firstElementChild?.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2;
     }, { number, rowStart });
   };
   await waitForLongPage(1);
@@ -425,10 +426,24 @@ try{
   assert.equal(await pdfZoom.inputValue(), '300');
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  const withinPageWrite = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === longPdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
   await pdfArea.hover({ position: { x: 80, y: 80 } });
   await page.mouse.wheel(0, 300);
   await page.waitForFunction(() => document.querySelector('.reader-pdf-scrollport').scrollTop > 0);
   assert.equal(await pdfPage.inputValue(), '116');
+
+  await withinPageWrite;
+  await page.waitForFunction(() => document.querySelector('.reader-position-status')?.textContent === 'Position saved');
+  const savedWithinPage = state.saved.filter(save => save.p_document_id === longPdfId).at(-1).p_position;
+  assert(savedWithinPage.pageOffset > 0);
+  const viewportOffset = await pdfArea.evaluate(area => area.scrollTop);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForLongPage(116, 115);
+  await page.waitForFunction(offset =>
+    Math.abs((document.querySelector('.reader-pdf-scrollport')?.scrollTop ?? 0) - offset) < 2, viewportOffset);
 
   await fitPage.click();
   await pdfArea.focus();
@@ -623,6 +638,22 @@ try{
   }
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
+
+  await edit(pdfZoom, '300', '300');
+  await pdfArea.locator('[data-pdf-page="1"] canvas').waitFor();
+  const saveAfterBookmarkScroll = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === pdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
+  await pdfArea.evaluate(viewport => { viewport.scrollTop += 240; });
+  const bookmarkScrollResponse = await saveAfterBookmarkScroll;
+  assert.equal(bookmarkScrollResponse.request().postDataJSON().p_position.page, 1);
+  const bookmarkScrollTop = await pdfArea.evaluate(viewport => viewport.scrollTop);
+  await go('/read/' + pdfId);
+  await page.waitForFunction(offset => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport && Math.abs(viewport.scrollTop - offset) < 2;
+  }, bookmarkScrollTop);
 
   for (const pdf_page of [110, 111, 113, 116]) {
     state.bookmarks.unshift({

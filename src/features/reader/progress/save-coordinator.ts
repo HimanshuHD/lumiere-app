@@ -77,9 +77,15 @@ export class SaveCoordinator {
     e.error = undefined;
     if (!conflict) e.status = 'pending';
     this.persist(id, e);
-    if (e.timer) clearTimeout(e.timer);
-    if (!conflict) e.timer = setTimeout(() => { void this.flush(id); }, 750);
+    if (!conflict) this.deferSave(id);
     this.notify();
+  }
+  deferSave(id: string) {
+    const e = this.entries.get(id);
+    if (!e?.pending || this.disposed || e.status === 'conflict') return;
+    if (e.status !== 'pending' && e.timer === undefined) return;
+    if (e.timer !== undefined) clearTimeout(e.timer);
+    e.timer = setTimeout(() => { void this.flush(id); }, 1000);
   }
   private persist(id: string, e: Entry) {
     try { if (e.pending) this.storage.write(id, e.pending); e.storageError = false; }
@@ -89,7 +95,11 @@ export class SaveCoordinator {
     const e = this.entry(id);
     if (e.timer) clearTimeout(e.timer);
     e.timer = undefined;
-    if (e.running) { await e.running; if (e.pending && e.status === 'pending') return this.flush(id); return; }
+    if (e.running) {
+      await e.running;
+      if (e.pending && e.status === 'pending' && e.timer === undefined) return this.flush(id);
+      return;
+    }
     if (!e.pending || !this.ready || e.status === 'conflict') return;
     e.running = this.drain(id, e).finally(() => { e.running = undefined; });
     await e.running;
@@ -114,6 +124,8 @@ export class SaveCoordinator {
           e.pending.expectedRevision = e.revision; this.persist(id, e);
         }
         this.notify();
+        // A newer position recorded during this write still gets its full quiet period.
+        if (e.timer !== undefined) return;
       } catch (error) {
         e.status = 'error'; e.error = error instanceof Error ? error.message : 'Could not sync reading position.';
         this.notify(); return;
@@ -142,6 +154,6 @@ export class SaveCoordinator {
   }
   flushAll() { return Promise.all([...this.entries.keys()].map(id => this.flush(id))); }
   retryFailed() {
-    for (const [id, e] of this.entries) if (e.pending && e.status !== 'conflict') void this.flush(id);
+    for (const [id, e] of this.entries) if (e.pending && e.status !== 'conflict' && e.timer === undefined) void this.flush(id);
   }
 }

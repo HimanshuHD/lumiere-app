@@ -121,3 +121,23 @@ test('fresh seed is opt-in, repeatable, shared to new users and restricted by re
     await assert.rejects(db.query('UPDATE documents SET uploaded_by=$1 WHERE id=$2',[owner,stories[0].id]),/check constraint/);
   } finally { await db.close(); }
 });
+
+test('the existing save RPC stores PDF page offsets in the position JSON', async () => {
+  const db = await database();
+  try {
+    await db.query(`INSERT INTO documents(id,title,author,category,origin,visibility,uploaded_by,file_format)
+      VALUES($1,'Private PDF','QA','Tests','user_upload','private',$2,'pdf')`, [privateId, owner]);
+    await asUser(db, owner);
+    const position = { version: 1, format: 'pdf', page: 5, view: { mode: 'manual', scale: 2 }, pageOffset: 0.42 };
+    const result = await db.query<{ result: { accepted: boolean; row: { position: unknown } } }>(
+      'SELECT save_reading_position($1,$2,$3,0,.5,0,$4) AS result',
+      [owner, privateId, JSON.stringify(position), crypto.randomUUID()],
+    );
+    assert.equal(result.rows[0].result.accepted, true);
+    assert.deepEqual(result.rows[0].result.row.position, position);
+    const stored = await db.query<{ position: unknown }>('SELECT position FROM reading_progress WHERE document_id = $1', [privateId]);
+    assert.deepEqual(stored.rows[0].position, position);
+  } finally {
+    await db.close();
+  }
+});
