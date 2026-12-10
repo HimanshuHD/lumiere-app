@@ -376,9 +376,10 @@ try{
     await pdfArea.locator(`[data-pdf-page="${number}"] .textLayer`).getByText(`Fixture page ${number}`, { exact: true }).waitFor({ state: 'attached' });
     await page.waitForFunction(({ number, rowStart }) => {
       const viewport = document.querySelector('.reader-pdf-scrollport');
-      const row = viewport.querySelector(`[data-pdf-page="${rowStart}"]`).parentElement;
-      return document.querySelector('input[aria-label="Current PDF page"]').value === String(number)
-        && (viewport.firstElementChild.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2);
+      const row = viewport?.querySelector(`[data-pdf-page="${rowStart}"]`)?.parentElement;
+      const pageInput = document.querySelector('input[aria-label="Current PDF page"]');
+      if (!viewport || !row || pageInput?.value !== String(number)) return false;
+      return viewport.firstElementChild?.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2;
     }, { number, rowStart });
   };
   await waitForLongPage(1);
