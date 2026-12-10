@@ -1,62 +1,170 @@
+import { Snackbar, useToast } from '@/shared/ui';
+import { defaultSettings, readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useReadingStatuses } from '@/hooks/useData';
+import { useLocationBookmarks, useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
-import { Modal } from '@/shared/ui';
 import { LibraryMembershipButton } from '@/components/LibraryMembershipButton';
 import { DemoBadge } from '@/components/DemoBadge';
-import { EllipsisVertical, ChevronLeft, ChevronRight, Bookmark, BookmarkCheck, Settings, List, X, Type, Maximize, Minimize } from 'lucide-react';
+import { EllipsisVertical, ChevronLeft, ChevronRight, ChevronDown, Bookmark, SlidersHorizontal, List, X, Type, ALargeSmall, MoveHorizontal, AlignJustify, Maximize, Minimize, BookOpen, Sun, Moon, Coffee } from 'lucide-react';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Document } from '@/domain/documents';
-import { type FontSize, type LineSpacing, fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
+import { fontSizeMap, lineHeightMap, themeMap } from '@/features/reader/preferences';
 import { PdfViewer } from '@/components/PdfViewer';
 import type { PdfContentsEntry } from '@/features/reader/pdf';
 import { setAppTheme, useAppTheme } from '@/shared/ui/app-theme';
-import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { ReaderHeader } from '@/components/ReaderHeader';
 import { ReaderContents, type ReaderContentsEntry } from '@/components/ReaderContents';
 import { useAuth } from '@/features/auth';
 import { DocumentAccessNotice } from '@/components/DocumentAccessNotice';
+import { bookmarkLocation, locationKey, locationLabel, type BookmarkLocation, type LocationBookmark } from '@/domain/location-bookmarks';
+import { Tooltip } from '@/shared/ui/tooltip';
+import { ReaderLoading } from './ReaderLoading';
+import { ReaderBookmarkProgress, ReaderProgressRail } from './ReaderBookmarkProgress';
+import { RemoveBookmarkDialog } from './RemoveBookmarkDialog';
+import { LocationBookmarkList, SaveLocationButton } from './LocationBookmarkList';
+import './location-bookmarks.css';
 import { useReaderController } from '@/features/reader/session';
-interface ReaderProps { document: Document; onBack: () => void; backDestination?: string; headerTarget: HTMLElement | null }
+// Keep the experimental rail available for a later preview.
+const progressRailEnabled = false;
+
+interface ReaderProps {
+  document: Document;
+  bookmarkId?: string;
+  onResume: () => void;
+  onBack: () => void;
+  backDestination?: string;
+  headerTarget: HTMLElement | null;
+}
 export function Reader(props: ReaderProps) {
   const { user } = useAuth();
   return <ReaderSession key={`${user?.id || 'anonymous'}:${props.document.id}`} {...props} />;
 }
-function ReaderSession({ document: doc, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
+function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestination = 'library', headerTarget }: ReaderProps) {
   const readerTheme = useAppTheme();
   const [focusMode, setFocusMode] = useState(false);
-  const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | null>(null);
+  const [dismissedSaveNotice, setDismissedSaveNotice] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'contents' | 'settings' | 'book' | 'bookmarks' | null>(null);
   const [pdfControls, setPdfControls] = useState<HTMLDivElement | null>(null);
   const [pdfLocation, setPdfLocation] = useState({ page: 0, total: 0 });
   const updatePdfLocation = useCallback((page: number, total: number) => setPdfLocation({ page, total }), []);
   const [pdfContents, setPdfContents] = useState<PdfContentsEntry[]>([]);
-  const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number } | null>(null);
+  const [requestedPdfPage, setRequestedPdfPage] = useState<{ page: number; bookmark?: boolean } | null>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const closeContents = useRef<HTMLButtonElement>(null);
+  const settingsToggle = useRef<HTMLButtonElement>(null);
+  const closeSettings = useRef<HTMLButtonElement>(null);
   const bookToggle = useRef<HTMLButtonElement>(null);
   const closeBook = useRef<HTMLButtonElement>(null);
+  const bookmarksToggle = useRef<HTMLButtonElement>(null);
+  const closeBookmarks = useRef<HTMLButtonElement>(null);
   const previousPanel = useRef<typeof panel>(null);
   const focusToggle = useRef<HTMLButtonElement>(null);
   const showToc = panel === 'contents';
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, isBookmarked, isBookmarkPending, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubReady, epubLoading, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubPage, epubContents, epubSection, goToEpubSection, handleBookmark } = useReaderController(doc);
+  const showBookmarks = panel === 'bookmarks';
+  const { deferProgressSave, settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
+  const bookmarks = useLocationBookmarks(!locked);
+  const bookBookmarks = bookmarks.data.filter(bookmark => bookmark.documentId === doc.id);
+  const currentLocation = textMode
+    ? textReady && chapter ? bookmarkLocation({ version: 1, format: 'txt', chapterIndex, chapterProgress: scrollPercent }) : null
+    : isEpub
+      ? epubReady && !epubReflowing ? epubBookmarkLocation : null
+      : pdfLocation.total ? { format: 'pdf' as const, page: pdfLocation.page } : null;
+  const canJumpToBookmark = !!currentLocation;
+  const { showToast } = useToast();
+  const [failedSaveLocation, setFailedSaveLocation] = useState<BookmarkLocation | null>(null);
+  const [savingBookmark, setSavingBookmark] = useState(false);
+  const [readerOpened, setReaderOpened] = useState(false);
+  const [jumpingBookmark, setJumpingBookmark] = useState(false);
+  const [unavailableBookmark, setUnavailableBookmark] = useState(false);
+  const [removedUnavailable, setRemovedUnavailable] = useState(false);
+  const [confirmUnavailableRemoval, setConfirmUnavailableRemoval] = useState(false);
+  const attemptedBookmark = useRef(false);
+  const currentKey = currentLocation && locationKey(currentLocation);
+  const currentSaved = !!currentKey && bookBookmarks.some(bookmark => locationKey(bookmark.location) === currentKey);
+
+  const jumpToBookmark = useCallback(async ({ location }: LocationBookmark) => {
+    if (textMode && location.format === 'txt') return goToTextBookmark(location);
+    if (isEpub && location.format === 'epub') return goToEpubBookmark(location.cfi);
+    if (doc.file_format === 'pdf' && location.format === 'pdf' && location.page <= pdfLocation.total) {
+      setRequestedPdfPage({ page: location.page, bookmark: true });
+      return true;
+    }
+    return false;
+  }, [doc.file_format, goToEpubBookmark, goToTextBookmark, isEpub, pdfLocation.total, textMode]);
+
+  const linkedBookmark = bookBookmarks.find(bookmark => bookmark.id === bookmarkId);
+  useEffect(() => {
+    if (!bookmarkId || locked || attemptedBookmark.current || bookmarks.status !== 'success') return;
+    if (!linkedBookmark) {
+      attemptedBookmark.current = true;
+      setUnavailableBookmark(true);
+      return;
+    }
+    if (!canJumpToBookmark) return;
+    attemptedBookmark.current = true;
+    setJumpingBookmark(true);
+    void jumpToBookmark(linkedBookmark).then(opened => {
+      setJumpingBookmark(false);
+      if (!opened) setUnavailableBookmark(true);
+    });
+  }, [bookmarkId, bookmarks.status, canJumpToBookmark, jumpToBookmark, linkedBookmark, locked]);
+
+  const documentReady = textMode ? textReady || doc.chapters.length === 0 : isEpub ? epubReady : pdfLocation.total > 0;
+  const awaitingBookmark = !!bookmarkId && !bookmarks.error && !unavailableBookmark
+    && (!attemptedBookmark.current || jumpingBookmark
+      || (linkedBookmark?.location.format === 'pdf' && linkedBookmark.location.page !== pdfLocation.page));
+  const showLoadProgress = !readerOpened && (!documentReady || awaitingBookmark);
+  useLayoutEffect(() => {
+    if (documentReady && !awaitingBookmark && !readerOpened) setReaderOpened(true);
+  }, [awaitingBookmark, documentReady, readerOpened]);
+
+  async function saveCurrentBookmark(location = currentLocation) {
+    if (!location || savingBookmark) return;
+    setSavingBookmark(true);
+    setFailedSaveLocation(null);
+    try {
+      const result = await bookmarks.save(doc.id, location);
+      showToast(result === 'existing' ? 'This location is already saved.' : 'Bookmark saved.');
+    } catch {
+      setFailedSaveLocation(location);
+    } finally {
+      setSavingBookmark(false);
+    }
+  }
+
+  async function openPanelBookmark(bookmark: LocationBookmark) {
+    if (!currentLocation || jumpingBookmark) return false;
+    setJumpingBookmark(true);
+    try {
+      const opened = await jumpToBookmark(bookmark);
+      if (opened) setPanel(null);
+      else showToast('This saved location is unavailable. You can remove it or continue reading.', 'error');
+      return opened;
+    } finally {
+      setJumpingBookmark(false);
+    }
+  }
+
+  const surfaceTheme = (textMode || doc.file_format === 'epub') && settings.theme === 'sepia' ? 'sepia' : readerTheme;
   const theme = themeMap[readerTheme];
+  const surfaceColors = themeMap[surfaceTheme];
 
   const { change } = useReadingStatuses(false);
   const opened = useRef(false);
   const [openStatusFailed, setOpenStatusFailed] = useState(false);
   const markOpened = useCallback(() => {
-    if (opened.current) return;
+    if (bookmarkId || opened.current) return;
     opened.current = true;
     setOpenStatusFailed(false);
     void change(doc.id, 'opened').then(() => retryLoadProgress()).catch(() => {
       opened.current = false;
       setOpenStatusFailed(true);
     });
-  }, [change, doc.id, retryLoadProgress]);
+  }, [bookmarkId, change, doc.id, retryLoadProgress]);
   useEffect(() => {
     if (!locked && positionReady && ((textMode && textReady && !!chapter) || (!textMode && epubReady))) {
       markOpened();
@@ -95,9 +203,13 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
 
   useLayoutEffect(() => {
     if (panel === 'contents') closeContents.current?.focus({ preventScroll: true });
+    if (panel === 'settings') closeSettings.current?.focus({ preventScroll: true });
     if (panel === 'book') closeBook.current?.focus({ preventScroll: true });
+    if (panel === 'bookmarks') closeBookmarks.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'contents') contentsToggle.current?.focus({ preventScroll: true });
     if (!panel && previousPanel.current === 'book') bookToggle.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'bookmarks') bookmarksToggle.current?.focus({ preventScroll: true });
+    if (!panel && previousPanel.current === 'settings') settingsToggle.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
   }, [panel]);
 
@@ -115,39 +227,98 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     return () => window.removeEventListener('keydown', onEscape);
   }, [focusMode, panel]);
 
+  useEffect(() => {
+    if (!showSettings) return;
+    function dismissOutside(event: PointerEvent) {
+      const target = event.target as Element | null;
+      if (!target?.closest('#reader-settings, [data-reader-settings-toggle]')) setPanel(null);
+    }
+    // A pointer inside the EPUB changes window focus because the book is in an iframe.
+    let frame = 0;
+    function dismissAfterFrameFocus() {
+      frame = requestAnimationFrame(() => {
+        if (epubViewerRef.current?.contains(window.document.activeElement)) setPanel(null);
+      });
+    }
+    window.document.addEventListener('pointerdown', dismissOutside, true);
+    window.addEventListener('blur', dismissAfterFrameFocus);
+    return () => {
+      window.document.removeEventListener('pointerdown', dismissOutside, true);
+      window.removeEventListener('blur', dismissAfterFrameFocus);
+      cancelAnimationFrame(frame);
+    };
+  }, [showSettings, epubViewerRef]);
+
   if (locked || !positionReady) {
     return (
       <div className={`reader-workspace ${theme.bg}`}>
         <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} />
-        <div className={`reader-notice ${theme.text}`} role="status">
-          {locked ? <DocumentAccessNotice /> : (
-            <>
-              <p>{progressError ? 'Could not load your reading position.' : 'Restoring your reading position…'}</p>
-              {progressError && <button className="mt-4 underline" onClick={() => void retryLoadProgress()}>Retry loading position</button>}
-            </>
-          )}
-        </div>
+        {!locked && !progressError ? <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} />
+          : <div className={`reader-notice ${theme.text}`} role="status">
+            {locked ? <DocumentAccessNotice /> : <>
+              <p>Could not load your reading position.</p>
+              <button className="mt-4 underline" onClick={() => void retryLoadProgress()}>Retry loading position</button>
+            </>}
+          </div>}
       </div>
     );
   }
 
   const saveState = getSaveState(doc.id);
   const pending = !!saveState?.pending;
-  const saveMessage = saveState?.storageError && pending
-    ? 'Position is not saved on this device. Keep this page open until synced.'
-    : saveState?.status === 'conflict' ? saveState.error
-    : saveState?.status === 'error' ? 'Could not sync. Position saved on this device; waiting to sync.'
+  const conflict = saveState?.status === 'conflict';
+  const saveFailed = saveState?.status === 'error';
+  const storageFailed = !!saveState?.storageError && pending;
+  const positionStatus = conflict ? 'Position conflict' : saveFailed ? 'Could not sync'
     : saveState?.status === 'saving' ? 'Saving position…'
-    : pending ? 'Position saved on this device; waiting to sync.' : saveState?.row ? 'Position saved' : 'Reading position ready';
+    : pending ? (storageFailed ? 'Position not saved' : 'Waiting to sync')
+    : saveState?.row ? 'Position saved' : 'Reading position ready';
+  const saveNotice = [
+    conflict ? 'A newer position is saved elsewhere.'
+      : saveFailed ? (storageFailed ? 'Could not sync your position.' : 'Could not sync. Saved on this device.')
+      : null,
+    storageFailed ? 'Local save failed. Keep this page open.' : null,
+  ].filter(Boolean).join(' ');
+  const saveNoticeKey = `${saveState?.pending?.mutationId ?? ''}:${saveNotice}`;
+  const saveNoticeDismissed = dismissedSaveNotice === saveNoticeKey;
+  const showSaveNotice = !!saveNotice && !saveNoticeDismissed;
+  const showBookmarkLoadError = !!bookmarks.error && (showBookmarks || (!!bookmarkId && documentReady));
+  const showUnavailableBookmark = !!bookmarkId && documentReady && unavailableBookmark && !removedUnavailable && !bookmarks.error;
+  const statusDetail = saveNotice || (currentLocation ? locationLabel(currentLocation) : undefined);
 
   const showPageControls = (textMode && !!chapter) || isEpub;
-  const currentPage = textMode ? chapterIndex + 1 : epubPosition.page;
-  const pageCount = textMode ? doc.chapters.length : epubPosition.total;
-  const pageLabel = textMode ? 'chapter' : 'EPUB page';
-  const showSaveAction = saveState?.status === 'error' || saveState?.status === 'conflict' || (saveState?.storageError && pending);
+  const chapterLabel = textMode ? `${chapterIndex + 1} / ${doc.chapters.length}`
+    : !epubReady ? 'Loading chapter…'
+    : epubPosition.chapter ? `Chapter ${epubPosition.chapter} of ${epubPosition.total}` : 'Supplementary section';
 
   const progress = textMode ? totalProgress : isEpub ? epubPosition.progress * 100
     : pdfLocation.total ? pdfLocation.page / pdfLocation.total * 100 : 0;
+
+  function seekReadingProgress(percent: number) {
+    const ratio = percent / 100;
+    if (textMode) {
+      const position = ratio * doc.chapters.length;
+      const index = Math.min(doc.chapters.length - 1, Math.floor(position));
+      if (index >= 0) goToTextBookmark({ chapterIndex: index, chapterProgress: position - index }, true);
+    } else if (isEpub) {
+      void seekEpubProgress(ratio);
+    } else if (pdfLocation.total) {
+      setRequestedPdfPage({ page: Math.max(1, Math.round(ratio * pdfLocation.total)) });
+    }
+  }
+
+  const progressMarkers = bookBookmarks.flatMap(bookmark => {
+    const { location } = bookmark;
+    let percent: number | null = null;
+    if (location.format === 'txt' && textMode && location.chapterIndex < doc.chapters.length) {
+      percent = (location.chapterIndex + location.chapterProgress) / doc.chapters.length * 100;
+    } else if (location.format === 'pdf' && location.page <= pdfLocation.total) {
+      percent = location.page / pdfLocation.total * 100;
+    } else if (location.format === 'epub' && isEpub && epubReady) {
+      percent = getEpubBookmarkPercent(location.cfi, location.chapter?.progress);
+    }
+    return percent === null ? [] : [{ bookmark, percent, isCurrent: locationKey(location) === currentKey }];
+  }).sort((a, b) => a.percent - b.percent);
 
   function normalizeEpub(entries: NavItem[]): ReaderContentsEntry[] {
     return entries.map(entry => ({ title: entry.label.trim(), target: entry.href || null,
@@ -178,24 +349,51 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
     if (window.innerWidth < 768) setPanel(null);
   }
 
+  const themeControls = (
+    <>
+      <button type="button" className="reader-fit-button"
+        aria-label={readerTheme === 'dark' ? 'Switch to light reader theme' : 'Switch to dark reader theme'}
+        onClick={() => {
+          const nextTheme = readerTheme === 'dark' ? 'light' : 'dark';
+          setAppTheme(nextTheme);
+          setSettings(previous => ({ ...previous, theme: nextTheme }));
+        }}>
+        {readerTheme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+        <Tooltip label={readerTheme === 'dark' ? 'Light mode' : 'Dark mode'} />
+      </button>
+      <button type="button" className="reader-fit-button" aria-label="Sepia"
+        aria-pressed={surfaceTheme === 'sepia'}
+        onClick={() => setSettings(previous => ({ ...previous, theme: surfaceTheme === 'sepia' ? readerTheme : 'sepia' }))}>
+        <Coffee aria-hidden="true" />
+        <Tooltip label="Sepia" />
+      </button>
+    </>
+  );
+
+  const showProgressRail = progressRailEnabled && !showLoadProgress && (textMode ? !!chapter : isEpub ? epubReady : pdfLocation.total > 0);
+
   return (
     <div className={`reader-workspace ${theme.bg}`} data-reader-theme={readerTheme} data-focus-mode={focusMode}>
-      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination}>
+      <ReaderHeader target={headerTarget} theme={readerTheme} title={doc.title} author={doc.author} onBack={onBack} backDestination={backDestination} hideControls={showLoadProgress} positionStatus={documentReady && !showLoadProgress ? positionStatus : undefined} positionDetail={statusDetail}
+        onShowPositionDetail={saveNotice && saveNoticeDismissed ? () => setDismissedSaveNotice(null) : undefined}>
         {showPageControls && (
           <div className="reader-page-controls" role="group" aria-label="Reading navigation">
-            <button type="button" aria-label={`Previous ${pageLabel}`} className="reader-icon-button"
-              disabled={textMode ? chapterIndex === 0 : !epubReady || epubAtStart}
-              onClick={textMode ? prevChapter : () => void turnEpubPage('previous')}>
-              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-            </button>
-            <span className="reader-page-number" title={textMode ? 'Chapter' : 'Page in this section'}>
-              {isEpub && !epubReady ? '– / –' : `${currentPage} / ${pageCount}`}
+            {textMode && (
+              <button type="button" className="reader-icon-button" aria-label="Previous chapter"
+                disabled={chapterIndex === 0} onClick={prevChapter}>
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
+            <span className={isEpub ? "reader-chapter-detail" : "reader-page-number"} title={textMode ? 'Chapter' : undefined} data-epub-chapter={isEpub ? '' : undefined}>
+              {isEpub && <BookOpen aria-hidden="true" />}
+              {chapterLabel}
             </span>
-            <button type="button" aria-label={`Next ${pageLabel}`} className="reader-icon-button"
-              disabled={textMode ? chapterIndex === pageCount - 1 : !epubReady || epubAtEnd}
-              onClick={textMode ? nextChapter : () => void turnEpubPage('next')}>
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            </button>
+            {textMode && (
+              <button type="button" className="reader-icon-button" aria-label="Next chapter"
+                disabled={chapterIndex === doc.chapters.length - 1} onClick={nextChapter}>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
         {doc.file_format === 'pdf' && <div className="reader-pdf-controls" ref={setPdfControls} />}
@@ -207,19 +405,17 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
           </button>
           {!focusMode && (
             <>
-              {textMode && (
-                <button type="button" onClick={() => setPanel('settings')} aria-label="Reader settings" title="Reader settings"
-                  aria-expanded={showSettings} className="reader-icon-button">
-                  <Settings aria-hidden="true" className="h-4 w-4" />
+              {(textMode || isEpub) && (
+                <button ref={settingsToggle} type="button" onClick={() => setPanel(showSettings ? null : 'settings')}
+                  aria-label="Reader settings" title="Reader settings" aria-controls="reader-settings"
+                  aria-expanded={showSettings} data-reader-settings-toggle className="reader-icon-button">
+                  <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                 </button>
               )}
-              <button type="button" onClick={handleBookmark} disabled={isBookmarkPending(doc.id)}
-                aria-label={isBookmarked(doc.id) ? 'Remove bookmark' : 'Bookmark document'}
-                title={isBookmarked(doc.id) ? 'Remove bookmark' : 'Bookmark document'}
-                aria-pressed={isBookmarked(doc.id)} className="reader-icon-button">
-                {isBookmarked(doc.id)
-                  ? <BookmarkCheck aria-hidden="true" className="h-4 w-4" />
-                  : <Bookmark aria-hidden="true" className="h-4 w-4" />}
+              <button type="button" ref={bookmarksToggle} onClick={() => setPanel(showBookmarks ? null : 'bookmarks')}
+                aria-label="Bookmarks" title="Bookmarks" aria-controls="reader-bookmarks"
+                aria-expanded={showBookmarks} className="reader-icon-button">
+                <Bookmark aria-hidden="true" className="h-4 w-4" />
               </button>
               <button type="button" ref={bookToggle} onClick={() => setPanel(showBookActions ? null : 'book')} aria-controls="reader-book-actions" aria-label="Book actions" title="Book actions"
                 aria-expanded={showBookActions} className="reader-icon-button">
@@ -230,82 +426,94 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         </div>
       </ReaderHeader>
 
-      <div className={`reader-feedback ${showSaveAction || openStatusFailed ? theme.text : 'sr-only'}`}>
-        <span role="status">{saveMessage}</span>
-        {openStatusFailed && <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>}
-        {(saveState?.status === 'error' || saveState?.status === 'conflict') && (
-          <button className="underline" onClick={() => void retryProgress(doc.id)}>
-            {saveState.status === 'conflict' ? 'Use this device’s position' : 'Retry saving position'}
-          </button>
-        )}
-      </div>
-      <div className="reader-progress" role="progressbar" aria-label="Reading progress"
-        aria-valuenow={Math.round(progress)}><div style={{ width: `${progress}%` }} /></div>
-
-      {/* Settings Panel (text mode only) */}
-      {textMode && showSettings && (
-        <Modal label="Reader settings"
-          className="fixed inset-0 z-50"
-          onClose={() => setPanel(null)}
-        >
-          <div id="reader-settings" className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl p-4 sm:p-5`} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4"><h2 className={`font-semibold ${theme.text}`}>Reader settings</h2><button aria-label="Close reader settings" onClick={() => setPanel(null)} className={`reader-icon-button ${theme.hoverBg} ${theme.text}`}><X aria-hidden="true" className="w-4 h-4" /></button></div>
-            <div className="space-y-5">
-              {/* Font Size */}
-              <div>
-                <span className={`flex items-center gap-2 text-xs font-medium ${theme.subText} uppercase tracking-wide mb-2`}>
-                  <Type aria-hidden="true" className="w-3.5 h-3.5" />
-                  Font Size
-                </span>
-                <div className="flex gap-1.5">
-                  {(['small', 'medium', 'large'] as FontSize[]).map((size) => (
-                    <button
-                      key={size}
-                      onClick={() => setSettings({ ...settings, fontSize: size })}
-                      aria-pressed={settings.fontSize === size}
-                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium capitalize transition-all ${
-                        settings.fontSize === size
-                          ? 'bg-amber-700 text-white'
-                          : `${theme.text} ${theme.hoverBg}`
-                      } ${theme.border} border`}
-                    >
-                      {size}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <ThemePreference />
-
-              {/* Line Spacing */}
-              <div>
-                <span className={`text-xs font-medium ${theme.subText} uppercase tracking-wide mb-2`}>
-                  Line Spacing
-                </span>
-                <div className="flex gap-1.5">
-                  {(['comfortable', 'compact'] as LineSpacing[]).map((spacing) => (
-                    <button
-                      key={spacing}
-                      onClick={() => setSettings({ ...settings, lineSpacing: spacing })}
-                      aria-pressed={settings.lineSpacing === spacing}
-                      className={`min-h-11 flex-1 rounded-lg text-xs font-medium capitalize transition-all ${
-                        settings.lineSpacing === spacing
-                          ? 'bg-amber-700 text-white'
-                          : `${theme.text} ${theme.hoverBg}`
-                      } ${theme.border} border`}
-                    >
-                      {spacing}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Modal>
+      {(showSaveNotice || failedSaveLocation || showBookmarkLoadError || showUnavailableBookmark) && <div className="reader-save-snackbar">
+        {showSaveNotice && <Snackbar message={saveNotice} type="error" compact onDismiss={() => setDismissedSaveNotice(saveNoticeKey)} action={saveFailed || conflict ? {
+          label: conflict ? 'Use this device’s position' : 'Retry saving position',
+          onClick: () => void retryProgress(doc.id),
+        } : undefined} />}
+        {failedSaveLocation && <Snackbar message="Could not save bookmark." type="error" compact
+          onDismiss={() => setFailedSaveLocation(null)}
+          action={{ label: 'Retry saving bookmark', onClick: () => void saveCurrentBookmark(failedSaveLocation) }} />}
+        {showBookmarkLoadError &&
+          <Snackbar message={bookmarkId ? 'Could not load this bookmark.' : 'Could not load bookmarks.'} type="error" compact
+            action={{ label: 'Retry loading bookmarks', onClick: () => void bookmarks.refetch() }} />}
+        {showUnavailableBookmark &&
+          <Snackbar message="This bookmark is unavailable." type="error" compact />}
+      </div>}
+      {openStatusFailed && <div className={`reader-feedback ${theme.text}`}>
+        <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>
+      </div>}
+      {bookmarkId && documentReady && (unavailableBookmark || bookmarks.error) && (
+        <div className="reader-feedback">
+          {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => setConfirmUnavailableRemoval(true)}>
+            Remove unavailable bookmark
+          </button>}
+          {confirmUnavailableRemoval && linkedBookmark && <RemoveBookmarkDialog bookmark={linkedBookmark} onRemove={bookmarks.remove}
+            onClose={() => setConfirmUnavailableRemoval(false)}
+            onRemoved={() => { setConfirmUnavailableRemoval(false); setRemovedUnavailable(true); }} />}
+          {(unavailableBookmark || bookmarks.error) && <button className="underline" onClick={onResume}>Resume reading</button>}
+        </div>
       )}
+      {!showLoadProgress && <ReaderBookmarkProgress progress={progress} markers={progressMarkers} saved={currentSaved} saving={savingBookmark}
+        ready={!!currentLocation && !jumpingBookmark} onSave={() => void saveCurrentBookmark()}
+        onJump={openPanelBookmark} />}
 
-      <div className="reader-stage" data-sidebar={showToc ? 'left' : showBookActions ? 'right' : undefined}
-        data-pdf={doc.file_format === 'pdf'}>
+      <div className="reader-stage" onScrollCapture={event => {
+        if (event.target instanceof Element && event.target.matches('.reader-pdf-scrollport, .reader-scrollport, .epub-container')) {
+          deferProgressSave(doc.id);
+        }
+      }} data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
+        data-progress-rail={showProgressRail || undefined} data-pdf={doc.file_format === 'pdf'} data-reader-loading={showLoadProgress || undefined}>
+        {documentReady && showLoadProgress && awaitingBookmark &&
+          <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} overlay />}
+        {(textMode || isEpub) && showSettings && (
+          <section id="reader-settings" role="dialog" aria-labelledby="reader-settings-title"
+            className={`reader-settings-panel ${theme.cardBg} border ${theme.border} rounded-xl`}>
+            <header className="reader-settings-heading">
+              <h2 id="reader-settings-title" className={`font-semibold ${theme.text}`}>Reader settings</h2>
+              <div className="reader-settings-actions">
+                <button type="button" className="reader-settings-reset" aria-label="Reset reader settings"
+                  onClick={() => setSettings({ ...defaultSettings, theme: readerTheme })}>Reset</button>
+                <button ref={closeSettings} type="button" aria-label="Close reader settings" onClick={() => setPanel(null)}
+                  className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+              </div>
+            </header>
+            <div className="reader-settings-fields">
+              <div className="reader-setting-select">
+                <label className="reader-setting-label" htmlFor="reader-setting-typeface">
+                  <Type aria-hidden="true" /> Typeface
+                </label>
+                <div className="reader-typeface-control">
+                  <select id="reader-setting-typeface" value={settings.typeface}
+                    onChange={(event) => setSettings({ ...settings, typeface: event.target.value as Typeface })}>
+                    {Object.entries(readerTypefaces).map(([value, { label }]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </div>
+              </div>
+              {([
+                { key: 'fontSize', label: 'Font size', Icon: ALargeSmall, options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] },
+                { key: 'readingWidth', label: 'Reading width', Icon: MoveHorizontal, options: [['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full width']] },
+                { key: 'lineSpacing', label: 'Line spacing', Icon: AlignJustify, options: [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['spacious', 'Spacious']] },
+              ] as const).map(({ key, label, Icon, options }) => (
+                <fieldset className="reader-setting-group" key={key}>
+                  <legend className="reader-setting-label"><Icon aria-hidden="true" /> {label}</legend>
+                  <div className="reader-setting-options">
+                    {options.map(([value, text]) => (
+                      <button type="button" key={value} aria-pressed={settings[key] === value}
+                        onClick={() => setSettings(previous => ({ ...previous, [key]: value }))}>
+                        {value === defaultSettings[key] ? `${text} (default)` : text}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          </section>
+        )}
+
         <button type="button" ref={contentsToggle} hidden={showToc} onClick={() => setPanel('contents')}
           className="reader-contents-toggle reader-icon-button" aria-label="Open contents" aria-expanded={showToc}
           aria-controls="reader-contents">
@@ -320,6 +528,31 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
               className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
           <ReaderContents entries={entries} score={contentsScore} onNavigate={navigateFromContents} open={showToc} />
+        </aside>
+        <aside id="reader-bookmarks" className={`reader-sidebar reader-book-panel reader-bookmarks-panel ${theme.sidebarBg} ${theme.text}`}
+          aria-labelledby="reader-bookmarks-title" aria-hidden={!showBookmarks} data-open={showBookmarks}
+          ref={element => { if (element) element.inert = !showBookmarks; }}>
+          <div className="reader-contents-heading">
+            <h2 id="reader-bookmarks-title" className="font-serif text-lg font-bold">Bookmarks</h2>
+            <button ref={closeBookmarks} type="button" aria-label="Close bookmarks" onClick={() => setPanel(null)}
+              className="reader-icon-button"><X aria-hidden="true" className="h-4 w-4" /></button>
+          </div>
+          {showBookmarks && <>
+            <div className="reader-bookmarks-save">
+              <SaveLocationButton label={currentLocation ? locationLabel(currentLocation) : 'Open a reading location first'}
+                saved={currentSaved} saving={savingBookmark}
+                disabled={!currentLocation || jumpingBookmark || bookmarks.loading || !!bookmarks.error}
+                onSave={() => void saveCurrentBookmark()} />
+            </div>
+            <section className="reader-bookmarks-saved" aria-labelledby="reader-saved-locations">
+              <h3 id="reader-saved-locations" className="reader-bookmarks-list-heading">Saved locations</h3>
+              {bookmarks.loading && <p className="text-sm" role="status">Loading bookmarks…</p>}
+              {!bookmarks.loading && !bookmarks.error && bookBookmarks.length === 0 &&
+                <p className="text-sm">No bookmarks in this book yet.</p>}
+              <LocationBookmarkList bookmarks={bookBookmarks} onJump={bookmark => void openPanelBookmark(bookmark)}
+                onRemove={bookmarks.remove} disabled={!currentLocation || jumpingBookmark} />
+            </section>
+          </>}
         </aside>
         <aside id="reader-book-actions" className={`reader-sidebar reader-book-panel ${theme.sidebarBg} ${theme.text}`}
           aria-label="Book actions" aria-hidden={!showBookActions} data-open={showBookActions}
@@ -355,32 +588,52 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
                 dark={readerTheme === 'dark'}
                 onToggleTheme={() => setAppTheme(readerTheme === 'dark' ? 'light' : 'dark')}
               />
-            ) : (
-              <p className="py-12 text-center text-sm text-stone-500">
-                {fileAccessError || (!doc.file_storage_path && !doc.file_url
-                  ? 'The original document file is unavailable. Contact an administrator for help.'
-                  : 'Preparing secure document access...')}
-              </p>
-            )}
+            ) : fileAccessError || (!doc.file_storage_path && !doc.file_url) ? (
+              <p className="py-12 text-center text-sm text-stone-500">{fileAccessError
+                || 'The original document file is unavailable. Contact an administrator for help.'}</p>
+            ) : <ReaderLoading format="pdf" overlay />}
           </div>
         )}
 
         {/* EPUB Reader (epub.js) */}
         {!textMode && doc.file_format === 'epub' && (
-          <div className="reader-surface reader-epub-stage">
+          <div className="reader-surface reader-epub-stage" data-reading-surface={surfaceTheme} data-epub-mode={epubMode} data-epub-fixed={epubFixedLayout}>
             {epubPositionWarning && <p role="status" className="reader-epub-warning">{epubPositionWarning}</p>}
-            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" />}
-            {!fileUrl && (
-              <p className="py-12 text-center text-sm text-stone-500">
-                {fileAccessError || (!doc.file_storage_path && !doc.file_url
-                  ? 'The original document file is unavailable. Contact an administrator for help.'
-                  : 'Preparing secure document access...')}
-              </p>
+            {fileUrl && <div ref={epubViewerRef} className="reader-epub-view" data-reading-width={settings.readingWidth}
+              data-loading={!epubReady || epubReflowing} tabIndex={0} role="region" aria-label="EPUB reading area"
+              aria-busy={!epubReady || epubReflowing} />}
+            {fileUrl && (
+              <>
+                <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-previous"
+                  aria-label="Previous EPUB chapter" title="Previous EPUB chapter" disabled={!epubReady || epubReflowing || epubAtStart}
+                  onClick={() => void turnEpubChapter('previous')}>
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <button type="button" className="reader-fit-button reader-epub-turn reader-epub-turn-next"
+                  aria-label="Next EPUB chapter" title="Next EPUB chapter" disabled={!epubReady || epubReflowing || epubAtEnd}
+                  onClick={() => void turnEpubChapter('next')}>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </>
             )}
-            {epubLoading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white">
-                <div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
-                <p className="text-sm text-stone-500">Loading EPUB...</p>
+            <div className="reader-fit-rail" role="group" aria-label="EPUB view controls">
+              <button type="button" className="reader-fit-button" aria-label="Two-page view"
+                aria-pressed={epubMode === 'spread'} disabled={!epubReady || epubFixedLayout}
+                onClick={() => setEpubMode(epubMode === 'spread' ? 'single' : 'spread')}>
+                <BookOpen aria-hidden="true" />
+                <Tooltip label="Two-page view" />
+              </button>
+              {themeControls}
+            </div>
+            {!fileUrl && (fileAccessError || (!doc.file_storage_path && !doc.file_url) ? (
+              <p className="py-12 text-center text-sm text-stone-500">{fileAccessError
+                || 'The original document file is unavailable. Contact an administrator for help.'}</p>
+            ) : <ReaderLoading format="epub" overlay />)}
+            {fileUrl && !epubError && (epubLoading || !epubReady || epubReflowing) && (
+              !readerOpened ? <ReaderLoading format="epub" overlay />
+              : <div className="reader-epub-loading absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
+                <div className="h-8 w-8 rounded-full border-2 border-amber-600 border-t-transparent motion-safe:animate-spin" aria-hidden="true" />
+                <p className="text-sm">{epubReflowing ? 'Adjusting EPUB layout…' : 'Loading EPUB…'}</p>
               </div>
             )}
             {epubError && (
@@ -401,33 +654,43 @@ function ReaderSession({ document: doc, onBack, backDestination = 'library', hea
         )}
 
         {textMode && (
-          <div ref={scrollRef} className="reader-surface reader-scrollport" tabIndex={0} role="region" aria-label="Reading area">
-            {chapter && !textReady && <p role="status" className="reader-text-loading">Restoring your reading position…</p>}
+          <div className="reader-fit-rail reader-text-rail" role="group" aria-label="TXT view controls">
+            {themeControls}
+          </div>
+        )}
+
+        {textMode && (
+          <div ref={scrollRef} className="reader-surface reader-scrollport" data-reading-surface={surfaceTheme} tabIndex={0} role="region" aria-label="Reading area">
+            {chapter && !textReady && (!readerOpened ? <ReaderLoading format="txt" overlay />
+              : <p role="status" className="reader-text-loading">Restoring your reading position…</p>)}
             {!chapter && <p className="reader-notice" role="status">This document has no readable chapters.</p>}
             {chapter && (
               <div ref={contentRef} style={{ visibility: textReady ? 'visible' : 'hidden' }} className="reader-text-content">
-                <article className="reader-prose">
+                <article className="reader-prose" data-reading-width={settings.readingWidth} data-typeface={settings.typeface}
+                  style={{ fontFamily: readerTypefaces[settings.typeface].family || undefined }}>
                   <div className="reader-chapter-heading">
-                    <p className={`mb-2 text-xs font-medium uppercase tracking-widest ${theme.subText}`}>
+                    <p className={`mb-2 text-xs font-medium uppercase tracking-widest ${surfaceColors.subText}`}>
                       Chapter {chapterIndex + 1} of {doc.chapters.length}
                     </p>
-                    <h1 className={`font-serif text-3xl font-bold italic tracking-tight sm:text-4xl ${theme.text}`}>
+                    <h1 className={`font-serif text-3xl font-bold italic tracking-tight sm:text-4xl ${surfaceColors.text}`}>
                       {chapter.title}
                     </h1>
                   </div>
-                  <div className={`${theme.text} ${fontSizeMap[settings.fontSize]} ${lineHeightMap[settings.lineSpacing]}`}>
+                  <div className={`${surfaceColors.text} ${fontSizeMap[settings.fontSize]} ${lineHeightMap[settings.lineSpacing]}`}>
                     {chapter.content.split('\n\n').map((paragraph, index) => (
-                      <p key={index} className="mb-6 whitespace-pre-line">{paragraph}</p>
+                      <p key={index} data-reading-paragraph className="mb-6 whitespace-pre-line">{paragraph}</p>
                     ))}
                   </div>
                   {chapterIndex === doc.chapters.length - 1 && (
-                    <p className={`mt-12 text-center text-sm italic ${theme.subText}`}>The End</p>
+                    <p className={`mt-12 text-center text-sm italic ${surfaceColors.subText}`}>The End</p>
                   )}
                 </article>
               </div>
             )}
           </div>
         )}
+        {showProgressRail && <ReaderProgressRail progress={progress} markers={progressMarkers}
+          ready={!!currentLocation && !jumpingBookmark} onSeek={seekReadingProgress} onJump={openPanelBookmark} />}
       </div>
     </div>
   );

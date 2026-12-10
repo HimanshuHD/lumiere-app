@@ -11,7 +11,6 @@
   flex-direction: column;
   block-size: 100%;
   min-block-size: 0;
-  overflow: hidden;
 }
 
 .reader-workspace[data-reader-theme="light"] { background-color: #f8f4e9; }
@@ -55,7 +54,29 @@
   white-space: nowrap;
 }
 
-.reader-title p + p { font-size: 0.85rem; font-weight: 400; }
+.reader-title-details {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.reader-title-details > :is(span, button) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-position-status {
+  flex: 0 1 auto;
+  padding: 0.08rem 0.38rem;
+  border: 1px solid var(--app-primary-bg);
+  border-radius: 999px;
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+  font: 600 0.6875rem/1.3 system-ui, sans-serif;
+}
+.reader-title-details:has(.reader-position-status) .reader-author { flex: 0 4 auto; }
 
 .reader-header-controls,
 .reader-header-actions,
@@ -111,6 +132,17 @@
   white-space: nowrap;
 }
 
+.reader-save-snackbar {
+  display: grid;
+  gap: 0.5rem;
+  position: fixed;
+  inset-inline-start: 50%;
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  inline-size: min(32rem, calc(100% - 2rem));
+  z-index: 45;
+}
+
 .reader-feedback:not(.sr-only) {
   display: flex;
   flex-wrap: wrap;
@@ -120,11 +152,24 @@
   font-size: 0.75rem;
 }
 
-.reader-progress { flex: none; position: relative; z-index: 6; block-size: 0; pointer-events: none; }
-.reader-progress > div { block-size: 2px; background: var(--app-accent); }
+.reader-progress {
+  flex: none;
+  position: relative;
+  z-index: 21;
+  block-size: 3px;
+  pointer-events: none;
+}
+.reader-progress-track {
+  block-size: 100%;
+  background: color-mix(in srgb, var(--reader-control-ink) 15%, var(--reader-control-surface));
+  box-shadow: 0 3px 7px 1px rgb(12 10 9 / 22%);
+}
+.reader-progress-fill { block-size: 100%; background: var(--app-primary-bg, #805019); }
 
 .reader-stage {
   position: relative;
+  z-index: 0;
+  --reader-control-inset: 12px;
   --sidebar-width: min(21rem, 32%);
   display: flex;
   flex: 1;
@@ -132,12 +177,16 @@
   overflow: hidden;
 }
 
+.reader-stage[data-reader-loading] :is(.reader-contents-toggle, .reader-fit-rail, .reader-epub-turn) { visibility: hidden; }
+
+.reader-stage:has(> .reader-epub-stage) { overflow: clip; }
+
 .reader-stage[data-sidebar="left"] > .reader-surface { margin-inline-start: var(--sidebar-width); }
 .reader-stage[data-sidebar="right"] > .reader-surface { margin-inline-end: var(--sidebar-width); }
 
 .reader-surface { flex: 1; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
 .reader-scrollport { overflow: auto; scrollbar-gutter: stable; overflow-anchor: none; }
-.reader-scrollport:focus-visible, .reader-pdf-scrollport:focus-visible { outline-offset: -3px; }
+.reader-scrollport:focus-visible, .reader-epub-view:focus-visible { outline-offset: -3px; }
 
 .reader-contents-toggle,
 .reader-fit-rail {
@@ -150,8 +199,8 @@
 }
 
 .reader-contents-toggle {
-  inset-block-start: 0.75rem;
-  inset-inline-start: 0.75rem;
+  inset-block-start: var(--reader-control-inset);
+  inset-inline-start: var(--reader-control-inset);
   gap: 0.5rem;
   padding-inline: 0.75rem;
   font-size: 0.875rem;
@@ -259,16 +308,25 @@
 
 .reader-settings-panel {
   position: absolute;
-  inset-block-start: clamp(0.5rem, 12dvh, 6rem);
-  inset-inline-end: 0.5rem;
-  inline-size: min(21rem, calc(100% - 1rem));
-  max-block-size: calc(100% - clamp(0.5rem, 12dvh, 6rem) - 0.5rem);
+  z-index: 9;
+  inset-block-start: var(--reader-control-inset);
+  inset-inline-end: var(--reader-control-inset);
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2 * var(--reader-control-inset));
+  max-block-size: calc(100% - 2 * var(--reader-control-inset));
+  box-shadow: 0 4px 14px rgb(12 10 9 / 20%);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .reader-notice { flex: 1; min-block-size: 0; overflow-y: auto; padding: clamp(2rem, 9vh, 6rem) 1rem; text-align: center; }
-.reader-epub-stage { position: relative; display: flex; flex-direction: column; }
+.reader-epub-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* EPUB.js owns scrolling. Keep iframe focus from scrolling this outer wrapper. */
+  overflow: clip;
+}
 .reader-epub-view { flex: 1; min-block-size: 0; }
 .reader-epub-warning { padding: 0.375rem; background: #f4ecd8; color: #5b4636; text-align: center; font-size: 0.875rem; }
 
@@ -277,9 +335,8 @@
   inline-size: 40px;
   gap: 4px;
   padding: 3px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  inset-inline-end: 8px;
+  inset-block-start: var(--reader-control-inset);
+  inset-inline-end: calc(var(--reader-control-inset) + var(--reader-scrollbar-inset, 0px));
   border-radius: 999px;
 }
 
@@ -303,23 +360,7 @@
 }
 .reader-fit-rail .reader-fit-button:first-child { border-start-start-radius: 16px; border-start-end-radius: 16px; }
 .reader-fit-rail .reader-fit-button:last-child { border-end-start-radius: 16px; border-end-end-radius: 16px; }
-.reader-fit-rail .reader-fit-button::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  inset-inline-end: calc(100% + 8px);
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  border: 1px solid var(--reader-control-border);
-  border-radius: 6px;
-  padding: 0.3rem 0.55rem;
-  color: var(--reader-control-ink);
-  background: var(--reader-control-surface);
-  box-shadow: 0 2px 6px rgb(12 10 9 / 15%);
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-}
-.reader-fit-rail .reader-fit-button:is(:hover, :focus-visible)::after { opacity: 1; }
+.reader-fit-button:is(:hover, :focus-visible)::after { opacity: 1; }
 .reader-fit-button:is(:hover, [aria-pressed="true"]) { background: var(--reader-hover, #eee); }
 .reader-fit-button[aria-pressed="true"] {
   background: var(--app-primary-bg);
@@ -363,4 +404,436 @@
 [data-reader-theme="dark"] .reader-epub-view iframe {
   background: white;
   filter: invert(1) hue-rotate(180deg) brightness(0.9);
+}
+
+[data-reader-settings-toggle][aria-expanded="true"] {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+}
+.reader-epub-loading { pointer-events: none; color: var(--app-ink); }
+.reader-epub-view[data-loading="true"] iframe { visibility: hidden; }
+.reader-settings-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.875rem;
+  border-block-end: 1px solid var(--app-border);
+}
+.reader-settings-actions { display: flex; align-items: center; gap: 0.4rem; }
+.reader-settings-actions > button { min-block-size: 2rem; }
+.reader-settings-reset { padding-inline: 0.45rem; border-radius: 0.35rem; font-size: 0.75rem; font-weight: 600; }
+.reader-settings-reset:hover { background: var(--reader-hover); }
+.reader-settings-fields {
+  --reader-option-inset: 0.5rem;
+  display: grid;
+  gap: 0.95rem;
+  padding: 0.875rem;
+}
+.reader-setting-select, .reader-setting-group { min-inline-size: 0; }
+.reader-setting-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.45rem;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--app-ink);
+}
+.reader-setting-label svg { inline-size: 1rem; block-size: 1rem; }
+.reader-setting-select select, .reader-setting-options button {
+  min-block-size: 2rem;
+  padding: 0.2rem 0.45rem;
+  line-height: 1.2;
+  color: var(--app-ink);
+  background: var(--app-chrome);
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+.reader-setting-options button {
+  display: grid;
+  place-items: center;
+  font-size: clamp(0.625rem, 2.8vw, 0.8rem);
+  white-space: nowrap;
+  padding-inline: var(--reader-option-inset);
+}
+.reader-typeface-control { position: relative; }
+.reader-typeface-control select {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  padding-inline: var(--reader-option-inset) calc(0.875rem + 2 * var(--reader-option-inset));
+}
+.reader-typeface-control svg {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--reader-option-inset);
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.reader-setting-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  gap: 0.375rem;
+}
+.reader-setting-options button:hover { background: var(--app-bg); }
+.reader-setting-options button[aria-pressed="true"] {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+  border-color: var(--app-primary-bg);
+}
+
+.reader-prose[data-reading-width="narrow"] { max-inline-size: 54ch; }
+.reader-prose[data-reading-width="wide"] { max-inline-size: min(72ch, 88%); }
+
+.reader-epub-view { inline-size: 100%; margin-inline: auto; }
+.reader-epub-view[data-reading-width="narrow"] { max-inline-size: min(42rem, 76%); }
+.reader-epub-view[data-reading-width="wide"] { max-inline-size: min(66rem, 88%); }
+
+.reader-surface[data-reading-surface="sepia"] { background: #f4ecd8; }
+.reader-epub-stage[data-reading-surface="sepia"] iframe {
+  background: white;
+  filter: sepia(0.35) brightness(0.94);
+}
+
+.reader-epub-stage {
+  --epub-gutter: clamp(3.375rem, 5vw, 3.75rem);
+  padding-inline: var(--epub-gutter);
+}
+
+.reader-epub-stage[data-epub-mode="single"][data-epub-fixed="false"] { padding-inline: 0; }
+.reader-epub-stage[data-epub-mode="single"][data-epub-fixed="false"] .reader-epub-view { max-inline-size: none; }
+.reader-epub-stage[data-epub-fixed="false"] .epub-container { scrollbar-width: thin; }
+.reader-epub-stage[data-epub-mode="single"][data-epub-fixed="false"] .epub-container {
+  inline-size: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  direction: ltr !important;
+}
+.reader-epub-stage[data-epub-mode="spread"][data-epub-fixed="false"] .epub-container {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+}
+
+.reader-epub-turn {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inline-size: 2.5rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  background: var(--reader-control-surface);
+  color: var(--reader-control-ink);
+  border: 1px solid var(--reader-control-border);
+}
+
+.reader-epub-turn-previous { inset-inline-start: var(--reader-control-inset); }
+.reader-epub-turn-next { inset-inline-end: calc(var(--reader-control-inset) + var(--reader-scrollbar-inset, 0px)); }
+.reader-epub-turn:disabled { opacity: 0.45; }
+.reader-stage[data-sidebar="right"] .reader-text-rail { inset-inline-end: calc(var(--sidebar-width) + var(--reader-control-inset)); }
+.reader-prose[data-reading-width="full"] { max-inline-size: none; }
+
+.reader-chapter-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2rem;
+  padding-inline: 0.5rem;
+  color: var(--reader-control-ink);
+  font: 700 0.75rem/1 var(--font-sans, sans-serif);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reader-chapter-detail::after {
+  content: "";
+  block-size: 1.125rem;
+  margin-inline-start: 0.375rem;
+  border-inline-end: 1px solid var(--reader-control-border);
+}
+.reader-chapter-detail svg { inline-size: 0.9rem; block-size: 0.9rem; color: var(--app-primary-bg); }
+
+.reader-progress::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+  pointer-events: auto;
+}
+.reader-progress-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: auto;
+}
+.reader-progress-marker-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid var(--app-primary-bg);
+  border-radius: inherit;
+  background: var(--reader-control-surface);
+  color: var(--app-primary-bg);
+  font: 700 8px/1 var(--font-sans, sans-serif);
+  font-variant-numeric: tabular-nums;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.reader-progress-saved .reader-progress-marker-face,
+.reader-progress-cluster .reader-progress-marker-face {
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--app-primary-bg) 35%, transparent);
+}
+.reader-progress-marker-face svg {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, calc(-50% + 0.4px));
+  inline-size: 9px;
+  block-size: 9px;
+  stroke-width: 1.75;
+}
+.reader-progress-dot .reader-progress-marker-face {
+  background: var(--app-primary-bg);
+}
+.reader-progress-dot svg { visibility: hidden; }
+.reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible)) .reader-progress-dot .reader-progress-marker-face {
+  background: var(--reader-control-surface);
+}
+.reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible)) .reader-progress-dot svg { visibility: visible; }
+.reader-progress-marker:is(:hover, :focus-visible) { z-index: 2; }
+.reader-progress-marker:not(.reader-progress-dot):is(:hover, :focus-visible) .reader-progress-marker-face {
+  transform: scale(1.125);
+}
+.reader-progress-cluster {
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 24px;
+  block-size: 24px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  z-index: 1;
+}
+.reader-progress-cluster[data-open="true"] { z-index: 3; }
+.reader-progress-cluster > .reader-progress-marker {
+  position: relative;
+  inset: auto;
+  transform: none;
+}
+.reader-progress-cluster[data-open="true"] .reader-progress-marker-face { transform: scale(1.125); }
+.reader-progress-popover {
+  position: absolute;
+  inset-block-start: 100%;
+  padding-block-start: 5px;
+}
+.reader-progress-popover-body {
+  display: grid;
+  gap: 2px;
+  max-block-size: min(14rem, 45dvh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--reader-control-border);
+  border-radius: 6px;
+  color: var(--reader-control-ink);
+  background: var(--reader-control-surface);
+  box-shadow: 0 2px 6px rgb(12 10 9 / 15%);
+  font: 0.75rem/1.25 var(--font-sans, sans-serif);
+}
+.reader-progress-popover button {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  text-align: start;
+}
+.reader-progress-popover button:is(:hover, :focus-visible, [aria-current="location"]) {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+}
+.reader-progress-saved, .reader-progress-cluster {
+  inset-block-start: calc(50% + 16px);
+}
+.reader-progress-saved::before, .reader-progress-cluster::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-start: calc(50% - 0.5px);
+  inline-size: 1px;
+  block-size: 12px;
+  background: var(--app-primary-bg);
+  pointer-events: none;
+}
+.reader-progress-dot { z-index: 2; }
+.reader-progress-dot .reader-progress-marker-face {
+  inline-size: 7px;
+  block-size: 7px;
+}
+.reader-progress-dot .reader-progress-marker-face {
+  z-index: 1;
+  transition: inline-size 150ms ease, block-size 150ms ease, background-color 150ms ease;
+}
+.reader-progress:is(:hover, :has(.reader-progress-marker:focus-visible))
+  .reader-progress-dot .reader-progress-marker-face {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.reader-progress-dot[aria-pressed="true"] > .ui-tooltip[data-placement="below"] {
+  inset-block-start: calc(100% + 16px);
+}
+.reader-progress-pulse {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: 18px;
+  block-size: 18px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.reader-progress-pulse i {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--app-primary-bg);
+  border-radius: 50%;
+  opacity: 0;
+  animation: reader-progress-pulse 2.4s infinite cubic-bezier(0.36, 0.11, 0.32, 1);
+}
+.reader-progress-pulse i:nth-child(2) { animation-delay: -1.8s; }
+.reader-progress-pulse i:nth-child(3) { animation-delay: -1.2s; }
+.reader-progress-pulse i:nth-child(4) { animation-delay: -0.6s; }
+@keyframes reader-progress-pulse {
+  from { opacity: 0.7; transform: scale(0.42); }
+  to { opacity: 0; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-progress-marker-face,
+  .reader-progress-dot .reader-progress-marker-face { transition: none; }
+  .reader-progress-pulse i { animation: none; }
+  .reader-progress-pulse i:first-child { opacity: 0.65; }
+}
+
+.reader-loading {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-block-size: 0;
+  inline-size: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  background: var(--app-bg);
+  color: var(--app-ink);
+}
+.reader-loading-overlay { position: absolute; inset: 0; z-index: 12; }
+.reader-loading .startup-circle { width: min(65cqmin, 410px); height: auto; aspect-ratio: 1; }
+.reader-loading .startup-circle.outer { width: min(80cqmin, 520px); }
+.reader-loading .reader-loading-logo { display: block; width: clamp(2.5rem, 14cqmin, 6rem); height: auto; }
+.reader-loading-message {
+  margin-block-start: clamp(0.5rem, 3cqmin, 1.25rem);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--app-muted);
+}
+
+.reader-epub-stage[data-reading-surface="light"],
+.reader-epub-stage[data-reading-surface="light"] iframe { background: #fff; }
+.reader-epub-stage[data-reading-surface="dark"] { background: #000; }
+
+.reader-stage[data-progress-rail][data-sidebar="right"] > .reader-surface { margin-inline-end: 0; }
+.reader-stage[data-sidebar="right"] > .reader-progress-rail { margin-inline-end: var(--sidebar-width); }
+.reader-stage[data-progress-rail] :is(.reader-scrollport, .reader-epub-stage[data-epub-mode="single"] .epub-container) {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+@supports selector(::-webkit-scrollbar) {
+  .reader-stage[data-progress-rail] .reader-pdf-scrollport { scrollbar-width: auto; scrollbar-color: auto; }
+  .reader-stage[data-progress-rail] .reader-pdf-scrollport::-webkit-scrollbar:vertical { width: 0; }
+  .reader-stage[data-progress-rail] .reader-pdf-scrollport::-webkit-scrollbar:horizontal { height: 5px; }
+  .reader-stage[data-progress-rail] .reader-pdf-scrollport::-webkit-scrollbar-thumb { background: var(--reader-control-border); }
+}
+
+.reader-progress-rail {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 34px;
+  min-block-size: 0;
+  color: var(--reader-control-ink);
+  background: var(--reader-control-surface);
+}
+.reader-progress-rail-track {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 6px;
+  inline-size: 4px;
+  background: var(--reader-control-border);
+  pointer-events: none;
+}
+.reader-progress-rail-track > div {
+  background: var(--app-primary-bg);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--app-primary-bg) 35%, transparent);
+}
+.reader-progress-rail > input {
+  position: absolute;
+  top: 0;
+  right: 0;
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: ltr;
+  width: 16px;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.reader-progress-rail > input::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 2px;
+  background: var(--app-primary-bg);
+}
+.reader-progress-rail > input::-moz-range-thumb {
+  width: 8px;
+  height: 2px;
+  border: 0;
+  background: var(--app-primary-bg);
+}
+.reader-progress-rail-marker {
+  position: absolute;
+  inset-inline-start: 0;
+  transform: translateY(-50%);
+}
+.reader-progress-rail-marker > button {
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 22px;
+  border-radius: 50%;
+}
+.reader-progress-rail-marker > button:is(:hover, :focus-visible, [aria-expanded="true"]) .reader-progress-marker-face {
+  background: var(--app-primary-bg);
+  color: var(--app-primary-ink);
+}
+.reader-progress-rail-marker:has([aria-expanded="true"]) { z-index: 1; }
+.reader-progress-rail-marker > .reader-progress-popover-body {
+  position: absolute;
+  inset-inline-end: calc(100% + 4px);
+  inset-block-start: 0;
+  inline-size: 12rem;
+}
+.reader-progress-rail-marker > .reader-progress-popover-body[data-align="end"] {
+  inset-block: auto 0;
+}
+.reader-stage[data-progress-rail] > .reader-text-rail {
+  inset-inline-end: calc(34px + var(--reader-control-inset));
+}
+.reader-stage[data-progress-rail][data-sidebar="right"] > .reader-text-rail {
+  inset-inline-end: calc(34px + var(--sidebar-width) + var(--reader-control-inset));
 }

@@ -6,12 +6,8 @@
   --discover-muted: var(--app-muted);
   --discover-gold: var(--app-accent);
   --discover-tint: var(--app-soft);
-  --discover-pick-shadow: color-mix(in srgb, var(--app-accent) 24%, transparent);
+  --discover-pick-shadow: color-mix(in srgb, var(--app-primary-bg) 24%, transparent);
   color: var(--discover-ink);
-}
-
-:root[data-app-theme="dark"] .discover-page {
-  --discover-pick-shadow: color-mix(in srgb, var(--app-ink) 14%, transparent);
 }
 
 .discover-page {
@@ -305,7 +301,7 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  scroll-padding-inline: 0.85rem;
+  scroll-padding-inline: 1.6rem;
 }
 
 .discover-rail::-webkit-scrollbar, .discover-feature-track::-webkit-scrollbar { display: none; }
@@ -315,7 +311,7 @@
   width: max-content;
   min-width: 100%;
   gap: calc(0.65rem + 2px);
-  padding: 0.8rem 0.85rem 1.55rem;
+  padding: 1.35rem 1.6rem 2.65rem;
 }
 
 .discover-rail-track > * { scroll-snap-align: start; }
@@ -548,7 +544,7 @@
 .discover-details-summary { margin-top: 0.85rem; font: 1.04rem/1.45 var(--font-serif); }
 
 @media (min-width: 761px) {
-  .discover-feature-viewport { overflow: clip; }
+  .discover-feature-viewport { overflow: clip; overflow-clip-margin: 2rem; }
 
   .discover-feature-track {
     display: block;
@@ -590,7 +586,7 @@
     --mobile-pick-width: min(57vw, 15rem);
     justify-content: flex-start;
     gap: calc(0.6rem + 2px);
-    padding: 1rem calc(50% - var(--mobile-pick-width) / 2);
+    padding: 1.6rem calc(50% - var(--mobile-pick-width) / 2) 2.4rem;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;

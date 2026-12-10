@@ -5,6 +5,7 @@ import type { ReadingStatus, ReadingStatusAction } from '@/domain/reading-status
 import { QueryCache } from './query-cache.ts';
 import { MutationGate } from './mutation-gate.ts';
 import type { DocumentSummary, BookmarkSummary } from '@/domain/document-summary';
+import { locationKey, type BookmarkLocation, type LocationBookmark, type LocationBookmarkRepository } from '../../domain/location-bookmarks.ts';
 import { selectLibraryDocuments } from '../../lib/libraryDocuments.ts';
 
 export type ToggleResult = ServiceResult<{ selected: boolean }>;
@@ -13,6 +14,7 @@ export class AccountDataStore {
   readonly readingStatuses: QueryCache<{ documentId: string; status: ReadingStatus }[]>;
   readonly documents: QueryCache<DocumentSummary[]>;
   readonly catalog: QueryCache<DocumentSummary[]>;
+  readonly locationBookmarks: QueryCache<LocationBookmark[]>;
   readonly bookmarks: QueryCache<BookmarkSummary[]>;
   readonly readingList: QueryCache<BookmarkSummary[]>;
   readonly locked: QueryCache<DocumentSummary[]>;
@@ -20,10 +22,12 @@ export class AccountDataStore {
   private content = new Map<string, QueryCache<Document | null>>();
   private disposed = false;
   readonly userId: string;
+  private readonly bookmarkRepository?: LocationBookmarkRepository;
   private readonly repository: UserDataRepository;
   private readonly forgetProgress: (id: string) => void;
-  constructor(userId: string, repository: UserDataRepository, forgetProgress: (id: string) => void = () => {}) {
-    this.userId = userId; this.repository = repository; this.forgetProgress = forgetProgress;
+  constructor(userId: string, repository: UserDataRepository, forgetProgress: (id: string) => void = () => {},
+    bookmarkRepository?: LocationBookmarkRepository) {
+    this.userId = userId; this.repository = repository; this.forgetProgress = forgetProgress; this.bookmarkRepository = bookmarkRepository;
     this.readingStatuses = new QueryCache([], signal => repository.listReadingStatuses(signal));
     this.locked = new QueryCache<DocumentSummary[]>([], signal => repository.listLocked(signal));
     const references = (table: Collection) => new QueryCache<BookmarkSummary[]>([], async signal => {
@@ -31,6 +35,7 @@ export class AccountDataStore {
       return rows.map(reference => ({ ...reference, document: reference.document ?? locked.find(d => d.id === reference.document_id) }));
     });
     this.catalog = new QueryCache<DocumentSummary[]>([], signal => repository.listCatalog(signal));
+    this.locationBookmarks = new QueryCache<LocationBookmark[]>([], signal => bookmarkRepository?.list(signal) ?? Promise.resolve([]));
     this.bookmarks = references('bookmarks'); this.readingList = references('reading_list');
     this.documents = new QueryCache<DocumentSummary[]>([], async signal => {
       const [docs, memberships, locked] = await Promise.all([repository.listDocuments(signal), repository.listMembershipIds(signal), this.locked.load()]);
@@ -69,6 +74,25 @@ export class AccountDataStore {
       });
     } catch (error) { return { ok: false, error: toServiceError(error) }; }
   }
+  async saveLocation(documentId: string, location: BookmarkLocation) {
+    return this.mutations.run(`save-location:${documentId}:${locationKey(location)}`, async () => {
+      this.assertActive();
+      if (!this.bookmarkRepository) throw new Error('Bookmarks are unavailable.');
+      const result = await this.bookmarkRepository.save(documentId, location);
+      this.assertActive();
+      this.locationBookmarks.invalidate();
+      return result;
+    });
+  }
+  async removeLocation(id: string) {
+    return this.mutations.run(`remove-location:${id}`, async () => {
+      this.assertActive();
+      if (!this.bookmarkRepository) throw new Error('Bookmarks are unavailable.');
+      await this.bookmarkRepository.remove(id);
+      this.assertActive();
+      this.locationBookmarks.invalidate();
+    });
+  }
   async changeReadingStatus(id: string, action: ReadingStatusAction) {
     return this.mutations.run(`reading-status:${id}:${action}`, async () => {
       this.assertActive();
@@ -90,7 +114,7 @@ export class AccountDataStore {
   refresh = async () => {
     this.assertActive(); this.locked.invalidate();
     const results = await Promise.allSettled([
-      this.documents.load(true), this.bookmarks.load(true), this.readingStatuses.load(true),
+      this.documents.load(true), this.readingStatuses.load(true),
     ]);
     if (results.some(r => r.status === 'rejected')) throw new Error('Some collections could not refresh. Please retry.');
   };
@@ -103,6 +127,7 @@ export class AccountDataStore {
   changedDocument(id: string, deleted = false) {
     if (this.disposed) return;
     this.content.get(id)?.dispose(); this.content.delete(id);
+    this.locationBookmarks.invalidate();
     if (deleted) {
       this.readingStatuses.invalidate();
       if (this.documents.hasData()) this.documents.set(this.documents.getSnapshot().data.filter(d => d.id !== id));
@@ -120,6 +145,7 @@ export class AccountDataStore {
   }
   dispose() {
     this.readingStatuses.dispose();
+    this.locationBookmarks.dispose();
     this.disposed = true; this.catalog.dispose(); this.documents.dispose(); this.bookmarks.dispose(); this.readingList.dispose(); this.locked.dispose();
     this.content.forEach(query => query.dispose()); this.content.clear(); this.mutations.dispose();
   }

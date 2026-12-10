@@ -1,11 +1,12 @@
 import { AccountDataStore } from '@/features/data';
 import { createUserDataRepository } from '@/infrastructure/supabase/user-data-repository';
+import { createLocationBookmarkRepository } from '@/infrastructure/supabase/location-bookmarks';
 import { getProgressStore, discardProgressStore, retryAccountProgress, flushAccountProgress } from '@/app/progress-runtime';
 
 const stores = new Map<string, AccountDataStore>();
 export function getAccountStore(userId: string) {
   if (activeUser !== userId) return undefined;
-  let store = stores.get(userId); if (!store) { store = new AccountDataStore(userId, createUserDataRepository(userId), id => getProgressStore(userId).coordinator.forget(id)); stores.set(userId, store); } return store;
+  let store = stores.get(userId); if (!store) { store = new AccountDataStore(userId, createUserDataRepository(userId), id => getProgressStore(userId).coordinator.forget(id), createLocationBookmarkRepository(userId)); stores.set(userId, store); } return store;
 }
 export function cachedAccountStore(userId: string) { return stores.get(userId); }
 export function activeAccountStore() { return activeUser ? stores.get(activeUser) : undefined; }

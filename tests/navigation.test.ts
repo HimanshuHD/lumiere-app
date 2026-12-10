@@ -55,3 +55,14 @@ test('My Library search and category round trip without changing the reading sta
   assert.deepEqual(parseBrowserRoute('/', '', '/', false, '?status=reading&search=Space+%26+time&category=Science'), route);
   assert.equal(safeReturnPath('/preview/?search=Space&category=unknown', '/preview/'), '/preview/?search=Space');
 });
+
+test('private bookmark routes round trip on Pages and through a safe sign-in return', () => {
+  const bookmarkId = '81000000-0000-4000-8000-000000000002';
+  const route = { kind: 'reader', documentId: id, bookmarkId } as const;
+  const path = routePath(route);
+  assert.deepEqual(parseBrowserRoute('/preview/', '#' + path, '/preview/', true), route);
+  assert.deepEqual(parseRoute(path), route);
+  assert.equal(safeReturnPath(path), path);
+  assert.equal(parseRoute(path.replace(bookmarkId, 'invalid')).kind, 'not-found');
+  assert.throws(() => routePath({ ...route, bookmarkId: '..' }));
+});

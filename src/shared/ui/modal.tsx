@@ -15,8 +15,9 @@ export function Modal({label, onClose, className = '', children}: {
     if (locks++ === 0) { previousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
     dialog.showModal();
     window.dispatchEvent(new Event('lumiere:dialog-change'));
-    const initial = dialog.querySelector<HTMLElement>('[data-dialog-initial-focus], h1, h2, h3') ?? dialog;
-    if (!initial.hasAttribute('tabindex')) initial.tabIndex = -1;
+    const initial = dialog.querySelector<HTMLElement>('[data-dialog-initial-focus]')
+      ?? dialog.querySelector<HTMLElement>('h1, h2, h3') ?? dialog;
+    if (initial.tabIndex < 0 && !initial.hasAttribute('tabindex')) initial.tabIndex = -1;
     initial.focus({preventScroll:true});
     const containTab = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || event.defaultPrevented) return;

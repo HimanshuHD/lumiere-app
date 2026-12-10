@@ -25,15 +25,13 @@ const errors=[],audits=[];const origin=`http://127.0.0.1:${server.httpServer.add
 let page;
 try{
  const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true});
- await context.addInitScript(({userId})=>{if(!sessionStorage.getItem('a11y-initialized')){localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}}}));sessionStorage.setItem('a11y-initialized','yes');}},{userId});
- let bookmarks=[];
+ await context.addInitScript(({userId})=>{if(window!==window.top || location.protocol==='about:')return;if(!sessionStorage.getItem('a11y-initialized')){localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}}}));sessionStorage.setItem('a11y-initialized','yes');}},{userId});
  await context.route(`${api}/**`,async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
   if(path.endsWith('/logout'))return route.fulfill({status:204});
   if(path.endsWith('/profiles'))data={full_name:'Accessibility QA',avatar_url:null};
   else if(path.endsWith('/document_library_memberships'))data=docs.map(doc=>({document_id:doc.id}));
   else if(path.endsWith('/documents')){const id=url.searchParams.get('id')?.replace('eq.','');data=url.searchParams.get('select')==='*'?docs.filter(d=>d.id===id):docs.map(({chapters,...d})=>d);}
-  else if(path.endsWith('/bookmarks')){if(req.method()==='POST'){data={id:'bookmark',document_id:body.document_id,user_id:userId,created_at:'2026-11-04'};bookmarks=[data];}else data=bookmarks.map(row=>({...row,document:docs.find(d=>d.id===row.document_id)}));}
   else if(path.endsWith('/functions/v1/opds-fetch'))data={title:'Test catalog',books:[],count:0};
   else if(path.endsWith('/rpc/save_reading_position'))data={accepted:true,row:{id:'position',user_id:userId,document_id:body.p_document_id,position:body.p_position,chapter_index:body.p_chapter_index,scroll_percent:body.p_scroll_percent,revision:1,mutation_id:body.p_mutation_id,updated_at:'2026-11-04'}};
   await route.fulfill({json:data});
@@ -44,20 +42,50 @@ try{
  async function go(path){await page.goto(origin+path,{waitUntil:'domcontentloaded'});await page.locator('#root[inert]').waitFor({state:'detached'});}
  await go('/');await page.getByRole('button',{name:'Accessibility QA',exact:true}).waitFor();await scan('library');
  const open=page.getByRole('button',{name:`Open ${docs[0].title}`,exact:true}).last();await open.focus();await page.keyboard.press('Enter');
- await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();await scan('reader-light');
+ await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();await scan('reader-light');
+ const bookmarkToggle=page.getByRole('button',{name:'Bookmarks',exact:true});
+ await bookmarkToggle.focus();await page.keyboard.press('Enter');
+ await page.getByRole('complementary',{name:'Bookmarks',exact:true}).waitFor();
+ await scan('reader-bookmarks');
+ await page.keyboard.press('Escape');
+ assert.equal(await bookmarkToggle.evaluate(button=>button===document.activeElement),true);
  await page.getByRole('button',{name:'Reader settings',exact:true}).focus();await page.keyboard.press('Enter');
- await page.getByRole('dialog',{name:'Reader settings',exact:true}).waitFor();await scan('reader-settings');
- await page.getByRole('combobox',{name:'App theme',exact:true}).selectOption('dark');await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='dark');await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(28, 25, 23)');await page.getByRole('button',{name:'small',exact:true}).hover();await scan('reader-settings-dark-hover');await page.keyboard.press('Escape');await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(28, 25, 23)');await scan('reader-dark');
- await page.getByRole('button',{name:'Reader settings',exact:true}).click();await page.getByRole('combobox',{name:'App theme',exact:true}).selectOption('system');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='light');
+ const readerSettings = page.getByRole('dialog',{name:'Reader settings',exact:true});
+ await readerSettings.waitFor();
+ assert.equal(await readerSettings.getAttribute('aria-modal'), null);
+ assert.equal(await page.getByRole('button',{name:'Reader settings',exact:true}).getAttribute('aria-expanded'), 'true');
+ await scan('reader-settings');
+ await readerSettings.getByRole('button',{name:'Spacious',exact:true}).click();
+ assert.equal(await readerSettings.getByRole('button',{name:'Spacious',exact:true}).getAttribute('aria-pressed'), 'true');
+ await readerSettings.getByRole('button',{name:'Reset reader settings',exact:true}).click();
+ assert.equal(await readerSettings.getByRole('button',{name:'Comfortable (default)',exact:true}).getAttribute('aria-pressed'), 'true');
+ // The settings panel does not intercept pointer actions outside it.
+ await page.getByRole('region',{name:'Reading area',exact:true}).click({position:{x:20,y:150}});
+ await readerSettings.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Switch to dark reader theme',exact:true}).click();
+ await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='dark');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('main > div')).backgroundColor==='rgb(28, 25, 23)');
+ await page.getByRole('button',{name:'Reader settings',exact:true}).click();
+ await page.getByRole('button',{name:'Small',exact:true}).hover();
+ await scan('reader-settings-dark-hover');
+ await page.keyboard.press('Escape');
+ await scan('reader-dark');
+ await page.getByRole('button',{name:'Switch to light reader theme',exact:true}).click();
+ await page.waitForFunction(()=>document.documentElement.dataset.appTheme==='light');
  await page.getByRole('button',{name:'Open contents',exact:true}).click();await page.getByRole('complementary',{name:'Contents',exact:true}).waitFor();await scan('contents');await page.keyboard.press('Escape');
  assert.equal(await page.getByRole('button',{name:'Open contents',exact:true}).evaluate(e=>e===document.activeElement),true);
  const focusMode = page.getByRole('button', { name: 'Enter fullscreen', exact: true });
  const leaveFocus = page.getByRole('button', { name: 'Exit fullscreen', exact: true });
  const contents = page.getByRole('button', { name: 'Open contents', exact: true });
- const normalizedPosition = expected => {
+ const anchor = await page.evaluate(() => {
+   const paragraphs = document.querySelectorAll('[data-reading-paragraph]');
+   return { index: Math.floor(paragraphs.length / 2), fraction: 0.3 };
+ });
+ const atReadingAnchor = ({ index, fraction }) => {
    const scrollport = document.querySelector('.reader-scrollport');
-   const position = scrollport.scrollTop / (scrollport.scrollHeight - scrollport.clientHeight);
-   return expected === undefined ? position : Math.abs(position - expected) < 0.02;
+   const paragraph = scrollport.querySelectorAll('[data-reading-paragraph]')[index].getBoundingClientRect();
+   const offset = scrollport.getBoundingClientRect().top - paragraph.top;
+   return Math.abs(offset - paragraph.height * fraction) <= 2;
  };
  const header = page.getByRole('banner');
  const readingArea = page.getByRole('region', { name: 'Reading area' });
@@ -67,34 +95,39 @@ try{
  const sidebar = page.getByRole('complementary', { name: 'Contents', exact: true });
  assert.equal(await header.count(), 1);
  assert.equal(await header.getByRole('button', { name: 'Library', exact: true }).count(), 0);
- await readingArea.evaluate(element => {
-   element.scrollTo({ top: (element.scrollHeight - element.clientHeight) / 2, behavior: 'instant' });
+ await readingArea.evaluate((element, { index, fraction }) => {
+   const paragraph = element.querySelectorAll('[data-reading-paragraph]')[index].getBoundingClientRect();
+   const offset = paragraph.top - element.getBoundingClientRect().top;
+   element.scrollTo({ top: element.scrollTop + offset + paragraph.height * fraction, behavior: 'instant' });
+ }, anchor);
+ await page.waitForFunction(() => {
+   const progress = document.querySelector('[role="progressbar"][aria-label="Reading progress"]');
+   return Number(progress?.getAttribute('aria-valuenow')) > 0;
  });
- await page.waitForFunction(() => parseFloat(document.querySelector('.reader-progress > div').style.width) > 0);
- const position = await page.evaluate(normalizedPosition);
+ await page.waitForFunction(atReadingAnchor, anchor);
  await contents.click();
  await sidebar.waitFor();
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert(await readingArea.evaluate(element => element.clientWidth) < closedWidth);
  assert.equal(await header.evaluate(element => element.getBoundingClientRect().top), headerTop);
  assert(await page.evaluate(() => window.scrollY === 0 && document.documentElement.scrollHeight <= innerHeight));
  await page.keyboard.press('Escape');
  await contents.waitFor();
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert.equal(await readingArea.evaluate(element => element.clientWidth), closedWidth);
  await focusMode.focus();
  await page.keyboard.press('Enter');
  await leaveFocus.waitFor();
  assert.equal(await header.isVisible(), true);
  assert.equal(await header.getByRole('button', { name: 'Book actions' }).count(), 0);
- assert(await page.evaluate(normalizedPosition, position));
+ await page.waitForFunction(atReadingAnchor, anchor);
  await leaveFocus.click();
  await focusMode.waitFor();
  assert(await focusMode.evaluate(element => element === document.activeElement));
- assert(await page.evaluate(normalizedPosition, position));
+ await page.waitForFunction(atReadingAnchor, anchor);
  await page.setViewportSize({ width: 320, height: 640 });
  // Chromium can report the new viewport before the reader's resize observer restores its scroll.
- await page.waitForFunction(normalizedPosition, position);
+ await page.waitForFunction(atReadingAnchor, anchor);
  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
  assert(await header.locator('.brand-logo').isVisible());
  assert.equal((await header.boundingBox()).height, 56);

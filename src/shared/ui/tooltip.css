@@ -1,0 +1,33 @@
+.ui-tooltip {
+  position: absolute;
+  z-index: 2;
+  inline-size: max-content;
+  max-inline-size: min(15rem, calc(100vw - 1rem));
+  border: 1px solid var(--reader-control-border, var(--app-border));
+  border-radius: 6px;
+  padding: 0.3rem 0.55rem;
+  color: var(--reader-control-ink, var(--app-ink));
+  background: var(--reader-control-surface, var(--app-chrome));
+  box-shadow: 0 2px 6px rgb(12 10 9 / 15%);
+  font: 0.75rem/1.25 var(--font-sans, sans-serif);
+  text-align: start;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ui-tooltip[data-placement="left"] {
+  inset-inline-end: calc(100% + 8px);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+
+.ui-tooltip[data-placement="below"] {
+  inset-block-start: calc(100% + 7px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+}
+.ui-tooltip[data-placement="below"][data-align="start"] { inset-inline-start: 0; transform: none; }
+.ui-tooltip[data-placement="below"][data-align="end"] { inset-inline-start: auto; inset-inline-end: 0; transform: none; }
+
+button:is(:hover, :focus-visible) > .ui-tooltip { opacity: 1; visibility: visible; }

@@ -5,10 +5,10 @@ import { DOCUMENT_CATEGORIES } from '@/domain/documents';
 import { readingProgressPercent as getProgressPercent } from '@/lib/readingProgressPercent';
 import { DemoBadge } from '@/components/DemoBadge';
 import { useState, useMemo } from 'react';
-import { Search, Clock, BookMarked, Play, Star, Sparkles, User, FileText, Hash, X, Download, ChevronRight } from 'lucide-react';
+import { Search, Clock, Play, Star, Sparkles, User, FileText, Hash, X, Download, ChevronRight } from 'lucide-react';
 import type { ReadingProgress } from '@/domain/documents';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
-import { useBookmarks, useReadingProgress, useReadingStatuses } from '@/hooks/useData';
+import { useReadingProgress, useReadingStatuses } from '@/hooks/useData';
 import { ReadingStatusControl } from '@/components/ReadingStatusControl';
 import { DocumentCover } from '@/components/DocumentCover';
 import { DocumentFileLink } from '@/components/DocumentFileLink';
@@ -35,7 +35,6 @@ export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter
   search, onSearch, activeCategory, onCategory }: LibraryProps) {
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
   const { user } = useAuth();
-  const { isBookmarked } = useBookmarks();
   const { progress, loading: progressLoading, getProgress } = useReadingProgress();
 
   const statuses = useReadingStatuses();
@@ -403,7 +402,6 @@ export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter
       {/* Document Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
         {filtered.map((doc) => {
-          const bookmarked = isBookmarked(doc.id);
           const prog = getProgress(doc.id);
           const totalPercent = getProgressPercent(doc, prog);
           const locked = isDocumentLockedForUser(doc, user?.id);
@@ -421,11 +419,6 @@ export function Library({ documents, loading, onOpenDoc, onViewAll, statusFilter
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                 {locked && <DocumentAccessNotice overlay catalogBlocked={doc.catalogBlocked} />}
-                {bookmarked && (
-                  <div className="collection-marker absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center shadow-md">
-                    <BookMarked aria-hidden="true" className="w-3.5 h-3.5 text-amber-700" />
-                  </div>
-                )}
                 {totalPercent > 0 && (
                   <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/20">
                     <div className="collection-progress h-full" style={{ width: `${totalPercent}%` }} />

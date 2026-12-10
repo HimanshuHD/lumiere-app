@@ -1,7 +1,7 @@
 // Actual application, synthetic accounts and mocked Supabase. No external account is accessed.
 import assert from 'node:assert/strict';
 import { launchBrowser } from './diagnostics.mjs';
-import { epub, longMixedPdf, outlinedPdf, pdf } from './fixtures.mjs';
+import { epub, fixedLayoutEpub, longMixedPdf, outlinedPdf, pdf } from './fixtures.mjs';
 import { createServer, build, preview } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ const a='81000000-0000-4000-8000-000000000001', b='81000000-0000-4000-8000-00000
 const id='82000000-0000-4000-8000-000000000001', hidden='82000000-0000-4000-8000-000000000002', denied='82000000-0000-4000-8000-000000000003';
 const pdfId='82000000-0000-4000-8000-000000000004', epubId='82000000-0000-4000-8000-000000000005';
 const outlinedId='82000000-0000-4000-8000-000000000006';
+const fixedEpubId='82000000-0000-4000-8000-000000000008';
 const longPdfId='82000000-0000-4000-8000-000000000007';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
@@ -23,6 +24,7 @@ const errors=[];
 async function pageFor(server,base,account=a) {
   const context=await browser.newContext({viewport:{width:1280,height:900}});
   await context.addInitScript(({initial})=>{
+    if(window!==window.top || location.protocol==='about:')return;
     if(!sessionStorage.getItem('qa-initialized')){
       if(initial)localStorage.setItem('sb-127-auth-token',JSON.stringify(initial));
       sessionStorage.setItem('qa-initialized','yes');
@@ -30,6 +32,7 @@ async function pageFor(server,base,account=a) {
   },{initial:account?session(account):null});
   const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
   const progressByDocument = new Map();
+  state.bookmarks = [];
   await context.route(`${api}/**`,async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON();let data=[];
     const requestAccount=req.headers().authorization==='Bearer token-b'?b:a;
@@ -46,6 +49,7 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/reader-outlined.pdf'))return route.fulfill({contentType:'application/pdf',body:outlinedPdf});
     else if(path.endsWith('/reader-long.pdf'))return route.fulfill({contentType:'application/pdf',body:longMixedPdf});
     else if(path.endsWith('/reader-fixture.pdf'))return route.fulfill({contentType:'application/pdf',body:pdf});
+    else if(path.endsWith('/reader-fixed.epub'))return route.fulfill({contentType:'application/epub+zip',body:fixedLayoutEpub});
     else if(path.endsWith('/reader-fixture.epub'))return route.fulfill({contentType:'application/epub+zip',body:epub});
     else if(path.endsWith('/documents')){
       const target=url.searchParams.get('id')?.replace('eq.','');
@@ -54,14 +58,29 @@ async function pageFor(server,base,account=a) {
         if(state.hold){state.pending.push({route,target});return;}
         if(state.fail)return route.fulfill({status:503,json:{message:'Temporary outage'}});
         if(target===denied)return route.fulfill({status:403,json:{code:'42501',message:'Private detail must not be displayed'}});
-        if (target === pdfId || target === epubId || target === outlinedId || target === longPdfId) {
-          const format = target === epubId ? 'epub' : 'pdf';
+        if (target === pdfId || target === epubId || target === outlinedId || target === longPdfId || target === fixedEpubId) {
+          const format = target === epubId || target === fixedEpubId ? 'epub' : 'pdf';
           data = [{ ...doc, id: target, title: format.toUpperCase() + ' workspace fixture',
-            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : target === longPdfId ? '/reader-long.pdf' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
+            file_format: format, file_url: api + (target === outlinedId ? '/reader-outlined.pdf' : target === longPdfId ? '/reader-long.pdf' : target === fixedEpubId ? '/reader-fixed.epub' : '/reader-fixture.' + format), chapters: [], chapter_count: 0 }];
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
       }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
+    }else if(path.endsWith('/reading_location_bookmarks')){
+      if(req.method()==='POST'){
+        state.bookmarks.unshift({ id:crypto.randomUUID(), user_id:requestAccount, location_version:1,
+          created_at:new Date().toISOString(), pdf_page:null, epub_cfi:null,
+          txt_chapter_index:null, txt_chapter_progress:null, ...body });
+        return route.fulfill({status:201,body:''});
+      }
+      if(req.method()==='DELETE'){
+        state.bookmarks=state.bookmarks.filter(row=>row.user_id!==requestAccount || url.searchParams.get('id')!==`eq.${row.id}`);
+        return route.fulfill({status:204});
+      }
+      if (state.bookmarkGate) await state.bookmarkGate;
+      data=state.bookmarks.filter(row=>row.user_id===requestAccount).map(row=>({
+        ...row, document: {...doc, id:row.document_id, title:row.format.toUpperCase()+' workspace fixture', file_format:row.format},
+      }));
     }else if(path.endsWith('/reading_progress')){
       data = [...progressByDocument.values()].filter(row => row.user_id === requestAccount);
     }else if(path.endsWith('/rpc/save_reading_position')){
@@ -156,8 +175,10 @@ try{
   assert(await pdfArea.evaluate(element => {
     const area = element.getBoundingClientRect();
     const header = document.querySelector('.reader-header').getBoundingClientRect();
+    const progressBar = document.querySelector('.reader-progress').getBoundingClientRect();
     const canvas = element.querySelector('canvas').getBoundingClientRect();
-    return header.height === 56 && Math.abs(area.top - header.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
+    return header.height === 56 && progressBar.height === 3 && Math.abs(progressBar.top - header.bottom) < 1
+      && Math.abs(area.top - progressBar.bottom) < 1 && Math.abs(canvas.left + canvas.width / 2 - (area.left + area.width / 2)) < 2;
   }));
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const pdfContents = page.getByRole('complementary', { name: 'Contents' });
@@ -167,7 +188,35 @@ try{
   assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'dark');
   assert.match(await pdfArea.locator('canvas').first().evaluate(canvas => getComputedStyle(canvas).filter), /invert/);
   assert.equal(await pdfContents.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(0, 0, 0)');
-  await rail.getByRole('button', { name: 'Switch to light reader theme' }).click();
+  const progressDot = page.locator('.reader-progress-dot');
+  const markerFace = progressDot.locator('.reader-progress-marker-face');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(235, 180, 118)');
+  assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'hidden');
+  await progressDot.hover();
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face').getBoundingClientRect().width > 15.95);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(0, 0, 0)');
+  await progressDot.locator('.ui-tooltip').waitFor();
+  const lightMode = rail.getByRole('button', { name: 'Switch to light reader theme' });
+  await lightMode.hover();
+  await lightMode.locator('.ui-tooltip').waitFor();
+  await lightMode.click();
+  await page.waitForFunction(() => {
+    const face = document.querySelector('.reader-progress-dot .reader-progress-marker-face');
+    const bounds = face?.getBoundingClientRect();
+    return bounds && Math.abs(bounds.width - 7) < 0.05 && Math.abs(bounds.height - 7) < 0.05;
+  });
+  assert(await progressDot.evaluate(dot => {
+    const hitArea = dot.getBoundingClientRect();
+    const header = document.querySelector('.reader-header');
+    const track = dot.parentElement;
+    return hitArea.width === 24 && hitArea.height === 24
+      && hitArea.top < header.getBoundingClientRect().bottom
+      && Number(getComputedStyle(track).zIndex) > Number(getComputedStyle(header).zIndex);
+  }));
+  await progressDot.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-progress-dot .reader-progress-marker-face')).backgroundColor === 'rgb(255, 255, 255)');
+  assert.equal(await markerFace.evaluate(face => getComputedStyle(face).borderTopColor), 'rgb(128, 80, 25)');
+  assert.equal(await markerFace.evaluate(face => getComputedStyle(face).borderTopWidth), '1px');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open contents', exact: true }).waitFor();
 
@@ -235,7 +284,9 @@ try{
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'false');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'true');
   await fitWidth.hover();
-  assert.equal(await fitWidth.evaluate(element => getComputedStyle(element, '::after').content), '"Fit width"');
+  const fitWidthTooltip = fitWidth.locator('.ui-tooltip');
+  await fitWidthTooltip.waitFor();
+  assert.equal(await fitWidthTooltip.textContent(), 'Fit width');
   assert.equal(await pdfZoom.evaluate(element => getComputedStyle(element).textAlign), 'center');
   assert(await pdfZoom.evaluate(element => element.parentElement.textContent.includes('%')));
   await page.getByText('Total pages: 4', { exact: true }).waitFor();
@@ -251,6 +302,8 @@ try{
   await contentsEntries.locator('[aria-current="location"]').getByText('Section two').waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
   assert.equal(await progress.getAttribute('aria-valuenow'), '50');
+  assert.equal((await progress.boundingBox()).height, 3);
+  assert.notEqual(await progress.evaluate(element => getComputedStyle(element).boxShadow), 'none');
   await rail.getByRole('button', { name: 'Two-page view', exact: true }).click();
   await rail.getByRole('button', { name: 'Continuous scroll', exact: true, pressed: true }).waitFor();
   assert.equal(await pdfPage.inputValue(), '2');
@@ -270,8 +323,13 @@ try{
   await edit(pdfZoom, '300', '300');
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.reader-pdf-scrollport');
-    return viewport.scrollWidth > viewport.clientWidth && getComputedStyle(viewport).scrollbarWidth === 'thin';
+    return viewport.scrollWidth > viewport.clientWidth;
   });
+  await pdfArea.hover();
+  const beforeHorizontalPan = await pdfArea.evaluate(viewport => viewport.scrollLeft);
+  await page.mouse.wheel(beforeHorizontalPan > 40 ? -120 : 120, 0);
+  await page.waitForFunction(previous =>
+    Math.abs(document.querySelector('.reader-pdf-scrollport').scrollLeft - previous) > 1, beforeHorizontalPan);
   assert(await contentsEntries.evaluate(element => {
     const heading = element.previousElementSibling;
     return heading?.classList.contains('reader-contents-heading') && getComputedStyle(element).overflowY === 'auto';
@@ -318,9 +376,10 @@ try{
     await pdfArea.locator(`[data-pdf-page="${number}"] .textLayer`).getByText(`Fixture page ${number}`, { exact: true }).waitFor({ state: 'attached' });
     await page.waitForFunction(({ number, rowStart }) => {
       const viewport = document.querySelector('.reader-pdf-scrollport');
-      const row = viewport.querySelector(`[data-pdf-page="${rowStart}"]`).parentElement;
-      return document.querySelector('input[aria-label="Current PDF page"]').value === String(number)
-        && (viewport.firstElementChild.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2);
+      const row = viewport?.querySelector(`[data-pdf-page="${rowStart}"]`)?.parentElement;
+      const pageInput = document.querySelector('input[aria-label="Current PDF page"]');
+      if (!viewport || !row || pageInput?.value !== String(number)) return false;
+      return viewport.firstElementChild?.dataset.layout === 'paged' || Math.abs(viewport.scrollTop - row.offsetTop) < 2;
     }, { number, rowStart });
   };
   await waitForLongPage(1);
@@ -367,10 +426,24 @@ try{
   assert.equal(await pdfZoom.inputValue(), '300');
   assert.equal(await spreadView.getAttribute('aria-pressed'), 'true');
   assert.equal(await continuousScroll.getAttribute('aria-pressed'), 'false');
+  const withinPageWrite = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === longPdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
   await pdfArea.hover({ position: { x: 80, y: 80 } });
   await page.mouse.wheel(0, 300);
   await page.waitForFunction(() => document.querySelector('.reader-pdf-scrollport').scrollTop > 0);
   assert.equal(await pdfPage.inputValue(), '116');
+
+  await withinPageWrite;
+  await page.waitForFunction(() => document.querySelector('.reader-position-status')?.textContent === 'Position saved');
+  const savedWithinPage = state.saved.filter(save => save.p_document_id === longPdfId).at(-1).p_position;
+  assert(savedWithinPage.pageOffset > 0);
+  const viewportOffset = await pdfArea.evaluate(area => area.scrollTop);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForLongPage(116, 115);
+  await page.waitForFunction(offset =>
+    Math.abs((document.querySelector('.reader-pdf-scrollport')?.scrollTop ?? 0) - offset) < 2, viewportOffset);
 
   await fitPage.click();
   await pdfArea.focus();
@@ -410,9 +483,45 @@ try{
   await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
   assert.match(await page.locator('.reader-epub-stage iframe').first().evaluate(iframe => getComputedStyle(iframe).filter), /invert/);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lumiere:set-theme', { detail: 'system' })));
-  await page.getByRole('button', { name: 'Next EPUB page', exact: true }).click();
+  const epubChapter = page.locator('[data-epub-chapter]');
+  const epubArea = page.getByRole('region', { name: 'EPUB reading area' });
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 1 of 2');
+  assert.equal(await epubChapter.innerText(), 'Chapter 1 of 2');
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).click();
+  await page.keyboard.press('PageDown');
   const secondChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'Second chapter', exact: true });
   await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await epubArea.press('ArrowRight');
+  await secondChapter.waitFor();
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-epub-chapter]')?.textContent === 'Chapter 2 of 2');
+  const singleScroller = epubArea.locator('.epub-container');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-epub-mode="single"] .epub-container');
+    return viewport && viewport.scrollHeight > viewport.clientHeight + 100
+      && Math.abs(viewport.getBoundingClientRect().right - document.documentElement.clientWidth) < 2
+      && getComputedStyle(viewport).overflowX === 'hidden';
+  });
+  await singleScroller.hover({ position: { x: 60, y: 80 } });
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 0);
+  const beforePageDown = await singleScroller.evaluate(element => element.scrollTop);
+  // Focus is still on the reader chrome after the chapter jump.
+  await page.keyboard.press('PageDown');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > top, beforePageDown);
+  const beforeArrowUp = await singleScroller.evaluate(element => element.scrollTop);
+  await epubArea.press('ArrowUp');
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop < top, beforeArrowUp);
+  assert.equal(await epubChapter.innerText(), 'Chapter 2 of 2');
+  await page.getByRole('button', { name: 'Previous EPUB chapter', exact: true }).click();
+  await page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).click();
+  await secondChapter.waitFor();
+
   await page.getByRole('button', { name: 'Open contents', exact: true }).click();
   const epubContents = page.getByRole('complementary', { name: 'Contents' });
   await epubContents.getByRole('button', { name: 'One', exact: true }).waitFor();
@@ -426,21 +535,257 @@ try{
   await exitFocus.click();
   await enterFocus.waitFor();
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.waitForFunction(() => document.querySelector('.reader-epub-stage iframe')?.clientWidth <= innerWidth);
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const viewport = reader?.querySelector('.epub-container');
+    return reader && viewport && reader.clientWidth <= innerWidth && Math.abs(viewport.getBoundingClientRect().width - reader.clientWidth) <= 2;
+  });
   await secondChapter.waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   console.log('PASS: PDF page and EPUB chapter survive focus mode and a narrow viewport.');
-  await go('/read/'+id);await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  const epubRail = page.getByRole('group', { name: 'EPUB view controls' });
+  const epubSpread = epubRail.getByRole('button', { name: 'Two-page view' });
+  const epubSepia = epubRail.getByRole('button', { name: 'Sepia' });
+  const epubFrame = page.locator('.reader-epub-view iframe').first();
+  await epubSepia.click();
+  assert.match(await epubFrame.evaluate(iframe => getComputedStyle(iframe).filter), /sepia/);
+  assert.equal(await page.locator('html').getAttribute('data-app-theme'), 'light');
+  await epubSepia.click();
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view')?.clientWidth > 900);
+  await epubSpread.click();
+  await page.waitForFunction(() => {
+    const reader = document.querySelector('.reader-epub-view');
+    const column = parseFloat(reader?.querySelector('iframe')?.contentDocument?.body?.style.columnWidth);
+    return reader && column > 0 && column < reader.clientWidth * 0.75;
+  });
+  await secondChapter.waitFor();
+  assert.equal(await epubSpread.getAttribute('aria-pressed'), 'true');
+  assert.equal(await epubRail.getByRole('button', { name: 'Continuous scroll' }).count(), 0);
+  const spreadScroller = page.locator('[data-epub-mode="spread"] .reader-epub-view[aria-busy="false"] .epub-container');
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-epub-mode="spread"] .epub-container');
+    return viewport && getComputedStyle(viewport).overflowX === 'auto' && viewport.scrollWidth > viewport.clientWidth + 100;
+  });
+  const spreadStart = await spreadScroller.evaluate(element => element.scrollLeft);
+  await spreadScroller.hover({ position: { x: 70, y: 110 } });
+  await page.mouse.wheel(0, 220);
+  await page.waitForFunction(start => document.querySelector('[data-epub-mode="spread"] .epub-container')?.scrollLeft > start, spreadStart);
+  await epubSpread.click();
+  await page.locator('[data-epub-mode="single"] .reader-epub-view[aria-busy="false"]').waitFor();
+  await secondChapter.waitFor();
+  await go('/read/' + fixedEpubId);
+  await page.frameLocator('.reader-epub-view iframe').getByRole('heading', { name: 'First chapter', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Next EPUB chapter', exact: true }).waitFor();
+  assert(await epubSpread.isDisabled());
+  console.log('PASS: EPUB chapter scrolling and keyboard movement, complete spread scrolling, right-edge scrollbar, sepia, and fixed-layout fallback.');
+  const bookmarkTrigger = page.getByRole('button', { name:'Bookmarks', exact:true });
+  const bookmarkPanel = page.getByRole('complementary', { name:'Bookmarks', exact:true });
+  const saveLocation = bookmarkPanel.getByRole('button',{ name:/Save current location/ });
+  const saveBookmarkInReader = async () => {
+    await bookmarkTrigger.click();
+    await saveLocation.click();
+    await bookmarkPanel.getByRole('button',{name:/^Saved/}).waitFor();
+    assert(await bookmarkPanel.getByRole('heading',{name:'Bookmarks'}).evaluate(heading => {
+      const { paddingTop, paddingBottom } = getComputedStyle(heading.parentElement);
+      return paddingTop === paddingBottom && parseFloat(paddingTop) > 0;
+    }));
+    await page.keyboard.press('Escape');
+  };
+
+  await go('/read/' + pdfId);
+  await pdfArea.locator('canvas').first().waitFor();
+  await edit(pdfPage, '1', '1');
+  const quickBookmark = page.getByRole('button',{name:'Bookmark current location',exact:true});
+  const savedDot = number => page.getByRole('button', { name: `Saved Bookmark · Page ${number}`, exact: true, pressed: true });
+  await quickBookmark.click();
+  await savedDot(1).waitFor();
+  assert.equal(await savedDot(1).locator('svg').getAttribute('fill'), 'currentColor');
+  await edit(pdfPage, '2', '2');
+  const firstPageMarker = page.getByRole('button',{name:'Go to saved bookmark · Page 1',exact:true});
+  await firstPageMarker.waitFor();
+  await quickBookmark.click();
+  await savedDot(2).waitFor();
+  const pdfBookmarks = state.bookmarks.filter(row => row.document_id === pdfId);
+  assert.deepEqual(pdfBookmarks.map(row => row.pdf_page), [2, 1]);
+  await positionSaved.waitFor({state:'attached'});
+  const pdfWrites = state.saved.filter(row => row.p_document_id === pdfId).length;
+  await firstPageMarker.click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
+  await savedDot(1).waitFor();
+  const secondPageMarker = page.getByRole('button',{name:'Go to saved bookmark · Page 2',exact:true});
+  await secondPageMarker.waitFor();
+  await bookmarkTrigger.click();
+  await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).click();
+  const deletePrompt = page.getByRole('dialog',{name:'Remove bookmark',exact:true});
+  await deletePrompt.getByRole('button',{name:'Cancel',exact:true}).click();
+  await bookmarkPanel.getByRole('button',{name:'Remove bookmark: Page 2',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  const bookmarkGate = Promise.withResolvers();
+  state.bookmarkGate = bookmarkGate.promise;
+  try {
+    await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+    await pdfArea.waitFor();
+    const loader = page.locator('.reader-stage .reader-loading');
+    await loader.waitFor();
+    assert.equal(await page.getByRole('progressbar', { name: 'Reading progress' }).count(), 0);
+    assert.equal(await page.getByText('Opening bookmark…', {exact:true}).count(), 0);
+    const loadingText = loader.locator('.reader-loading-message');
+    const firstMessage = await loadingText.textContent();
+    await page.waitForFunction(first => document.querySelector('.reader-loading-message')?.textContent !== first, firstMessage);
+  } finally {
+    state.bookmarkGate = null;
+    bookmarkGate.resolve();
+  }
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
+  assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
+
+  await edit(pdfZoom, '300', '300');
+  await pdfArea.locator('[data-pdf-page="1"] canvas').waitFor();
+  const saveAfterBookmarkScroll = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === pdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
+  await pdfArea.evaluate(viewport => { viewport.scrollTop += 240; });
+  const bookmarkScrollResponse = await saveAfterBookmarkScroll;
+  assert.equal(bookmarkScrollResponse.request().postDataJSON().p_position.page, 1);
+  const bookmarkScrollTop = await pdfArea.evaluate(viewport => viewport.scrollTop);
+  await go('/read/' + pdfId);
+  await page.waitForFunction(offset => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport && Math.abs(viewport.scrollTop - offset) < 2;
+  }, bookmarkScrollTop);
+
+  for (const pdf_page of [110, 111, 113, 116]) {
+    state.bookmarks.unshift({
+      id: crypto.randomUUID(), user_id: a, document_id: longPdfId, location_version: 1,
+      format: 'pdf', pdf_page, created_at: new Date().toISOString(),
+    });
+  }
+  await go('/read/' + longPdfId);
+  const cluster = page.getByRole('button', { name:/^3 overlapping bookmarks/ });
+  await cluster.waitFor();
+  const clusterBox = await cluster.boundingBox();
+  assert.equal(await page.getByRole('slider', { name:'Seek reading progress', exact:true }).count(), 0);
+  const separateMarker = page.getByRole('button', { name:'Go to saved bookmark · Page 116', exact:true });
+  await edit(pdfPage, '109', '109');
+  await separateMarker.waitFor();
+  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'Moving the current position keeps the saved cluster stationary');
+  assert(await progressDot.evaluate(dot => {
+    const marker = dot.getBoundingClientRect();
+    const fill = dot.parentElement.querySelector('.reader-progress-fill').getBoundingClientRect();
+    const bar = dot.parentElement.getBoundingClientRect();
+    const rings = [...dot.querySelectorAll('.reader-progress-pulse i')].map(ring => getComputedStyle(ring));
+    return Math.abs(marker.left + marker.width / 2 - fill.right) < 1
+      && Math.abs(marker.top + marker.height / 2 - (bar.top + bar.height / 2)) < 1
+      && Math.abs(fill.left - bar.left) < 1 && rings.length === 4
+      && rings.every(ring => ring.width === '18px' && ring.animationName === 'reader-progress-pulse');
+  }), 'The current marker and its pulse stay anchored to the end of the progress fill');
+  const dotBox = await progressDot.boundingBox();
+  assert.equal(Math.round(clusterBox.y - dotBox.y), 16, 'Saved bookmarks hang below the current position');
+  await cluster.hover();
+  const clusterItems = page.getByRole('group', { name:/^3 overlapping bookmarks/ });
+  await clusterItems.getByRole('button', { name:'Page 110', exact:true }).waitFor();
+  assert.equal(await progressDot.locator('svg').evaluate(icon => getComputedStyle(icon).visibility), 'visible');
+  await page.waitForFunction(() => document.querySelector('.reader-progress-dot .reader-progress-marker-face')?.getBoundingClientRect().width > 15.95);
+  assert.equal(await progressDot.locator('svg').evaluate(icon => icon.getBoundingClientRect().width), 9);
+  assert.notEqual(await cluster.locator('.reader-progress-marker-face').evaluate(face => getComputedStyle(face).boxShadow), 'none');
+  await clusterItems.getByRole('button', { name:'Page 111', exact:true }).click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '111');
+  await cluster.getByText('3', { exact:true }).waitFor();
+  const advancedBox = await cluster.boundingBox();
+  assert(advancedBox.x > clusterBox.x, 'The cluster moves forward to the active saved position');
+  const activeDotBox = await progressDot.boundingBox();
+  assert(Math.abs(advancedBox.x - activeDotBox.x) < 1, 'The cluster follows the current dot');
+  const separateBox = await separateMarker.boundingBox();
+  assert.equal(separateBox.y, advancedBox.y, 'Saved markers share one hanging height');
+  assert(separateBox.x >= advancedBox.x + advancedBox.width - 0.1, 'Nearby marks keep separate hit areas');
+  await progressDot.hover();
+  await progressDot.locator('.ui-tooltip').waitFor({ state:'visible' });
+  assert.equal(await progressDot.locator('svg').getAttribute('fill'), 'currentColor');
+  assert.equal(await cluster.getAttribute('data-current'), 'true');
+  await cluster.hover();
+  await clusterItems.getByRole('button', { name:'Saved Bookmark · Page 111' }).waitFor();
+  await cluster.focus();
+  await page.keyboard.press('Escape');
+  await clusterItems.waitFor({ state:'hidden' });
+  await edit(pdfPage, '112', '112');
+  assert.deepEqual(await cluster.boundingBox(), advancedBox, 'The cluster stays at the last active bookmark after reading on');
+  await edit(pdfPage, '110', '110');
+  assert.deepEqual(await cluster.boundingBox(), clusterBox, 'The cluster moves backward to the earlier bookmark');
+  await cluster.press('Enter');
+  await clusterItems.getByRole('button', { name:'Page 113', exact:true }).click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '113');
+  const lastMemberBox = await cluster.boundingBox();
+  assert(lastMemberBox.x > advancedBox.x, 'The stack follows a chained bookmark beyond its first marker width');
+
+  await go('/read/' + epubId);
+  const firstChapter = page.frameLocator('.reader-epub-stage iframe').getByRole('heading', { name:'First chapter', exact:true });
+  await secondChapter.waitFor();
+  await page.getByRole('button', { name:'Previous EPUB chapter', exact:true }).click();
+  await firstChapter.waitFor();
+  await saveBookmarkInReader();
+  const epubBookmark = state.bookmarks.find(row => row.document_id === epubId);
+  assert.match(epubBookmark.epub_cfi, /^epubcfi\(/);
+  await page.getByRole('button', { name:'Next EPUB chapter', exact:true }).click();
+  await secondChapter.waitFor();
+  const chapterScroller = page.locator('.reader-epub-view .epub-container');
+  await chapterScroller.hover();
+  await page.mouse.wheel(0, 360);
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 200);
+  await saveBookmarkInReader();
+  await chapterScroller.hover();
+  const earlyScroll = await chapterScroller.evaluate(el => el.scrollTop);
+  await page.mouse.wheel(0, 900);
+  await page.waitForFunction(top => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > top + 500, earlyScroll);
+  await saveBookmarkInReader();
+  const sameChapter = state.bookmarks.filter(row => row.document_id === epubId && row.epub_chapter === 2);
+  assert.equal(sameChapter.length, 2);
+  assert.notEqual(sameChapter[0].epub_cfi, sameChapter[1].epub_cfi);
+  assert(sameChapter[0].epub_chapter_progress > sameChapter[1].epub_chapter_progress);
+  await page.getByRole('button', { name:`Go to saved bookmark · Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`, exact:true }).waitFor();
+  await positionSaved.waitFor({state:'attached'});
+  const epubWrites = state.saved.filter(row => row.p_document_id === epubId).length;
+  await go('/read/' + epubId + '/bookmark/' + epubBookmark.id);
+  await firstChapter.waitFor();
+  assert.equal(state.saved.filter(row => row.p_document_id === epubId).length, epubWrites);
+  await go('/read/' + epubId + '/bookmark/' + pdfBookmarks[1].id);
+  await page.getByText('This bookmark is unavailable.', { exact:true }).waitFor();
+  await page.getByRole('button',{name:'Resume reading',exact:true}).click();
+  await secondChapter.waitFor();
+  await go('/bookmarks');
+  const board = page.locator('.collection-shell .location-bookmark-groups');
+  assert.equal(await board.evaluate(element => getComputedStyle(element).columnCount), '3');
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await board.evaluate(element => getComputedStyle(element).columnCount), '1');
+  await page.setViewportSize({width:1280,height:900});
+  const bookFilter = page.getByRole('combobox',{name:'Filter by book'});
+  await bookFilter.selectOption(epubId);
+  await page.getByRole('region',{name:'EPUB workspace fixture',exact:true}).waitFor();
+  assert.equal(await page.getByRole('region',{name:'PDF workspace fixture',exact:true}).count(), 0);
+  const laterLabel = `Open bookmark: Chapter 2 · ${Math.round(sameChapter[0].epub_chapter_progress * 100)}%`;
+  const earlierLabel = `Open bookmark: Chapter 2 · ${Math.round(sameChapter[1].epub_chapter_progress * 100)}%`;
+  await page.getByRole('searchbox',{name:'Search bookmarks'}).fill('Chapter 2');
+  const chapterLinks = page.getByRole('button',{name:/Open bookmark: Chapter 2/});
+  assert.deepEqual(await chapterLinks.evaluateAll(elements => elements.map(element=>element.getAttribute('aria-label'))), [laterLabel, earlierLabel]);
+  await page.getByRole('combobox',{name:'Sort bookmarks'}).selectOption('oldest');
+  assert.deepEqual(await chapterLinks.evaluateAll(elements => elements.map(element=>element.getAttribute('aria-label'))), [earlierLabel, laterLabel]);
+  await page.getByRole('button',{name:earlierLabel,exact:true}).click();
+  await page.waitForURL(url => url.pathname.endsWith('/bookmark/' + sameChapter[1].id));
+  await page.waitForFunction(() => document.querySelector('.reader-epub-view .epub-container')?.scrollTop > 100);
+  console.log('PASS: PDF and EPUB bookmarks preserve resume; EPUB saves and reopens distinct percentages within one chapter.');
+
+
+  await go('/read/'+id);await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await go('/bookmarks');await page.goBack();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await go('/read/bad');await page.getByRole('heading',{name:'Page unavailable'}).waitFor();assert(!state.requests.some(r=>r.target==='bad'));
   await go('/read/82000000-0000-4000-8000-000000000099');await page.getByRole('heading',{name:'Document unavailable'}).waitFor();
   await go('/read/'+denied);await page.getByRole('heading',{name:'Document access denied'}).waitFor();assert(!(await page.textContent('body')).includes('Private detail'));
   state.fail=true;await go('/read/'+id);await page.getByRole('heading',{name:'Could not open document'}).waitFor();state.fail=false;
-  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   console.log('PASS: reader deep links/reload, invalid identity, RLS-empty result, explicit denial and retry.');
-  state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Opening document…'}).waitFor();
+  state.hold=true;await go('/read/'+hidden);await page.getByRole('heading',{name:'Loading document…'}).waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();state.hold=false;
   for(const pending of state.pending.splice(0))await pending.route.fulfill({json:[{...doc,id:hidden,title:'Late private story'}]}).catch(()=>{});
   await page.getByText('Navigation story',{exact:true}).first().waitFor();assert.equal(new URL(page.url()).pathname,'/');assert(!(await page.textContent('body')).includes('Late private story'));
@@ -451,6 +796,10 @@ try{
   await page.getByPlaceholder('you@example.com').fill('b@example.test');await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();
   await page.getByRole('button',{name:'Account B',exact:true}).waitFor();assert.equal(new URL(page.url()).pathname,'/');
   await go('/read/'+hidden);await page.getByRole('heading',{name:'Document unavailable'}).waitFor();assert(!(await page.textContent('body')).includes('Account A private story'));
+  await go('/read/' + pdfId + '/bookmark/' + pdfBookmarks[1].id);
+  await page.getByText('This bookmark is unavailable.',{exact:true}).waitFor();
+  await go('/bookmarks');
+  await page.getByRole('heading',{name:'No bookmarks yet'}).waitFor();
   console.log('PASS: logout/account B clears reader intent and reauthorizes old links.');
   await page.evaluate(async()=>{const {supabase}=await import('/src/infrastructure/supabase/client.ts');await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});});
   await page.getByRole('button',{name:'Account A',exact:true}).waitFor();await go('/read/'+hidden);
@@ -464,7 +813,7 @@ try{
   await freshBrowser();
   const signedOut=await pageFor(server,'/',null);await signedOut.go('/read/'+id);
   await signedOut.page.getByPlaceholder('you@example.com').waitFor();assert.equal(signedOut.state.requests.length,0);
-  await signedOut.login('a@example.test');await signedOut.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await signedOut.login('a@example.test');await signedOut.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   assert.equal(new URL(signedOut.page.url()).pathname,'/read/'+id);
   console.log('PASS: signed-out deep link waits for sign-in and restores the requested document.');
   await signedOut.context.close();await server.close();
@@ -483,10 +832,10 @@ try{
     Array.from(document.images).some(image =>
       image.src.includes('/shelf/lumiere-book-cover.svg') && image.naturalWidth > 0));
   await nested.go('/read/'+id);
-  await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
+  await nested.page.reload({waitUntil:'domcontentloaded'});await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   await nested.page.evaluate(id=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'/shelf/read/'+id,createdAt:Date.now()})),id);
-  await nested.go('/auth/callback');await nested.page.waitForURL('**/shelf/read/'+id);await nested.page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await nested.go('/auth/callback');await nested.page.waitForURL('**/shelf/read/'+id);await nested.page.getByRole('button',{name:'Bookmarks',exact:true}).waitFor();
   assert.equal(await nested.page.evaluate(()=>sessionStorage.getItem('lumiere:oauth-return:/shelf/')),null);
   await nested.page.evaluate(()=>sessionStorage.setItem('lumiere:oauth-return:/shelf/',JSON.stringify({path:'https://evil.test',createdAt:Date.now()})));
   await nested.go('/auth/callback');await nested.page.waitForURL(nested.origin+'/shelf/');

@@ -9,15 +9,23 @@ and the `save_reading_position` RPC. Existing rows remain readable through forma
 legacy conversion; PDF percentages become pages only after the document page count is known.
 Library completion cards continue using the legacy progress columns, which new saves update too.
 
+PDF positions may also include a normalized vertical offset within the active page. The reader reapplies it after layout so a saved position survives zoom and viewport changes where scroll bounds allow. Older saves default to the top of the saved page.
+
 ## Ownership and flow
 
 - `position.ts` defines and normalizes format-specific positions.
 - `SaveCoordinator` owns one serialized queue per document within an account-wide store.
-- A reading action immediately records a small local pending entry; network writes debounce for 750ms.
-- Reader unmount, chapter changes, and pagehide request a flush. Page termination does **not** depend
+- A reading action immediately records a small local pending entry. Network writes wait for one second
+  after the last scroll event or position change, including scroll events within the same PDF page.
+- Reader unmount and pagehide request a flush. Chapter changes use the same debounce as scrolling. Page termination does **not** depend
   on the asynchronous flush: pending entries were already stored synchronously.
 - Successful saves remove only the acknowledged mutation. An uncertain acknowledgement can replay
   idempotently. Failures remain locally pending; Retry and the online event attempt synchronization.
+- The reader shows pending, syncing, and confirmed progress in its header chip. A recovery snackbar
+  can be dismissed and reopened from the status chip while a failure needs attention. A sync failure with
+  a queued local copy is distinct from a local-storage failure, which requires keeping the reader open.
+  If you keep reading during a conflict, the retry uses your latest queued position and still requires
+  explicit confirmation before attempting to replace the newer server revision.
 - Revision comparison is atomic in PostgreSQL. A conflict never auto-overwrites remote progress.
   “Use this device’s position” explicitly retries against the returned revision. Another conflict
   requires another explicit choice; higher reading percentage is not treated as newer.

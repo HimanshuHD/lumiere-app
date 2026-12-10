@@ -12,6 +12,7 @@ const seeds = JSON.parse(readFileSync(new URL('../../supabase/seeds/demo.sql', i
 const docs = seeds.map(story => ({...story, origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt',file_url:null,file_storage_path:null,cover_url:null,chapter_count:story.chapters.length}));
 let profile = {full_name:'Architecture QA',avatar_url:null};
 let references = [];
+const firstBookmark = '83000000-0000-4000-8000-000000000001';
 const progress = new Map();
 let failBookmark = false;
 let imports = 0;
@@ -31,14 +32,17 @@ function fixtures(server) { server.middlewares.use(async (req,res,next) => {
     import {createRoot} from 'react-dom/client';
     import {PdfViewer} from '/src/components/PdfViewer.tsx';
     import {useEpubController} from '/src/features/reader/epub/index.ts';
+    import {defaultSettings} from '/src/domain/reader-preferences.ts';
     window.qaEvents=[];
     function Epub() {
       const onPosition=useCallback(p=>window.qaEvents.push(p),[]);
-      const c=useEpubController('/qa.epub',true,null,onPosition);
+      const [settings,setSettings]=useState(defaultSettings);
+      const c=useEpubController('/qa.epub',true,null,onPosition,settings);
       return React.createElement('section',null,
         React.createElement('div',{ref:c.epubViewerRef,style:{width:600,height:400}}),
         React.createElement('p',null,c.epubError|| (c.epubLoading?'EPUB loading':'EPUB ready')),
-        React.createElement('button',{onClick:()=>c.turnEpubPage('next')},'Next EPUB'));
+        React.createElement('button',{onClick:()=>c.turnEpubChapter('next')},'Next EPUB'),
+        React.createElement('button',{onClick:()=>setSettings({...settings,fontSize:'large'})},'Larger EPUB'));
     }
     function QA() { const [mode,setMode]=useState('pdf'); return React.createElement(React.Fragment,null,
       React.createElement('button',{onClick:()=>setMode('epub')},'Switch EPUB'),
@@ -56,6 +60,7 @@ const browser = await launchBrowser({
 try {
   let context = await browser.newContext({viewport:{width:1280,height:900}});
   await context.addInitScript(({userId}) => {
+    if (window !== window.top || location.protocol === 'about:') return;
     localStorage.setItem('sb-127-auth-token',JSON.stringify({access_token:'test-token',refresh_token:'test-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:{id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'}}));
     localStorage.setItem('reader-settings',JSON.stringify({theme:'invalid',fontSize:'huge',lineSpacing:null}));
   },{userId});
@@ -75,11 +80,14 @@ try {
       if(url.searchParams.get('origin')==='eq.catalog_import') rows=rows.filter(d=>d.origin==='catalog_import');
       const select=url.searchParams.get('select');
       data=select==='*'?rows[0]:rows.map(({chapters: _chapters,...summary})=>summary);
-    } else if(path.endsWith('/bookmarks')) {
+    } else if(path.endsWith('/reading_location_bookmarks')) {
       if(req.method()==='POST') {
         if(failBookmark) return route.fulfill({status:403,json:{code:'42501',message:'Denied for regression test'}});
-        const row={id:'bookmark',user_id:userId,document_id:body.document_id,created_at:new Date().toISOString()};references=[row];data=row;
-      } else if(req.method()==='DELETE') { references=[];data=[{id:'bookmark'}]; }
+        const row={pdf_page:null,epub_cfi:null,txt_chapter_index:null,txt_chapter_progress:null,...body,id:references.length ? crypto.randomUUID() : firstBookmark,user_id:userId,
+          location_version:1,created_at:new Date().toISOString()};
+        references.unshift(row);
+        return route.fulfill({status:201,body:''});
+      } else if(req.method()==='DELETE') { references=references.filter(row=>url.searchParams.get('id')!==`eq.${row.id}`); }
       else data=references.map(r=>({...r,document:docs.find(d=>d.id===r.document_id)}));
     } else if(path.endsWith('/reading_progress')) data=[...progress.values()];
     else if(path.endsWith('/rpc/save_reading_position')) {
@@ -150,21 +158,63 @@ try {
   await page.goto(`http://127.0.0.1:${port}`,{waitUntil:'domcontentloaded'});
   await page.getByRole('button',{name:'Architecture QA',exact:true}).waitFor();
   await page.getByRole('button',{name:'Start Reading',exact:true}).first().click();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  // A failed mutation retains confirmed cache state and displays a useful error.
+  const bookmarkTrigger = page.getByRole('group',{name:'Reader controls',exact:true})
+    .getByRole('button',{name:'Bookmarks',exact:true});
+  // The reader holds confirmed cache state across failed writes and retries.
+  await bookmarkTrigger.click();
+  const bookmarkPanel = page.getByRole('complementary',{name:'Bookmarks',exact:true});
+  await bookmarkPanel.getByText('No bookmarks in this book yet.').waitFor();
   failBookmark=true;
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).click();
-  await page.getByText('Denied for regression test',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await bookmarkPanel.getByRole('button',{name:/Save current location/}).click();
+  await page.getByRole('alert').filter({hasText:'Could not save bookmark.'}).waitFor();
   failBookmark=false;
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).click();
-  await page.getByRole('button',{name:'Remove bookmark',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retry saving bookmark',exact:true}).click();
+  await page.getByText('Bookmark saved.', { exact:true }).waitFor();
+  await bookmarkPanel.getByRole('button',{name:/Remove bookmark: Chapter 1/}).waitFor();
+  await bookmarkPanel.getByRole('button',{name:/^Saved/}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await bookmarkTrigger.evaluate(button => button === document.activeElement), true);
   await page.setViewportSize({width:1280,height:500});
   const readingArea = page.getByRole('region', {name:'Reading area',exact:true});
   await readingArea.locator('article').waitFor();
   await readingArea.evaluate(element => element.scrollTo(0, 600));
   await page.waitForFunction(()=>document.body.textContent.includes('Position saved'));
+  const bookmarkedDocument = references[0].document_id;
+  await page.getByRole('banner').getByRole('button',{name:'Next chapter',exact:true}).click();
+  await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('2 /'));
+  await page.waitForFunction(() => document.body.textContent.includes('Position saved'));
+  await page.getByRole('button',{name:'Back to library',exact:true}).click();
+  await page.getByRole('button',{name:'Bookmarks',exact:true}).click();
+  await page.getByRole('button',{name:/Open bookmark: Chapter 1/}).click();
+  await page.waitForURL(`**/read/${bookmarkedDocument}/bookmark/${firstBookmark}`);
+  await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('1 /'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('1 /'));
+  assert.equal(progress.get(bookmarkedDocument).position.chapterIndex, 1);
+  await page.getByRole('button',{name:'Back to Bookmarks',exact:true}).click();
+  const deleteBookmark = page.getByRole('button',{name:/Remove bookmark: Chapter 1/});
+  await deleteBookmark.click();
+  const confirmDelete = page.getByRole('dialog',{name:'Remove bookmark',exact:true});
+  const cancelDelete = confirmDelete.getByRole('button',{name:'Cancel',exact:true});
+  assert.equal(await cancelDelete.evaluate(button => button === document.activeElement), true);
+  await cancelDelete.click();
+  await confirmDelete.waitFor({state:'hidden'});
+  assert.equal(await deleteBookmark.evaluate(button => button === document.activeElement), true);
+  assert.equal(references.length, 1);
+  await deleteBookmark.click();
+  await confirmDelete.getByRole('button',{name:'Remove bookmark',exact:true}).click();
+  await page.getByRole('heading',{name:'No bookmarks yet'}).waitFor();
+  await page.goto(`http://127.0.0.1:${port}/read/${bookmarkedDocument}`);
+  await page.waitForFunction(() => document.querySelector('.reader-page-number')?.textContent.includes('2 /'));
+  await page.getByRole('button',{name:'Reader settings',exact:true}).click();
+  await page.getByLabel('Typeface',{exact:true}).selectOption('sans');
+  await page.getByRole('group',{name:'Reading width',exact:true}).getByRole('button',{name:'Narrow',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('group',{name:'TXT view controls'}).getByRole('button',{name:'Sepia',exact:true}).click();
+  await readingArea.locator('article[data-typeface="sans"][data-reading-width="narrow"]').waitFor();
+  assert.equal(await readingArea.getAttribute('data-reading-surface'),'sepia');
   // Explicit chapter navigation produces a typed TXT position.
+  await page.getByRole('button',{name:'Previous chapter',exact:true}).click();
   const nextChapter=page.getByRole('button',{name:'Next chapter',exact:true});
   const saved = page.waitForResponse(response=>response.url().endsWith('/rpc/save_reading_position')&&response.request().postDataJSON().p_position.chapterIndex===1);
   await nextChapter.click();
@@ -258,16 +308,18 @@ try {
   assert.deepEqual({ ...afterMore, height: beforeAppend.height }, beforeAppend,
     'Appending a page should preserve the existing row position');
   assert.ok(gutenbergPages > 0);
+  const importedReaderPath = '/read/' + catalogDoc.id;
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
-  assert.equal(new URL(page.url()).pathname,'/read/'+catalogDoc.id);
+  await page.waitForURL(url => url.pathname === importedReaderPath);
+  await bookmarkTrigger.waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Online Library/}).click();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
-  await page.getByRole('button',{name:'Bookmark document',exact:true}).waitFor();
+  await page.waitForURL(url => url.pathname === importedReaderPath);
+  await bookmarkTrigger.waitFor();
   assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
@@ -300,6 +352,9 @@ try {
   await page.getByRole('button',{name:'Switch EPUB',exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('iframe').length>0);
   await page.getByText('EPUB ready',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Larger EPUB',exact:true}).click();
+  await page.frameLocator('iframe').locator('body[style*="125%"]').waitFor();
+  assert.equal(await page.evaluate(()=>window.qaEvents.filter(p=>p.format==='epub').length),0);
   await page.getByRole('button',{name:'Next EPUB',exact:true}).click();
   await page.waitForFunction(()=>window.qaEvents.some(p=>p.format==='epub'&&p.cfi)).catch(async error => { console.log('EPUB diagnostics',await page.locator('body').innerText(),await page.evaluate(()=>window.qaEvents));throw error; });
   await page.goto(`http://127.0.0.1:${port}/__architecture-qa`,{waitUntil:'domcontentloaded'});
