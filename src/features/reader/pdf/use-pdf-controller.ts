@@ -153,7 +153,8 @@ export function usePdfController({ url, initialProgress = 0, initialPosition, on
     if (!totalPages || !Number.isFinite(number)) return;
     const next = Math.min(totalPages, Math.max(1, Math.trunc(number)));
     if (bookmark) bookmarkPage.current = next;
-    else if (next !== currentPage.current) bookmarkPage.current = null;
+    // A bookmark jump is a peek. Manual scrolling, including on that same page, resumes tracking.
+    else if (next !== currentPage.current || (!scroll && offset !== pageOffset.current)) bookmarkPage.current = null;
     if (scroll) setTarget({ page: next, offset });
     if (next === currentPage.current && offset === pageOffset.current) return;
     pageOffset.current = offset;

@@ -639,6 +639,22 @@ try{
   await page.waitForFunction(() => document.querySelector('input[aria-label="Current PDF page"]')?.value === '1');
   assert.equal(state.saved.filter(row => row.p_document_id === pdfId).length, pdfWrites);
 
+  await edit(pdfZoom, '300', '300');
+  await pdfArea.locator('[data-pdf-page="1"] canvas').waitFor();
+  const saveAfterBookmarkScroll = page.waitForResponse(response => response.ok()
+    && response.url().endsWith('/rpc/save_reading_position')
+    && response.request().postDataJSON()?.p_document_id === pdfId
+    && response.request().postDataJSON()?.p_position?.pageOffset > 0);
+  await pdfArea.evaluate(viewport => { viewport.scrollTop += 240; });
+  const bookmarkScrollResponse = await saveAfterBookmarkScroll;
+  assert.equal(bookmarkScrollResponse.request().postDataJSON().p_position.page, 1);
+  const bookmarkScrollTop = await pdfArea.evaluate(viewport => viewport.scrollTop);
+  await go('/read/' + pdfId);
+  await page.waitForFunction(offset => {
+    const viewport = document.querySelector('.reader-pdf-scrollport');
+    return viewport && Math.abs(viewport.scrollTop - offset) < 2;
+  }, bookmarkScrollTop);
+
   for (const pdf_page of [110, 111, 113, 116]) {
     state.bookmarks.unshift({
       id: crypto.randomUUID(), user_id: a, document_id: longPdfId, location_version: 1,
