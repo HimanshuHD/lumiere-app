@@ -143,13 +143,14 @@ export function useReadingProgress() {
   const savePosition = useCallback((id: string, position: ReaderPosition, chapter: number, percent: number) => {
     store?.coordinator.record(id, position, chapter, percent);
   }, [store]);
+  const deferProgressSave = useCallback((id: string) => store?.coordinator.deferSave(id), [store]);
   const flushProgress = useCallback((id: string) => store?.coordinator.flush(id) ?? Promise.resolve(), [store]);
   const retryProgress = useCallback((id: string) => store?.coordinator.retry(id), [store]);
   const getSaveState = useCallback((id: string) => store?.coordinator.snapshot(id), [store]);
   const refetchProgress = useCallback(() => store?.load(true) ?? Promise.resolve(), [store]);
   return {
     progress: store?.coordinator.rows() ?? [], getProgress, savePosition,
-    flushProgress, retryProgress, getSaveState,
+    deferProgressSave, flushProgress, retryProgress, getSaveState,
     loading: !store || store.loading, error: store?.error ?? null,
     refetch: refetchProgress,
   };

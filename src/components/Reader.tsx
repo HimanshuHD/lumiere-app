@@ -1,4 +1,4 @@
-import { Snackbar } from '@/shared/ui';
+import { Snackbar, useToast } from '@/shared/ui';
 import { defaultSettings, readerTypefaces, type Typeface } from '@/domain/reader-preferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocationBookmarks, useReadingStatuses } from '@/hooks/useData';
@@ -63,7 +63,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   const showSettings = panel === 'settings';
   const showBookActions = panel === 'book';
   const showBookmarks = panel === 'bookmarks';
-  const { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
+  const { deferProgressSave, settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, goToEpubBookmark, getEpubBookmarkPercent, epubBookmarkLocation, goToTextBookmark, scrollPercent } = useReaderController(doc);
 
   const isEpub = doc.file_format === 'epub';
   const bookmarks = useLocationBookmarks(!locked);
@@ -74,7 +74,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
       ? epubReady && !epubReflowing ? epubBookmarkLocation : null
       : pdfLocation.total ? { format: 'pdf' as const, page: pdfLocation.page } : null;
   const canJumpToBookmark = !!currentLocation;
-  const [bookmarkNotice, setBookmarkNotice] = useState('');
+  const { showToast } = useToast();
   const [failedSaveLocation, setFailedSaveLocation] = useState<BookmarkLocation | null>(null);
   const [savingBookmark, setSavingBookmark] = useState(false);
   const [readerOpened, setReaderOpened] = useState(false);
@@ -126,10 +126,9 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
     if (!location || savingBookmark) return;
     setSavingBookmark(true);
     setFailedSaveLocation(null);
-    setBookmarkNotice('');
     try {
       const result = await bookmarks.save(doc.id, location);
-      setBookmarkNotice(result === 'existing' ? 'This location is already saved.' : 'Bookmark saved.');
+      showToast(result === 'existing' ? 'This location is already saved.' : 'Bookmark saved.');
     } catch {
       setFailedSaveLocation(location);
     } finally {
@@ -140,11 +139,10 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   async function openPanelBookmark(bookmark: LocationBookmark) {
     if (!currentLocation || jumpingBookmark) return false;
     setJumpingBookmark(true);
-    setBookmarkNotice('');
     try {
       const opened = await jumpToBookmark(bookmark);
       if (opened) setPanel(null);
-      else setBookmarkNotice('This saved location is unavailable. You can remove it or continue reading.');
+      else showToast('This saved location is unavailable. You can remove it or continue reading.', 'error');
       return opened;
     } finally {
       setJumpingBookmark(false);
@@ -283,6 +281,9 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
   ].filter(Boolean).join(' ');
   const saveNoticeKey = `${saveState?.pending?.mutationId ?? ''}:${saveNotice}`;
   const saveNoticeDismissed = dismissedSaveNotice === saveNoticeKey;
+  const showSaveNotice = !!saveNotice && !saveNoticeDismissed;
+  const showBookmarkLoadError = !!bookmarks.error && (showBookmarks || (!!bookmarkId && documentReady));
+  const showUnavailableBookmark = !!bookmarkId && documentReady && unavailableBookmark && !removedUnavailable && !bookmarks.error;
   const statusDetail = saveNotice || (currentLocation ? locationLabel(currentLocation) : undefined);
 
   const showPageControls = (textMode && !!chapter) || isEpub;
@@ -425,20 +426,25 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
         </div>
       </ReaderHeader>
 
-      {saveNotice && !saveNoticeDismissed && <div className="reader-save-snackbar">
-        <Snackbar message={saveNotice} type="error" compact onDismiss={() => setDismissedSaveNotice(saveNoticeKey)} action={saveFailed || conflict ? {
+      {(showSaveNotice || failedSaveLocation || showBookmarkLoadError || showUnavailableBookmark) && <div className="reader-save-snackbar">
+        {showSaveNotice && <Snackbar message={saveNotice} type="error" compact onDismiss={() => setDismissedSaveNotice(saveNoticeKey)} action={saveFailed || conflict ? {
           label: conflict ? 'Use this device’s position' : 'Retry saving position',
           onClick: () => void retryProgress(doc.id),
-        } : undefined} />
+        } : undefined} />}
+        {failedSaveLocation && <Snackbar message="Could not save bookmark." type="error" compact
+          onDismiss={() => setFailedSaveLocation(null)}
+          action={{ label: 'Retry saving bookmark', onClick: () => void saveCurrentBookmark(failedSaveLocation) }} />}
+        {showBookmarkLoadError &&
+          <Snackbar message={bookmarkId ? 'Could not load this bookmark.' : 'Could not load bookmarks.'} type="error" compact
+            action={{ label: 'Retry loading bookmarks', onClick: () => void bookmarks.refetch() }} />}
+        {showUnavailableBookmark &&
+          <Snackbar message="This bookmark is unavailable." type="error" compact />}
       </div>}
       {openStatusFailed && <div className={`reader-feedback ${theme.text}`}>
         <button className="underline" onClick={markOpened}>Retry recording that this book was opened</button>
       </div>}
       {bookmarkId && documentReady && (unavailableBookmark || bookmarks.error) && (
         <div className="reader-feedback">
-          <span role="status">{removedUnavailable ? 'Bookmark removed.' : unavailableBookmark
-            ? 'This bookmark is unavailable.' : 'Could not load this bookmark.'}</span>
-          {bookmarks.error && <button className="underline" onClick={() => void bookmarks.refetch()}>Retry loading bookmark</button>}
           {unavailableBookmark && linkedBookmark && <button className="underline" onClick={() => setConfirmUnavailableRemoval(true)}>
             Remove unavailable bookmark
           </button>}
@@ -448,16 +454,15 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
           {(unavailableBookmark || bookmarks.error) && <button className="underline" onClick={onResume}>Resume reading</button>}
         </div>
       )}
-      {!showBookmarks && <span className="sr-only" role="status">{bookmarkNotice}</span>}
-      {!showBookmarks && failedSaveLocation && <div className="reader-feedback">
-        <span role="alert">Could not save bookmark.</span>
-        <button type="button" className="underline" onClick={() => void saveCurrentBookmark(failedSaveLocation)}>Retry saving bookmark</button>
-      </div>}
       {!showLoadProgress && <ReaderBookmarkProgress progress={progress} markers={progressMarkers} saved={currentSaved} saving={savingBookmark}
         ready={!!currentLocation && !jumpingBookmark} onSave={() => void saveCurrentBookmark()}
         onJump={openPanelBookmark} />}
 
-      <div className="reader-stage" data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
+      <div className="reader-stage" onScrollCapture={event => {
+        if (event.target instanceof Element && event.target.matches('.reader-pdf-scrollport, .reader-scrollport, .epub-container')) {
+          deferProgressSave(doc.id);
+        }
+      }} data-sidebar={showToc ? 'left' : (showBookActions || showBookmarks) ? 'right' : undefined}
         data-progress-rail={showProgressRail || undefined} data-pdf={doc.file_format === 'pdf'} data-reader-loading={showLoadProgress || undefined}>
         {documentReady && showLoadProgress && awaitingBookmark &&
           <ReaderLoading format={textMode ? 'txt' : isEpub ? 'epub' : 'pdf'} overlay />}
@@ -537,13 +542,7 @@ function ReaderSession({ document: doc, bookmarkId, onResume, onBack, backDestin
               saved={currentSaved} saving={savingBookmark}
               disabled={!currentLocation || jumpingBookmark || bookmarks.loading || !!bookmarks.error}
               onSave={() => void saveCurrentBookmark()} />
-            <p className="text-sm" role="status">{bookmarkNotice || (bookmarks.loading ? 'Loading bookmarks…' : '')}</p>
-            {failedSaveLocation && <p className="location-bookmark-error" role="alert">
-              Could not save bookmark. <button type="button" onClick={() => void saveCurrentBookmark(failedSaveLocation)}>Retry</button>
-            </p>}
-            {bookmarks.error && <p className="location-bookmark-error" role="alert">
-              Could not load bookmarks. <button type="button" onClick={() => void bookmarks.refetch()}>Retry</button>
-            </p>}
+            {bookmarks.loading && <p className="text-sm" role="status">Loading bookmarks…</p>}
             {!bookmarks.loading && !bookmarks.error && bookBookmarks.length === 0 &&
               <p className="mt-2 text-sm">No bookmarks in this book yet.</p>}
             <LocationBookmarkList bookmarks={bookBookmarks} onJump={bookmark => void openPanelBookmark(bookmark)}

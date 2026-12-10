@@ -77,9 +77,15 @@ export class SaveCoordinator {
     e.error = undefined;
     if (!conflict) e.status = 'pending';
     this.persist(id, e);
-    if (e.timer) clearTimeout(e.timer);
-    if (!conflict) e.timer = setTimeout(() => { void this.flush(id); }, 1500);
+    if (!conflict) this.deferSave(id);
     this.notify();
+  }
+  deferSave(id: string) {
+    const e = this.entries.get(id);
+    if (!e?.pending || this.disposed || e.status === 'conflict') return;
+    if (e.status !== 'pending' && e.timer === undefined) return;
+    if (e.timer !== undefined) clearTimeout(e.timer);
+    e.timer = setTimeout(() => { void this.flush(id); }, 1000);
   }
   private persist(id: string, e: Entry) {
     try { if (e.pending) this.storage.write(id, e.pending); e.storageError = false; }

@@ -133,6 +133,8 @@
 }
 
 .reader-save-snackbar {
+  display: grid;
+  gap: 0.5rem;
   position: fixed;
   inset-inline-start: 50%;
   inset-block-end: max(1rem, env(safe-area-inset-bottom));

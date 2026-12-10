@@ -13,8 +13,8 @@ Library completion cards continue using the legacy progress columns, which new s
 
 - `position.ts` defines and normalizes format-specific positions.
 - `SaveCoordinator` owns one serialized queue per document within an account-wide store.
-- A reading action immediately records a small local pending entry. Network writes wait for 1,500ms
-  of inactivity, including when a previous write completes during a new burst of reading activity.
+- A reading action immediately records a small local pending entry. Network writes wait for one second
+  after the last scroll event or position change, including scroll events within the same PDF page.
 - Reader unmount and pagehide request a flush. Chapter changes use the same debounce as scrolling. Page termination does **not** depend
   on the asynchronous flush: pending entries were already stored synchronously.
 - Successful saves remove only the acknowledged mutation. An uncertain acknowledgement can replay

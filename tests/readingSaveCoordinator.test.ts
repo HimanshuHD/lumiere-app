@@ -16,7 +16,7 @@ test('serializes writes, coalesces intermediate actions, and allows intentional 
   queue.record('doc',position(9),0,.9); queue.record('doc',position(3),0,.3);
   assert.equal(calls.length,1); release({accepted:true,row:row(calls[0])}); await flushed;
   assert.equal(queue.snapshot('doc').status, 'pending');
-  t.mock.timers.tick(1499);
+  t.mock.timers.tick(999);
   assert.equal(calls.length, 1);
   t.mock.timers.tick(1);
   assert.equal(calls.length, 2);
@@ -37,15 +37,36 @@ test('an expired timer waiting on a request cannot bypass a newer scroll debounc
   queue.record('doc', position(1), 0, .1);
   const running = queue.flush('doc');
   queue.record('doc', position(2), 0, .2);
-  t.mock.timers.tick(1500);
+  t.mock.timers.tick(1000);
   queue.record('doc', position(3), 0, .3);
   queue.retryFailed();
   first.resolve({ accepted: true, row: row(calls[0]) });
   await running;
-  t.mock.timers.tick(1499);
+  t.mock.timers.tick(999);
   assert.equal(calls.length, 1);
   t.mock.timers.tick(1);
   assert.deepEqual(calls.map(call => call.progress), [.1, .3]);
+  await queue.flush('doc');
+});
+
+test('scroll events within the same page defer a queued save until scrolling stops', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: PendingSave[] = [];
+  const queue = new SaveCoordinator(storage(), async (_id, pending) => {
+    calls.push(pending);
+    return { accepted: true, row: row(pending) };
+  });
+  queue.hydrate([]);
+  queue.record('doc', position(4), 0, .4);
+  for (let scroll = 0; scroll < 4; scroll++) {
+    t.mock.timers.tick(750);
+    queue.deferSave('doc');
+    assert.equal(calls.length, 0);
+  }
+  t.mock.timers.tick(999);
+  assert.equal(calls.length, 0);
+  t.mock.timers.tick(1);
+  assert.equal(calls.length, 1);
   await queue.flush('doc');
 });
 

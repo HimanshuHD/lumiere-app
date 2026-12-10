@@ -27,7 +27,7 @@ export function useReaderController(doc: Document) {
   const initialLegacyProgressRef = useRef(0);
 
   const { savePosition, getProgress, loading: progressLoading, error: progressError,
-    refetch: retryLoadProgress, flushProgress, getSaveState, retryProgress } = useReadingProgress();
+    refetch: retryLoadProgress, deferProgressSave, flushProgress, getSaveState, retryProgress } = useReadingProgress();
   const { user } = useAuth();
   const { showToast } = useToast();
   const locked = isDocumentLockedForUser(doc, user?.id);
@@ -76,5 +76,5 @@ export function useReaderController(doc: Document) {
       !locked && positionReady && !textMode && doc.file_format === 'epub', initialPositionRef.current, onEpubPosition, settings);
 
   const onPdfPosition = (position: Extract<ReaderPosition, {format: 'pdf'}>, percent: number) => savePosition(doc.id, position, 0, percent);
-  return { settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, getEpubBookmarkPercent, epubBookmarkLocation, goToEpubBookmark, goToTextBookmark, scrollPercent };
+  return { deferProgressSave, settings, setSettings, positionReady, initialPositionRef, initialLegacyProgressRef, onPdfPosition, progressLoading, progressError, retryLoadProgress, getSaveState, retryProgress, locked, fileUrl, fileAccessError, textMode, chapterIndex, contentRef, scrollRef, textReady, prevChapter, nextChapter, totalProgress, goToChapter, chapter, epubMode, setEpubMode, epubFixedLayout, epubReady, epubLoading, epubReflowing, epubError, setEpubLoadAttempt, epubPosition, epubAtStart, epubAtEnd, epubViewerRef, epubPositionWarning, turnEpubChapter, epubContents, epubSection, goToEpubSection, seekEpubProgress, getEpubBookmarkPercent, epubBookmarkLocation, goToEpubBookmark, goToTextBookmark, scrollPercent };
 }
