@@ -111,8 +111,8 @@ export function useDiscoverMembership(
     },
   };
 }
-export function useCatalogDocuments() {
-  const store = useAccountStore(); return useQuery(store?.catalog);
+export function useCatalogDocuments(auto = true) {
+  const store = useAccountStore(); return useQuery(store?.catalog, auto);
 }
 export function useDocumentContent(id: string) {
   const store = useAccountStore(); const query = store?.contentQuery(id);

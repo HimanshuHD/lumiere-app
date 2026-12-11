@@ -20,6 +20,7 @@ import {
 import { getCatalogImportAttribution, listCatalogEditionStates, supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 
 interface CatalogAdminProps {
+  backLabel: string;
   onBack: () => void;
 }
 
@@ -51,7 +52,7 @@ function cleanupMessage(cleanup: CatalogCleanupResult): string {
     ?? `${cleanup.pending} catalog storage object(s) remain queued for cleanup.`;
 }
 
-export function CatalogAdmin({ onBack }: CatalogAdminProps) {
+export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
   const { showToast } = useToast();
   const { data: documents, loading: catalogLoading, error: catalogError, refetch: refreshCatalog } = useCatalogDocuments();
   const [loading, setLoading] = useState(true);
@@ -199,7 +200,7 @@ export function CatalogAdmin({ onBack }: CatalogAdminProps) {
       <div className="flex items-center gap-3 mb-8">
         <button
           onClick={onBack}
-          aria-label="Back to library"
+          aria-label={backLabel}
           className="p-2 rounded-lg text-stone-600 hover:text-stone-800 hover:bg-stone-100"
         >
           <ArrowLeft aria-hidden="true" className="w-5 h-5" />
