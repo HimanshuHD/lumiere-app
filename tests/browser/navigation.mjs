@@ -80,8 +80,8 @@ async function pageFor(server,base,account=a) {
     {id:hidden, label:'Others', slug:'others', sort_order:100, active:true},
   ];
   const categoryRequests = [
-    {id, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null},
-    {id:hidden, label:'Existing decision', reason:null, status:'approved', decision_note:'Already approved'},
+    {id, requester:b, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null},
+    {id:hidden, requester:b, label:'Existing decision', reason:null, status:'approved', decision_note:'Already approved'},
   ];
   state.profileSubmissions = [];
   state.profileModeratorHistory = new Map([[a, []], [b, []]]);
@@ -158,10 +158,12 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/rpc/list_discover_featured_picks')){
       data=state.featuredIds.map(pickId => featuredBooks.find(book => book.id === pickId)).filter(book => book.title);
     }
-    else if(path.endsWith('/rpc/list_book_categories') && body.p_include_inactive){
-      state.categoryAdminReads++;
-      if (state.categoriesUnavailable) return route.fulfill({status:503,json:{message:'Category service unavailable'}});
-      if (!state.categoriesEmpty) data = categoryRows;
+    else if(path.endsWith('/rpc/list_book_categories')){
+      if (body.p_include_inactive) {
+        state.categoryAdminReads++;
+        if (state.categoriesUnavailable) return route.fulfill({status:503,json:{message:'Category service unavailable'}});
+        if (!state.categoriesEmpty) data = categoryRows;
+      } else data = categoryRows.filter(row => row.active);
     }
     else if(path.endsWith('/rpc/manage_book_category')){
       state.bookCategoryWrites.push(body);
@@ -169,13 +171,19 @@ async function pageFor(server,base,account=a) {
       Object.assign(row, {label:body.p_label, sort_order:body.p_sort_order, active:body.p_active});
       data = row.id;
     }
-    else if(path.endsWith('/rpc/list_book_category_requests') && body.p_admin){
-      data = categoryRequests;
+    else if(path.endsWith('/rpc/list_book_category_requests')){
+      data = body.p_admin ? categoryRequests : categoryRequests.filter(row => row.requester === requestAccount);
+    }
+    else if(path.endsWith('/rpc/request_book_category')){
+      if (state.categorySubmissionUnavailable) return route.fulfill({status:503,json:{message:'Category submission unavailable'}});
+      data = crypto.randomUUID();
+      categoryRequests.push({id:data, requester:requestAccount, label:body.p_label, reason:body.p_reason, status:'pending', decision_note:null});
     }
     else if(path.endsWith('/rpc/review_book_category_request')){
       if (state.categoryReviewUnavailable) return route.fulfill({status:503,json:{message:'Category review unavailable'}});
       const row = categoryRequests.find(request => request.id === body.p_id);
       Object.assign(row, {status:body.p_approve ? 'approved' : 'rejected', decision_note:body.p_note});
+      if (body.p_approve) categoryRows.push({id:row.id, label:row.label, slug:'graphic-novels', sort_order:100, active:true});
       return route.fulfill({status:204});
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
@@ -335,6 +343,26 @@ async function verifyModeratorRequests({ page, state, go }) {
   const submitRequest = requestDialog.getByRole('button', {name:'Submit request',exact:true});
   const requestReason = 'I would like to help review library catalogue changes.';
   await page.setViewportSize({width:390,height:844});
+  const categoryProfile = page.getByRole('region', {name:'Book category requests', exact:true});
+  const pendingCategories = categoryProfile.getByRole('region', {name:'Pending requests', exact:true});
+  await pendingCategories.getByText('You have no requests awaiting review.').waitFor();
+  assert.equal(await categoryProfile.getByText('Existing decision', {exact:true}).count(), 0);
+  await categoryProfile.getByRole('button', {name:'Request a book category', exact:true}).click();
+  const submitCategory = page.getByRole('dialog', {name:'Request a book category', exact:true});
+  const categoryName = submitCategory.getByLabel('Category name', {exact:true});
+  assert.equal(await categoryName.evaluate(element => element === document.activeElement), true);
+  await categoryName.fill('Graphic novels');
+  await submitCategory.getByLabel('Reason (optional)').fill('More ways to find illustrated stories.');
+  state.categorySubmissionUnavailable = true;
+  await submitCategory.getByRole('button', {name:'Submit request', exact:true}).click();
+  await submitCategory.getByRole('alert').filter({hasText:'Category submission unavailable'}).waitFor();
+  assert.equal(await categoryName.inputValue(), 'Graphic novels');
+  assert.equal(await submitCategory.getByLabel('Reason (optional)').inputValue(), 'More ways to find illustrated stories.');
+  state.categorySubmissionUnavailable = false;
+  await submitCategory.getByRole('button', {name:'Submit request', exact:true}).click();
+  await submitCategory.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Category request submitted.'}).waitFor();
+  await pendingCategories.getByText('Graphic novels', {exact:true}).waitFor();
   await apply.click();
   await requestDialog.getByRole('heading', {name:'Request moderator access'}).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -520,11 +548,23 @@ async function verifyModeratorRequests({ page, state, go }) {
 
   await page.getByRole('heading', {name:'Decision history', exact:true}).waitFor();
   await page.getByText('Already approved', {exact:true}).waitFor();
-  await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).click();
+  await page.setViewportSize({width:390,height:560});
+  const openCategoryReview = page.getByRole('button', {name:'Review Reader category fixture', exact:true});
+  await openCategoryReview.click();
   const categoryReview = page.getByRole('dialog', {name:'Review Reader category fixture'});
-  const rejectCategory = categoryReview.getByRole('button', {name:'Reject', exact:true});
+  const panel = categoryReview.locator('form');
+  const panelBounds = await panel.boundingBox();
+  assert.ok(panelBounds && panelBounds.y > 0 && panelBounds.y + panelBounds.height <= 560, 'Review panel fits the short viewport');
+  assert.ok(panelBounds.x >= 12 && panelBounds.x + panelBounds.width <= 378, 'Review panel has side gutters');
+  await page.keyboard.press('Escape');
+  await categoryReview.waitFor({state:'hidden'});
+  assert.equal(await openCategoryReview.evaluate(element => element === document.activeElement), true);
+  await openCategoryReview.click();
+  const rejectCategory = categoryReview.getByRole('button', {name:'Save decision', exact:true});
   assert.equal(await rejectCategory.isDisabled(), true);
-  const reviewNote = categoryReview.getByLabel('Decision note (required to reject)');
+  await categoryReview.getByLabel('Decision', {exact:true}).selectOption('reject');
+  assert.equal(await rejectCategory.isDisabled(), true);
+  const reviewNote = categoryReview.getByLabel('Reason shown to the reader (required)');
   await reviewNote.fill('This belongs in an existing category.');
   state.categoryReviewUnavailable = true;
   await rejectCategory.click();
@@ -534,9 +574,19 @@ async function verifyModeratorRequests({ page, state, go }) {
   await rejectCategory.click();
   await categoryReview.waitFor({state:'hidden'});
   await page.getByRole('status').filter({hasText:'Request rejected.'}).waitFor();
-  await page.getByText('No pending category requests.', {exact:true}).waitFor();
-  await page.getByText('This belongs in an existing category.', {exact:true}).waitFor();
+  await page.getByRole('region', {name:'Decision history', exact:true})
+    .getByText(/This belongs in an existing category/).waitFor();
   assert.equal(await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).count(), 0);
+
+  await page.getByRole('button', {name:'Review Graphic novels', exact:true}).click();
+  const approveCategory = page.getByRole('dialog', {name:'Review Graphic novels', exact:true});
+  await approveCategory.getByLabel('Decision', {exact:true}).selectOption('approve');
+  await approveCategory.getByLabel('Note shown to the reader (optional)').fill('Your category is now available.');
+  await approveCategory.getByRole('button', {name:'Save decision', exact:true}).click();
+  await approveCategory.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Category approved.'}).waitFor();
+  await page.getByText('No pending category requests.', {exact:true}).waitFor();
+  await page.setViewportSize({width:1280,height:900});
 
   await requestsTab.press('Home');
   assert.equal(await maintenanceTab.getAttribute('aria-selected'), 'true');
@@ -799,7 +849,13 @@ async function verifyModeratorRequests({ page, state, go }) {
   await go('/admin/categories');
   await adminRequired.waitFor();
   assert.equal(state.categoryAdminReads, categoryReads);
-  console.log('PASS: Categories keyboard entry, load recovery, refresh and history, mobile layout, and reader/moderator denial.');
+  await go('/profile');
+  await categoryProfile.getByRole('region', {name:'Decision history', exact:true})
+    .getByText(/Your category is now available/).waitFor();
+  assert.equal(await categoryProfile.getByText('Reader category fixture', {exact:true}).count(), 0);
+  await go('/upload');
+  await page.getByRole('button', {name:'Graphic novels', exact:true}).waitFor();
+  console.log('PASS: Category request toasts, mobile review layout, decision history, Profile status, category picker, and role denials.');
   await go('/admin/featured-picks');
   await adminRequired.waitFor();
   assert.equal(await page.getByRole('button', {name:'Publish picks'}).count(), 0);
