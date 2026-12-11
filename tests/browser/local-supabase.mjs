@@ -46,7 +46,7 @@ try {
   for (const email of emails) users.push(check(await admin.auth.admin.createUser({ email, password, email_confirm: true })).user.id);
   check(await owner.auth.signInWithPassword({ email: emails[0], password }));
   check(await other.auth.signInWithPassword({ email: emails[1], password }));
-  await verifyModeratorRequestApi({ applicant: owner, other, signedOut: client(), check });
+  await verifyModeratorRequestApi({ applicant: owner, other, admin, client, users, suffix, password, check });
   await server.listen();
   browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
