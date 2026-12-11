@@ -74,6 +74,15 @@ async function pageFor(server,base,account=a) {
   state.featuredIds = featuredBooks.slice(0, 5).map(book => book.id);
   state.featuredPublishes = [];
   state.categoryAdminReads = 0;
+  state.bookCategoryWrites = [];
+  const categoryRows = [
+    {id, label:'Science', slug:'science', sort_order:20, active:true},
+    {id:hidden, label:'Others', slug:'others', sort_order:100, active:true},
+  ];
+  const categoryRequests = [
+    {id, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null},
+    {id:hidden, label:'Existing decision', reason:null, status:'approved', decision_note:'Already approved'},
+  ];
   state.profileSubmissions = [];
   state.profileModeratorHistory = new Map([[a, []], [b, []]]);
   const progressByDocument = new Map();
@@ -152,13 +161,22 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/rpc/list_book_categories') && body.p_include_inactive){
       state.categoryAdminReads++;
       if (state.categoriesUnavailable) return route.fulfill({status:503,json:{message:'Category service unavailable'}});
-      if (!state.categoriesEmpty) data = [
-        {id, label:'Science', slug:'science', sort_order:20, active:true},
-        {id:hidden, label:'Others', slug:'others', sort_order:100, active:true},
-      ];
+      if (!state.categoriesEmpty) data = categoryRows;
+    }
+    else if(path.endsWith('/rpc/manage_book_category')){
+      state.bookCategoryWrites.push(body);
+      const row = categoryRows.find(category => category.id === body.p_id);
+      Object.assign(row, {label:body.p_label, sort_order:body.p_sort_order, active:body.p_active});
+      data = row.id;
     }
     else if(path.endsWith('/rpc/list_book_category_requests') && body.p_admin){
-      data = [{id, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null}];
+      data = categoryRequests;
+    }
+    else if(path.endsWith('/rpc/review_book_category_request')){
+      if (state.categoryReviewUnavailable) return route.fulfill({status:503,json:{message:'Category review unavailable'}});
+      const row = categoryRequests.find(request => request.id === body.p_id);
+      Object.assign(row, {status:body.p_approve ? 'approved' : 'rejected', decision_note:body.p_note});
+      return route.fulfill({status:204});
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
@@ -476,8 +494,57 @@ async function verifyModeratorRequests({ page, state, go }) {
   assert.equal(await page.getByRole('button', {name:'Edit Others', exact:true}).count(), 0);
   await page.getByRole('button', {name:'Edit Science', exact:true}).click();
   assert.equal(await page.getByLabel('Category name', {exact:true}).inputValue(), 'Science');
-  await page.getByRole('button', {name:'Cancel edit', exact:true}).click();
-  await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).waitFor();
+  const saveCategory = page.getByRole('button', {name:'Save category', exact:true});
+  await page.getByLabel('Active', {exact:true}).uncheck();
+  await saveCategory.click();
+  const deactivate = page.getByRole('dialog', {name:'Deactivate Science', exact:true});
+  await deactivate.getByText(/Assigned books will move to Others/).waitFor();
+  await deactivate.getByRole('button', {name:'Cancel', exact:true}).click();
+  assert.equal(state.bookCategoryWrites.length, 0);
+  await saveCategory.click();
+  await deactivate.getByRole('button', {name:'Deactivate category', exact:true}).click();
+  await page.getByRole('status').filter({hasText:'Category deactivated.'}).waitFor();
+  await page.getByText('Science · Inactive', {exact:true}).waitFor();
+  assert.deepEqual(state.bookCategoryWrites.at(-1), {p_id:id,p_label:'Science',p_sort_order:20,p_active:false});
+
+  await page.getByRole('button', {name:'Edit Science', exact:true}).click();
+  await page.getByLabel('Active', {exact:true}).check();
+  await page.getByLabel('Category name', {exact:true}).fill('Natural Science');
+  await page.getByLabel('Display order', {exact:true}).fill('30');
+  const maintenanceTab = page.getByRole('tab', {name:'Category maintenance'});
+  const requestsTab = page.getByRole('tab', {name:'Request review'});
+  await maintenanceTab.press('ArrowRight');
+  assert.equal(await requestsTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await requestsTab.evaluate(tab => tab === document.activeElement), true);
+  assert.equal(await saveCategory.isVisible(), false);
+
+  await page.getByRole('heading', {name:'Decision history', exact:true}).waitFor();
+  await page.getByText('Already approved', {exact:true}).waitFor();
+  await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).click();
+  const categoryReview = page.getByRole('dialog', {name:'Review Reader category fixture'});
+  const rejectCategory = categoryReview.getByRole('button', {name:'Reject', exact:true});
+  assert.equal(await rejectCategory.isDisabled(), true);
+  const reviewNote = categoryReview.getByLabel('Decision note (required to reject)');
+  await reviewNote.fill('This belongs in an existing category.');
+  state.categoryReviewUnavailable = true;
+  await rejectCategory.click();
+  await categoryReview.getByRole('alert').filter({hasText:'Category review unavailable'}).waitFor();
+  assert.equal(await reviewNote.inputValue(), 'This belongs in an existing category.');
+  state.categoryReviewUnavailable = false;
+  await rejectCategory.click();
+  await categoryReview.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Request rejected.'}).waitFor();
+  await page.getByText('No pending category requests.', {exact:true}).waitFor();
+  await page.getByText('This belongs in an existing category.', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).count(), 0);
+
+  await requestsTab.press('Home');
+  assert.equal(await maintenanceTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByLabel('Category name', {exact:true}).inputValue(), 'Natural Science');
+  await saveCategory.click();
+  await page.getByRole('status').filter({hasText:'Category saved.'}).waitFor();
+  await page.getByText('Natural Science · Active', {exact:true}).waitFor();
+  assert.deepEqual(state.bookCategoryWrites.at(-1), {p_id:id,p_label:'Natural Science',p_sort_order:30,p_active:true});
   await page.goBack();
   await adminHeading.waitFor();
   await page.goForward();
