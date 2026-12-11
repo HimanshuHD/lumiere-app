@@ -8,8 +8,8 @@ type Decision = 'approve' | 'reject';
 const field = 'mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-800';
 const secondary = 'min-h-11 rounded-lg border border-stone-200 px-4 text-sm font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-50';
 const primary = 'min-h-11 rounded-lg bg-amber-700 px-4 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50';
-const overlay = 'theme-scope flex items-center justify-center p-4';
-const dialogPanel = 'max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 text-stone-800 sm:p-6';
+const overlay = 'theme-scope flex items-center justify-center';
+const dialogPanel = 'mx-4 max-h-[calc(100dvh-2rem)] w-full min-w-0 max-w-lg overflow-y-auto rounded-2xl bg-white p-5 text-stone-800 sm:p-6';
 
 function RequestList({ title, empty, requests, action }: {
   title: string; empty: string; requests: Request[]; action?: (request: Request) => ReactNode;

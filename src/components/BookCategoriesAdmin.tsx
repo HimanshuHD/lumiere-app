@@ -127,8 +127,8 @@ export function BookCategoriesAdmin() {
       </section>
       {confirmDeactivation && <Modal label={`Deactivate ${editingCategory?.label ?? form.label}`}
         onClose={() => { if (!saving) setConfirmDeactivation(false); }}
-        className="theme-scope flex items-center justify-center p-4">
-        <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-5" onClick={event => event.stopPropagation()}>
+        className="theme-scope flex items-center justify-center">
+        <div className="mx-4 max-h-[calc(100dvh-2rem)] w-full min-w-0 max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-5" onClick={event => event.stopPropagation()}>
           <h2 className="text-lg font-semibold">Deactivate {editingCategory?.label ?? form.label}?</h2>
           <p className="text-sm text-stone-700">Assigned books will move to Others. Reactivating this category makes it selectable again. Moving books back requires reassignment.</p>
           <div className="flex flex-wrap gap-2">
