@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { History } from 'lucide-react';
+import { History, ShieldMinus, ShieldPlus } from 'lucide-react';
 import { listAdminModeratorAccessHistory, listAdminWorkspaceUsers } from '@/app/admin-operations';
 import type { CatalogRole } from '@/domain/auth';
-import { Modal, QueryNotice } from '@/shared/ui';
+import { Modal, QueryNotice, useToast } from '@/shared/ui';
 import { AdminLayout } from './AdminLayout';
 import { useAdminRead } from './useAdminRead';
+import { ModeratorAccessDialog } from './ModeratorAccessDialog';
 
 const pageSize = 25;
 type UserRow = Awaited<ReturnType<typeof listAdminWorkspaceUsers>>[number];
@@ -82,6 +83,8 @@ export function AdminUsers() {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState<CatalogRole | ''>('');
   const [selected, setSelected] = useState<UserRow | null>(null);
+  const [decision, setDecision] = useState<{ user: UserRow; revision: number; grant: boolean } | null>(null);
+  const { showToast } = useToast();
   const paging = usePageCursor<string>();
   const read = useCallback(() => listAdminWorkspaceUsers(search, role, paging.cursor, pageSize + 1),
     [search, role, paging.cursor]);
@@ -89,7 +92,7 @@ export function AdminUsers() {
   const nextCursor = data && data.length > pageSize ? data[pageSize - 1].user_id : null;
 
   return (
-    <AdminLayout title="Users" description="Search registered accounts, check their roles, and review moderator access changes.">
+    <AdminLayout title="Users" description="Search registered accounts, manage moderator access, and review access history.">
       <form aria-label="Find users" className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-stone-200 bg-white p-4"
         onSubmit={event => {
           event.preventDefault();
@@ -119,9 +122,16 @@ export function AdminUsers() {
       {!!data?.length && (
         <ul aria-label="Registered accounts" className="divide-y divide-[var(--app-border)] rounded-2xl border border-stone-200 bg-white">
           {data.slice(0, pageSize).map(user => {
-            return <li key={user.user_id} className="grid items-start gap-3 p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+            const name = user.display_name || user.email || 'Unnamed account';
+            const revision = user.moderator_revision;
+            const canChange = user.can_manage_moderator_access === true && user.catalog_role !== 'admin'
+              && revision !== null && Number.isSafeInteger(revision) && revision >= 0;
+            const grant = user.catalog_role === 'user';
+            const action = grant ? 'Grant moderator access' : 'Revoke moderator access';
+            const Icon = grant ? ShieldPlus : ShieldMinus;
+            return <li key={user.user_id} className="grid items-start gap-3 p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
               <div className="min-w-0">
-                <p className="break-words font-semibold">{user.display_name || user.email || 'Unnamed account'}</p>
+                <p className="break-words font-semibold">{name}</p>
                 {user.display_name && <p className="break-words text-sm text-stone-600">{user.email || 'Email unavailable'}</p>}
               </div>
               <div className="text-sm">
@@ -132,17 +142,33 @@ export function AdminUsers() {
                 <p className="text-xs text-stone-600">Created</p>
                 <DateLabel value={user.created_at} format={date} />
               </div>
-              <button type="button" className={control + ' inline-flex items-center justify-center gap-2 justify-self-start'}
-                aria-label={'Access history for ' + (user.display_name || user.email || 'unnamed account')}
-                onClick={() => setSelected(user)}>
-                <History aria-hidden="true" className="h-4 w-4" /> Access history
-              </button>
+              <div className="flex flex-wrap gap-2 sm:col-span-3 lg:col-span-1">
+                {canChange && <button type="button" className={control + ' inline-flex items-center gap-2'}
+                  aria-label={action + ' for ' + name}
+                  onClick={() => setDecision({ user, revision, grant })}>
+                  <Icon aria-hidden="true" className="h-4 w-4" /> {action}
+                </button>}
+                <button type="button" className={control + ' inline-flex items-center gap-2'}
+                  aria-label={'Access history for ' + name} onClick={() => setSelected(user)}>
+                  <History aria-hidden="true" className="h-4 w-4" /> Access history
+                </button>
+              </div>
             </li>;
           })}
         </ul>
       )}
       <Pagination name="User pages" page={paging.page} previous={paging.previous}
         next={nextCursor ? () => paging.next(nextCursor) : undefined} />
+      {decision && <ModeratorAccessDialog
+        target={{ id: decision.user.user_id, name: decision.user.display_name, email: decision.user.email }}
+        grant={decision.grant} revision={decision.revision} close={() => setDecision(null)}
+        refresh={() => { setDecision(null); retry(); }}
+        onSaved={() => {
+          setDecision(null);
+          retry();
+          setSelected(decision.user);
+          showToast(decision.grant ? 'Moderator access granted.' : 'Moderator access revoked.');
+        }} />}
       {selected && <AccessHistory user={selected} close={() => setSelected(null)} />}
     </AdminLayout>
   );

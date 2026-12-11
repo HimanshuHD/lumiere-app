@@ -35,3 +35,15 @@ export async function listAdminModeratorAccessHistory(target: string, before: nu
   if (error) throw new AdminWorkspaceReadError(error.code);
   return data;
 }
+
+export async function changeAdminModeratorAccess(
+  target: string, enabled: boolean, expectedRevision: number, reason: string,
+): Promise<'saved' | 'stale' | 'forbidden' | 'missing' | 'failed'> {
+  const { data, error } = await supabase.rpc('set_catalog_moderator_access', {
+    p_target: target, p_enabled: enabled, p_expected_revision: expectedRevision, p_reason: reason,
+  });
+  if (error?.code === '40001') return 'stale';
+  if (error?.code === '42501') return 'forbidden';
+  if (error?.code === 'P0002') return 'missing';
+  return !error && Number.isSafeInteger(data) && data > 0 ? 'saved' : 'failed';
+}

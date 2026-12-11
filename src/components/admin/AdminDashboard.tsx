@@ -32,7 +32,7 @@ export function AdminDashboard() {
           <h2 id="admin-users-card" className="flex items-center gap-2 text-lg font-semibold">
             <Users aria-hidden="true" className="h-5 w-5 text-amber-700" /> Users
           </h2>
-          <p className="mt-2 text-sm text-stone-600">Find registered users, check their role, and review moderator access history.</p>
+          <p className="mt-2 text-sm text-stone-600">Find registered users, grant or revoke moderator access, and review access history.</p>
           <dl className="mb-5 mt-4 grid grid-cols-2 gap-2" aria-live="polite">
             <Count label="Registered users" value={summary.data?.registered_users} loading={summary.loading} />
             <Count label="Catalog moderators" value={summary.data?.catalog_moderators} loading={summary.loading} />
