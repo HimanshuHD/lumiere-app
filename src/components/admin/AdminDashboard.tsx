@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Star, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Tags, Star, Users } from 'lucide-react';
 import { countPendingModeratorRequests, getAdminWorkspaceSummary } from '@/app/admin-operations';
 import { supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 import { QueryNotice } from '@/shared/ui';
@@ -66,6 +66,15 @@ export function AdminDashboard() {
           <p className="mb-5 mt-2 text-sm text-stone-600">Choose the books featured on Discover and set their display order.</p>
           <AdminLink to="admin-featured-picks" className="mt-auto inline-flex min-h-10 items-center gap-2 self-start rounded-lg font-semibold text-amber-700 hover:underline">
             Open Featured Picks <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </AdminLink>
+        </section>
+        <section aria-labelledby="admin-categories-card" className="flex flex-col rounded-2xl border border-stone-200 bg-white p-5">
+          <h2 id="admin-categories-card" className="flex items-center gap-2 text-lg font-semibold">
+            <Tags aria-hidden="true" className="h-5 w-5 text-amber-700" /> Categories
+          </h2>
+          <p className="mb-5 mt-2 text-sm text-stone-600">Manage book categories and review reader requests.</p>
+          <AdminLink to="admin-categories" className="mt-auto inline-flex min-h-10 items-center gap-2 self-start rounded-lg font-semibold text-amber-700 hover:underline">
+            Open Categories <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </AdminLink>
         </section>
       </div>
