@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { rehearseAdminRecovery } from './admin-recovery.mjs';
 import { verifyCatalogApiPermissions } from './catalog-api-permissions.mjs';
+import { verifyModeratorRequestApi } from './moderator-request-api.mjs';
 
 import { readTestStackStatus } from '../../scripts/test-stack-status.mjs';
 
@@ -45,6 +46,7 @@ try {
   for (const email of emails) users.push(check(await admin.auth.admin.createUser({ email, password, email_confirm: true })).user.id);
   check(await owner.auth.signInWithPassword({ email: emails[0], password }));
   check(await other.auth.signInWithPassword({ email: emails[1], password }));
+  await verifyModeratorRequestApi({ applicant: owner, other, signedOut: client(), check });
   await server.listen();
   browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
