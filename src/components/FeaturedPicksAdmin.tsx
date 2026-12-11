@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { FeaturedPicksPublishError, listFeaturedPickOptions, saveFeaturedPicks } from '@/app/document-operations';
 import { BookCoverImage } from '@/components/DocumentCover';
 import { useDocumentStorageUrl } from '@/hooks/useDocumentStorageUrl';
-import { QueryNotice } from '@/shared/ui';
+import { QueryNotice, useToast } from '@/shared/ui';
 import { AdminLayout } from './admin/AdminLayout';
 
 type Option = Awaited<ReturnType<typeof listFeaturedPickOptions>>[number];
 const minimum = 5;
 const maximum = 20;
 const action = 'min-h-10 rounded-lg border border-stone-200 px-3 text-sm hover:bg-stone-100 disabled:opacity-50';
+const rowAction = 'min-h-10 rounded-lg border border-stone-200 px-1 text-xs hover:bg-stone-100 disabled:opacity-50 sm:px-2';
 
 function PickBook({ book }: { book: Option }) {
   const { url } = useDocumentStorageUrl(book.coverStoragePath, book.coverUrl, book.eligible);
@@ -24,6 +25,7 @@ function PickBook({ book }: { book: Option }) {
 }
 
 export function FeaturedPicksAdmin() {
+  const { showToast } = useToast();
   const [options, setOptions] = useState<Option[]>([]);
   const [original, setOriginal] = useState<string[]>([]);
   const [picks, setPicks] = useState<Option[]>([]);
@@ -34,7 +36,6 @@ export function FeaturedPicksAdmin() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [readError, setReadError] = useState('');
-  const [publishError, setPublishError] = useState('');
   const [stale, setStale] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [replacement, setReplacement] = useState<Option | null>(null);
@@ -80,7 +81,6 @@ export function FeaturedPicksAdmin() {
   }
 
   function reload() {
-    setPublishError('');
     setFeedback('');
     setVersion(value => value + 1);
     readAgain();
@@ -105,18 +105,17 @@ export function FeaturedPicksAdmin() {
 
   async function publish() {
     setSaving(true);
-    setPublishError('');
     setFeedback('');
     try {
       await saveFeaturedPicks(original, ids);
       setOriginal(ids);
-      setFeedback('Featured picks published.');
+      showToast('Featured picks published.');
     } catch (cause) {
       if (cause instanceof FeaturedPicksPublishError && cause.code === '40001') {
         setStale(true);
-        setPublishError('Another administrator changed the published picks. Reload saved picks before publishing again. Reloading replaces your draft.');
+        showToast('Published picks changed. Reload the saved picks to continue.', 'error');
       } else {
-        setPublishError(cause instanceof Error ? cause.message : 'Could not publish featured picks.');
+        showToast(cause instanceof Error ? cause.message : 'Could not publish featured picks.', 'error');
       }
     } finally {
       setSaving(false);
@@ -126,7 +125,6 @@ export function FeaturedPicksAdmin() {
   return (
     <AdminLayout title="Featured Picks" description="Choose 5 to 20 eligible books and set their display order on Discover.">
       <p className="mb-3 text-sm text-stone-700" role="status">{feedback}</p>
-      {publishError && <p className="mb-3 text-sm text-red-700" role="alert">{publishError}</p>}
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <section className="min-w-0 rounded-xl border border-stone-200 bg-white p-4" aria-labelledby="featured-selection">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -139,19 +137,19 @@ export function FeaturedPicksAdmin() {
           <ol className="my-3 divide-y divide-stone-200" aria-labelledby="featured-selection">
             {picks.map((pick, index) => (
               <li key={pick.id} tabIndex={-1} aria-label={`Position ${index + 1}: ${pick.title}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-sm py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-700">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 text-sm tabular-nums text-stone-600" aria-hidden="true">{index + 1}.</span>
+                className="grid items-center gap-2 rounded-sm py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-700 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2">
+                  <span className="text-right text-sm tabular-nums text-stone-600" aria-hidden="true">{index + 1}.</span>
                   <PickBook book={pick} />
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  <button type="button" className={action} disabled={busy || index === 0}
+                <div className="grid grid-cols-4 gap-1 pl-8 sm:pl-0">
+                  <button type="button" className={rowAction} disabled={busy || index === 0}
                     aria-label={`Move ${pick.title} up`} onClick={event => move(index, index - 1, event.currentTarget.closest('li'))}>Up</button>
-                  <button type="button" className={action} disabled={busy || index === picks.length - 1}
+                  <button type="button" className={rowAction} disabled={busy || index === picks.length - 1}
                     aria-label={`Move ${pick.title} down`} onClick={event => move(index, index + 1, event.currentTarget.closest('li'))}>Down</button>
-                  <button type="button" className={action} disabled={busy} aria-label={`Replace pick ${index + 1}: ${pick.title}`}
+                  <button type="button" className={rowAction} disabled={busy} aria-label={`Replace pick ${index + 1}: ${pick.title}`}
                     onClick={() => { setReplacement(pick); searchInput.current?.focus(); }}>Replace</button>
-                  <button type="button" className={action} disabled={busy} aria-label={`Remove pick ${index + 1}: ${pick.title}`}
+                  <button type="button" className={rowAction} disabled={busy} aria-label={`Remove pick ${index + 1}: ${pick.title}`}
                     onClick={() => {
                       setPicks(rows => rows.filter(row => row.id !== pick.id));
                       if (replacement?.id === pick.id) setReplacement(null);
@@ -162,9 +160,12 @@ export function FeaturedPicksAdmin() {
               </li>
             ))}
           </ol>
+          {stale && <p id="featured-reload-help" className="mb-3 text-sm text-stone-700">
+            Reload saved picks to continue. This replaces your current draft with the published order.
+          </p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={action} disabled={!canSave} onClick={() => void publish()}>Publish picks</button>
-            <button type="button" className={action} disabled={busy} onClick={reload}>Reload saved picks</button>
+            <button type="button" className={action} disabled={busy} aria-describedby={stale ? 'featured-reload-help' : undefined} onClick={reload}>Reload saved picks</button>
           </div>
         </section>
 
