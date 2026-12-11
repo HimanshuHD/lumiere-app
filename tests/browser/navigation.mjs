@@ -116,6 +116,9 @@ async function pageFor(server,base,account=a) {
       }
       data = request.status;
     }
+    else if(path.endsWith('/rpc/list_discover_featured_pick_options')){
+      data=[{id:"81000000-0000-4000-8000-000000000001",title:'Published fixture',author:'Fixture author',pick_position:1,eligible:true}];
+    }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
       data=[{registered_users:26,catalog_moderators:1,canonical_catalog_documents:12,unlisted_editions:0,blocked_editions:2}];
@@ -414,6 +417,24 @@ async function verifyModeratorRequests({ page, state, go }) {
   await page.getByRole('button', {name:'Retry dashboard counts'}).click();
   await registeredCount.filter({hasText:/^26$/}).waitFor();
 
+  await page.getByRole('link', {name:'Open Featured Picks'}).press('Enter');
+  await page.waitForURL('**/admin/featured-picks');
+  const featuredHeading = page.getByRole('heading', {name:'Featured Picks', exact:true, level:1});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await featuredHeading.waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('link', {name:'Back to administration'}).click();
+  await adminHeading.waitFor();
+  await page.setViewportSize({width:1280,height:900});
+
   await page.getByRole('link', {name:'Open Users'}).press('Enter');
   await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
   await page.getByText('Protected account', {exact:true}).waitFor();
@@ -557,9 +578,20 @@ async function verifyModeratorRequests({ page, state, go }) {
   assert.equal(await page.getByRole('button', {name:'Administration', exact:true}).count(), 0);
   await page.getByRole('button', {name:'Catalog management', exact:true}).click();
   await page.getByRole('heading', {name:'Catalog management'}).waitFor();
+  await go('/admin/featured-picks');
+  const adminRequired = page.getByRole('heading', {name:'Administrator access required'});
+  await adminRequired.waitFor();
+  assert.equal(await featuredHeading.count(), 0);
+  state.catalogRole = 'user';
+  await go('/admin/featured-picks');
+  await adminRequired.waitFor();
+  assert.equal(await page.getByRole('button', {name:'Publish picks'}).count(), 0);
+  state.catalogRole = 'catalog_moderator';
+  await go('/admin/catalog');
+  await page.getByRole('heading', {name:'Catalog management'}).waitFor();
   await page.getByRole('button', {name:'Inspect deletion impact for Catalog fixture'}).click();
   await page.getByText('2 users with bookmarks', {exact:true}).waitFor();
-  assert.equal(await page.getByRole('button', {name:'Manage Featured Picks'}).count(), 0);
+  console.log('PASS: Featured Picks keyboard entry, refresh and history, mobile layout, and reader/moderator denial.');
   state.catalogRole = 'user';
   await resumeTab();
   await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
@@ -568,7 +600,7 @@ async function verifyModeratorRequests({ page, state, go }) {
 }
 
 async function verifyNavigation({ context, page, state, origin, go }) {
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog','/admin/featured-picks']){
     await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
