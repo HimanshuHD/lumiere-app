@@ -262,16 +262,7 @@ async function pageFor(server,base,account=a) {
   const login=async email=>{await page.locator('#root[inert]').waitFor({state:'detached'});await page.getByPlaceholder('you@example.com').fill(email);await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();};
   return {context,page,state,origin,go,login};
 }
-let server;
-let previewDirectory;
-try{
-  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
-  const {context,page,state,origin,go}=await pageFor(server,'/');
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
-    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    assert.equal(new URL(page.url()).pathname,path);
-  }
+async function verifyModeratorRequests({ page, state, go }) {
   await page.getByRole('heading', {name: 'Catalog access required'}).waitFor();
   const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await go('/profile');
@@ -574,6 +565,14 @@ try{
   await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
   assert.equal(await page.getByRole('dialog', {name:'Deletion impact'}).count(), 0);
   console.log('PASS: administrator dashboard, users paging and history, mobile overflow, and moderator route revocation.');
+}
+
+async function verifyNavigation({ context, page, state, origin, go }) {
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
+    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    assert.equal(new URL(page.url()).pathname,path);
+  }
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');
@@ -1324,6 +1323,20 @@ try{
   await noScriptContext.close();
   console.log('PASS: static loader paints before the bundle, recovers from a failed script, and explains disabled JavaScript.');
   assert.deepEqual(errors,[]);console.log('PASS: OAuth failure recovery and base-aware provider redirect; no browser exceptions.');
+}
+
+let server;
+let previewDirectory;
+try{
+  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
+  const fixture=await pageFor(server,'/');
+  if (process.argv.includes('--moderator-requests')) {
+    await fixture.go('/admin/catalog');
+    await verifyModeratorRequests(fixture);
+    assert.deepEqual(errors, []);
+  } else {
+    await verifyNavigation(fixture);
+  }
 }catch(error){
   for(const context of browser.contexts())for(const page of context.pages())console.error('Navigation fixture failure:',new URL(page.url()).pathname,await page.locator('h1,h2').allTextContents().catch(()=>[]));
   throw error;
