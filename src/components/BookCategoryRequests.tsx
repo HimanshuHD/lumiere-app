@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { listBookCategoryRequests, requestBookCategory, reviewBookCategoryRequest } from '@/app/document-operations';
+import { Modal, useToast } from '@/shared/ui';
 
 type Request = Awaited<ReturnType<typeof listBookCategoryRequests>>[number];
 const field = 'w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-800';
 const button = 'rounded-lg border border-stone-200 px-3 py-2 text-sm hover:bg-stone-100 disabled:opacity-50';
 
 export function BookCategoryRequests({ admin = false, onReviewed }: { admin?: boolean; onReviewed?: () => void }) {
+  const { showToast } = useToast();
   const [requests, setRequests] = useState<Request[] | null>(null);
   const [name, setName] = useState('');
   const [reason, setReason] = useState('');
@@ -26,17 +28,25 @@ export function BookCategoryRequests({ admin = false, onReviewed }: { admin?: bo
     return () => { current = false; };
   }, [admin, version]);
 
+  function refreshRequests() {
+    setError('');
+    setRequests(null);
+    setVersion(n => n + 1);
+  }
+
   async function change(operation: () => Promise<void>, success: string) {
     setBusy(true);
     setError('');
     setFeedback('');
     try {
       await operation();
-      setRequests(null);
-      setVersion(n => n + 1);
-      setFeedback(success);
+      refreshRequests();
+      if (admin) showToast(success);
+      else setFeedback(success);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not update the category request.');
+      const message = failure instanceof Error ? failure.message : 'Could not update the category request.';
+      if (admin) showToast(message, 'error');
+      else setError(message);
     } finally {
       setBusy(false);
     }
@@ -49,19 +59,28 @@ export function BookCategoryRequests({ admin = false, onReviewed }: { admin?: bo
       await reviewBookCategoryRequest(id, approved, note);
       setReview(null);
       setNote('');
-      onReviewed?.();
+      if (approved) onReviewed?.();
     }, approved ? 'Category approved.' : 'Request rejected.');
   }
 
+  const pending = requests?.filter(request => request.status === 'pending') ?? [];
+  const decided = requests?.filter(request => request.status !== 'pending') ?? [];
+  const groups = admin ? [
+    { title: 'Pending requests', rows: pending, empty: 'No pending category requests.' },
+    { title: 'Decision history', rows: decided, empty: 'No category decisions yet.' },
+  ] : [{ title: null, rows: requests ?? [], empty: 'No category requests yet.' }];
+
   return (
     <section className="my-4 space-y-3" aria-label={admin ? 'Category approval queue' : 'Your category requests'}>
-      <h3 className="font-semibold text-stone-800">{admin ? 'Category approval queue' : 'Your category requests'}</h3>
+      {admin ? (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold text-stone-800">Category approval queue</h2>
+          <button type="button" className={button} disabled={busy || (requests === null && !error)}
+            onClick={refreshRequests}>Refresh requests</button>
+        </header>
+      ) : <h3 className="font-semibold text-stone-800">Your category requests</h3>}
       {error && <p role="alert" className="text-sm text-red-700">{error}{' '}
-        <button type="button" className="underline" disabled={busy} onClick={() => {
-          setError('');
-          setRequests(null);
-          setVersion(n => n + 1);
-        }}>Refresh requests</button>
+        {!admin && <button type="button" className="underline" disabled={busy} onClick={refreshRequests}>Refresh requests</button>}
       </p>}
       {feedback && <p role="status" className="text-sm text-stone-700">{feedback}</p>}
       {!admin && (
@@ -83,36 +102,43 @@ export function BookCategoryRequests({ admin = false, onReviewed }: { admin?: bo
         </form>
       )}
       {requests === null && !error && <p role="status" className="text-sm">Loading requests…</p>}
-      {requests?.length === 0 && <p className="text-sm text-stone-600">No category requests yet.</p>}
-      {requests && requests.length > 0 && (
-        <ul className="divide-y divide-stone-200">
-          {requests.map(request => (
-            <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <div>
-                <p><strong>{request.label}</strong> <span className="capitalize text-stone-600">· {request.status}</span></p>
-                {request.reason && <p className="text-stone-600">{request.reason}</p>}
-                {request.note && <p className="text-stone-600">{request.note}</p>}
-              </div>
-              {admin && request.status === 'pending' && <button type="button" className={button} disabled={busy}
-                aria-label={`Review ${request.label}`} onClick={() => { setReview(request); setNote(''); }}>
-                Review
-              </button>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {review && (
-        <div className="space-y-2 rounded-lg border border-stone-200 p-3">
-          <p className="font-medium">Review {review.label}</p>
-          <label className="block text-sm">Decision note (required to reject)
-            <textarea className={field} maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button className={button} disabled={busy} onClick={() => void decide(true)}>Approve</button>
-            <button className={button} disabled={busy || !note.trim()} onClick={() => void decide(false)}>Reject</button>
-            <button className={button} disabled={busy} onClick={() => setReview(null)}>Cancel</button>
-          </div>
+      {requests && groups.map(({ title, rows, empty }) => (
+        <div key={title ?? 'own-requests'} className="space-y-2">
+          {title && <h3 className="font-semibold text-stone-800">{title}</h3>}
+          {rows.length === 0 ? <p className="text-sm text-stone-600">{empty}</p> : (
+            <ul className="divide-y divide-stone-200">
+              {rows.map(request => (
+                <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <div className="min-w-0 break-words">
+                    <p><strong>{request.label}</strong> <span className="capitalize text-stone-600">· {request.status}</span></p>
+                    {request.reason && <p className="text-stone-600">{request.reason}</p>}
+                    {request.note && <p className="text-stone-600">{request.note}</p>}
+                  </div>
+                  {admin && request.status === 'pending' && <button type="button" className={button} disabled={busy}
+                    aria-label={`Review ${request.label}`} onClick={() => { setReview(request); setNote(''); }}>
+                    Review
+                  </button>}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+      ))}
+      {review && (
+        <Modal label={`Review ${review.label}`} onClose={() => { if (!busy) setReview(null); }}
+          className="theme-scope w-[calc(100%-2rem)] max-w-md rounded-xl border border-stone-200 bg-white p-0">
+          <div className="space-y-3 p-5" onClick={event => event.stopPropagation()}>
+            <h2 className="break-words text-lg font-semibold">Review {review.label}</h2>
+            <label className="block text-sm">Decision note (required to reject)
+              <textarea className={field} disabled={busy} maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button className={button} disabled={busy} onClick={() => void decide(true)}>Approve</button>
+              <button className={button} disabled={busy || !note.trim()} onClick={() => void decide(false)}>Reject</button>
+              <button className={button} disabled={busy} onClick={() => setReview(null)}>Cancel</button>
+            </div>
+          </div>
+        </Modal>
       )}
     </section>
   );
