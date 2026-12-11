@@ -63,6 +63,26 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   assert.equal(check(await moderator.api.rpc('current_catalog_role')), 'catalog_moderator');
   assert.deepEqual(check(await impact(moderator)), check(await impact(administrator)));
 
+  const workspaceReads = [
+    ['get_admin_workspace_summary', {}],
+    ['list_admin_workspace_users', { p_search: suffix, p_limit: 10 }],
+    ['list_admin_moderator_access_history', { p_target: moderator.id, p_limit: 1 }],
+  ];
+  for (const [name, args] of workspaceReads) {
+    assert.equal((await client().rpc(name, args)).error?.code, '42501', name);
+    for (const account of [moderator, reader]) {
+      assert.equal((await account.api.rpc(name, args)).error?.code, '42501', name);
+    }
+  }
+  const [summary] = check(await administrator.api.rpc(...workspaceReads[0]));
+  assert.ok(summary.registered_users >= 3 && summary.catalog_moderators >= 1);
+  const listedUsers = check(await administrator.api.rpc(...workspaceReads[1]));
+  assert.equal(listedUsers.find(account => account.user_id === moderator.id)?.catalog_role, 'catalog_moderator');
+  assert.equal(listedUsers.find(account => account.user_id === administrator.id)?.can_manage_moderator_access, false);
+  const [latestGrant] = check(await administrator.api.rpc(...workspaceReads[2]));
+  assert.equal(latestGrant.revision, 1);
+  assert.equal(latestGrant.actor_id, administrator.id);
+
   for (const account of [moderator, reader]) {
     for (const action of ['delete', 'retry_cleanup', 'pending_cleanup']) {
       assert.equal((await maintenance(account, action)).error?.context?.status, 403, action);
@@ -170,5 +190,6 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await context.close();
   }
   console.log('PASS: administrator browser unlist, block and restore with real reader API checks.');
+  console.log('PASS: workspace summary, user search and access history authorize real Supabase sessions.');
   console.log('PASS: catalog API role boundaries, aggregate-only inspection, and revocation in an existing session.');
 }
