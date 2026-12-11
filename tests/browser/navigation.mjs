@@ -433,9 +433,11 @@ async function verifyModeratorRequests({ page, state, go }) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('link', {name:'Back to administration'}).click();
   await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
   await page.setViewportSize({width:1280,height:900});
 
   await page.getByRole('link', {name:'Open Users'}).press('Enter');
+  await page.waitForURL('**/admin/users');
   await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
   await page.getByText('Protected account', {exact:true}).waitFor();
   await page.getByRole('button', {name:'Next', exact:true}).click();
