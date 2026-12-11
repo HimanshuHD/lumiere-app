@@ -73,6 +73,7 @@ async function pageFor(server,base,account=a) {
   ];
   state.featuredIds = featuredBooks.slice(0, 5).map(book => book.id);
   state.featuredPublishes = [];
+  state.categoryAdminReads = 0;
   state.profileSubmissions = [];
   state.profileModeratorHistory = new Map([[a, []], [b, []]]);
   const progressByDocument = new Map();
@@ -147,6 +148,17 @@ async function pageFor(server,base,account=a) {
     }
     else if(path.endsWith('/rpc/list_discover_featured_picks')){
       data=state.featuredIds.map(pickId => featuredBooks.find(book => book.id === pickId)).filter(book => book.title);
+    }
+    else if(path.endsWith('/rpc/list_book_categories') && body.p_include_inactive){
+      state.categoryAdminReads++;
+      if (state.categoriesUnavailable) return route.fulfill({status:503,json:{message:'Category service unavailable'}});
+      if (!state.categoriesEmpty) data = [
+        {id, label:'Science', slug:'science', sort_order:20, active:true},
+        {id:hidden, label:'Others', slug:'others', sort_order:100, active:true},
+      ];
+    }
+    else if(path.endsWith('/rpc/list_book_category_requests') && body.p_admin){
+      data = [{id, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null}];
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
@@ -415,6 +427,7 @@ async function verifyModeratorRequests({ page, state, go }) {
   const pendingRole = () => page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/rpc/current_catalog_role'));
   releaseRole();
   await maintenanceHeading.waitFor();
+  assert.equal(await page.getByRole('button', {name:'Manage Book Categories', exact:true}).count(), 0);
   holdRole();
   await Promise.all([pendingRole(), page.evaluate(async () => {
     const {supabase} = await import('/src/infrastructure/supabase/client.ts');
@@ -445,6 +458,36 @@ async function verifyModeratorRequests({ page, state, go }) {
   state.workspaceUnavailable = false;
   await page.getByRole('button', {name:'Retry dashboard counts'}).click();
   await registeredCount.filter({hasText:/^26$/}).waitFor();
+
+  state.categoriesUnavailable = true;
+  await page.getByRole('link', {name:'Open Categories'}).press('Enter');
+  await page.waitForURL('**/admin/categories');
+  const categoriesHeading = page.getByRole('heading', {name:'Book Categories', level:1});
+  await categoriesHeading.waitFor();
+  await page.getByRole('alert').filter({hasText:'Category service unavailable'}).waitFor();
+  state.categoriesUnavailable = false;
+  state.categoriesEmpty = true;
+  await page.getByRole('button', {name:'Retry categories', exact:true}).click();
+  await page.getByText('No categories found.', {exact:true}).waitFor();
+  state.categoriesEmpty = false;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await categoriesHeading.waitFor();
+  await page.getByText('Others · Fallback', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Edit Others', exact:true}).count(), 0);
+  await page.getByRole('button', {name:'Edit Science', exact:true}).click();
+  assert.equal(await page.getByLabel('Category name', {exact:true}).inputValue(), 'Science');
+  await page.getByRole('button', {name:'Cancel edit', exact:true}).click();
+  await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).waitFor();
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await categoriesHeading.waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('link', {name:'Back to administration'}).click();
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  await page.setViewportSize({width:1280,height:900});
 
   await page.getByRole('link', {name:'Open Featured Picks'}).press('Enter');
   await page.waitForURL('**/admin/featured-picks');
@@ -681,7 +724,15 @@ async function verifyModeratorRequests({ page, state, go }) {
   const adminRequired = page.getByRole('heading', {name:'Administrator access required'});
   await adminRequired.waitFor();
   assert.equal(await featuredHeading.count(), 0);
+  const categoryReads = state.categoryAdminReads;
+  await go('/admin/categories');
+  await adminRequired.waitFor();
+  assert.equal(await categoriesHeading.count(), 0);
   state.catalogRole = 'user';
+  await go('/admin/categories');
+  await adminRequired.waitFor();
+  assert.equal(state.categoryAdminReads, categoryReads);
+  console.log('PASS: Categories keyboard entry, load recovery, refresh and history, mobile layout, and reader/moderator denial.');
   await go('/admin/featured-picks');
   await adminRequired.waitFor();
   assert.equal(await page.getByRole('button', {name:'Publish picks'}).count(), 0);
@@ -699,7 +750,7 @@ async function verifyModeratorRequests({ page, state, go }) {
 }
 
 async function verifyNavigation({ context, page, state, origin, go }) {
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog','/admin/featured-picks']){
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog','/admin/featured-picks','/admin/categories']){
     await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
