@@ -4,6 +4,7 @@ import { pageReady } from '@/shared/transitions';
 import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { TransitionSettingsPanel } from './TransitionSettingsPanel';
 import { BookCategoryRequests } from './BookCategoryRequests';
+import { ModeratorRequests } from './ModeratorRequests';
 import { User, Camera, Loader2, Save, Lock, Mail, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 
 export function Profile() {
@@ -36,6 +37,7 @@ export function Profile() {
         <ThemePreference />
       </section>
       <TransitionSettingsPanel />
+      {user && <ModeratorRequests key={user.id} accountId={user.id} />}
       <section className="mb-6 rounded-2xl border border-stone-200 bg-white p-6" aria-label="Book categories">
         <button type="button" className="text-sm font-semibold text-stone-800 underline"
           aria-expanded={showCategoryRequests} onClick={() => setShowCategoryRequests(value => !value)}>
