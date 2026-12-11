@@ -6,6 +6,7 @@ export const viewPaths = {
   library: '/', discover: '/discover', bookmarks: '/bookmarks', 'reading-list': '/reading-list', upload: '/upload',
   profile: '/profile', 'my-uploads': '/my-uploads', 'all-documents': '/documents',
   admin: '/admin', 'admin-users': '/admin/users', 'admin-catalog': '/admin/catalog',
+  'admin-featured-picks': '/admin/featured-picks',
 } as const;
 export type View = keyof typeof viewPaths;
 export interface LibraryFilters {

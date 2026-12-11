@@ -38,7 +38,7 @@ export type { CatalogEditionState } from '@/infrastructure/supabase/catalog-mode
 
 export { getCatalogImportAttribution, inspectCatalogDeletionImpact } from '@/infrastructure/supabase/catalog-maintenance';
 
-export { listFeaturedPickOptions, saveFeaturedPicks } from '@/infrastructure/supabase/featured-picks';
+export { FeaturedPicksPublishError, listFeaturedPickOptions, saveFeaturedPicks } from '@/infrastructure/supabase/featured-picks';
 
 export { listBookCategories, listBookCategoryRequests, requestBookCategory, reviewBookCategoryRequest, saveBookCategory } from '@/infrastructure/supabase/book-categories';
 export type { BookCategory } from '@/infrastructure/supabase/book-categories';

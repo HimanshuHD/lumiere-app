@@ -63,6 +63,16 @@ async function pageFor(server,base,account=a) {
     older.status = 'cancelled';
     older.resolved_at = new Date(Date.UTC(2026, 10, 1, index)).toISOString();
   }
+  const featuredBooks = [
+    { ...doc, id, title:'Published fixture' },
+    { ...doc, id:denied, title:null, author:null },
+    { ...doc, id:pdfId, title:'A long featured book title that wraps with the cover and aligned buttons' },
+    { ...doc, id:epubId, title:'Third eligible fixture' },
+    { ...doc, id:outlinedId, title:'Fourth eligible fixture' },
+    { ...doc, id:hidden, title:'Replacement fixture' },
+  ];
+  state.featuredIds = featuredBooks.slice(0, 5).map(book => book.id);
+  state.featuredPublishes = [];
   state.profileSubmissions = [];
   state.profileModeratorHistory = new Map([[a, []], [b, []]]);
   const progressByDocument = new Map();
@@ -115,6 +125,28 @@ async function pageFor(server,base,account=a) {
         request.resolved_at = new Date().toISOString();
       }
       data = request.status;
+    }
+    else if(path.endsWith('/rpc/list_discover_featured_pick_options')){
+      const search = (body.p_search ?? '').toLowerCase();
+      const option = book => ({ ...book, eligible: Boolean(book.title) });
+      data = [
+        ...state.featuredIds.map((pickId, index) => ({ ...option(featuredBooks.find(book => book.id === pickId)), pick_position:index + 1 })),
+        ...featuredBooks.filter(book => !state.featuredIds.includes(book.id) && book.title
+          && [book.title, book.author].some(value => value?.toLowerCase().includes(search)))
+          .map(book => ({ ...option(book), pick_position:null })),
+      ];
+    }
+    else if(path.endsWith('/rpc/set_discover_featured_picks')){
+      state.featuredPublishes.push(body);
+      if(state.featuredPublishFailed) return route.fulfill({status:503,json:{message:'Featured publishing temporarily unavailable.'}});
+      if(JSON.stringify(body.p_expected_ids)!==JSON.stringify(state.featuredIds)) {
+        return route.fulfill({status:409,json:{code:'40001',message:'Featured picks changed. Reload before saving.'}});
+      }
+      state.featuredIds=body.p_document_ids;
+      return route.fulfill({status:204});
+    }
+    else if(path.endsWith('/rpc/list_discover_featured_picks')){
+      data=state.featuredIds.map(pickId => featuredBooks.find(book => book.id === pickId)).filter(book => book.title);
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
@@ -414,7 +446,95 @@ async function verifyModeratorRequests({ page, state, go }) {
   await page.getByRole('button', {name:'Retry dashboard counts'}).click();
   await registeredCount.filter({hasText:/^26$/}).waitFor();
 
+  await page.getByRole('link', {name:'Open Featured Picks'}).press('Enter');
+  await page.waitForURL('**/admin/featured-picks');
+  const featuredHeading = page.getByRole('heading', {name:'Featured Picks', exact:true, level:1});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await featuredHeading.waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const searchPicks = page.getByRole('searchbox', {name:'Search eligible books'});
+  await page.getByRole('button', {name:'Replace pick 2: Unavailable pick'}).click();
+  assert.equal(await searchPicks.evaluate(element => element === document.activeElement), true);
+  await searchPicks.fill('Absent title');
+  await searchPicks.press('Enter');
+  await page.getByText('No eligible books match this search.').waitFor();
+  await searchPicks.fill('Replacement fixture');
+  await searchPicks.press('Enter');
+  await page.getByRole('button', {name:'Use Replacement fixture as replacement'}).click();
+  const pickList = page.getByRole('list', {name:'Display order'});
+  await pickList.getByRole('listitem', {name:'Position 2: Replacement fixture'}).waitFor();
+  await page.getByRole('button', {name:'Move Replacement fixture up'}).press('Enter');
+  await pickList.getByRole('listitem', {name:'Position 1: Replacement fixture'}).waitFor();
+  await page.getByRole('status').filter({hasText:'Replacement fixture moved to position 1 of 5.'}).waitFor();
+  const shortRow = pickList.getByRole('listitem', {name:'Position 1: Replacement fixture'});
+  const longRow = pickList.getByRole('listitem', {name:/A long featured book title/});
+  for (const width of [390, 1100]) {
+    await page.setViewportSize({width,height:844});
+    const alignments = await Promise.all([shortRow,longRow].map(async row => {
+      const cover = await row.locator('img').boundingBox();
+      const up = await row.getByRole('button', {name:/^Move .* up$/}).boundingBox();
+      const replace = await row.getByRole('button', {name:/^Replace pick/}).boundingBox();
+      assert.equal(up.y, replace.y, 'Action buttons share a row');
+      if (width === 390) assert.ok(up.y >= cover.y + cover.height, 'Mobile actions sit below details');
+      else assert.ok(Math.abs(up.y + up.height / 2 - cover.y - cover.height / 2) < 2, 'Desktop actions center on details');
+      return [cover.x, up.x, replace.x];
+    }));
+    assert.deepEqual(alignments[0], alignments[1], 'Covers and action columns align across rows');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+
+  const publishPicks = page.getByRole('button', {name:'Publish picks'});
+  const initialPicks = [...state.featuredIds];
+  const draft = [hidden,id,pdfId,epubId,outlinedId];
+  state.featuredPublishFailed = true;
+  await publishPicks.click();
+  await page.getByRole('alert').filter({hasText:'Featured publishing temporarily unavailable.'}).waitFor();
+  assert.deepEqual(state.featuredIds, initialPicks, 'Failed publish leaves the saved order intact');
+  assert.deepEqual(state.featuredPublishes.at(-1), {p_expected_ids:initialPicks,p_document_ids:draft});
+  await shortRow.waitFor();
+  state.featuredPublishFailed = false;
+  const winningOrder = [outlinedId,id,pdfId,epubId,hidden];
+  state.featuredIds = winningOrder;
+  await publishPicks.click();
+  await page.getByRole('alert').filter({hasText:'Published picks changed. Reload the saved picks to continue.'}).waitFor();
+  assert.equal(await publishPicks.isDisabled(), true);
+  await shortRow.waitFor();
+  const reloadPicks = page.getByRole('button', {name:'Reload saved picks'});
+  assert.match(await reloadPicks.getAttribute('aria-describedby'), /featured-reload-help/);
+  await reloadPicks.click();
+  await pickList.getByRole('listitem', {name:'Position 1: Fourth eligible fixture'}).waitFor();
+  await page.getByRole('button', {name:'Move Fourth eligible fixture down'}).click();
+  await publishPicks.click();
+  await page.getByRole('status').filter({hasText:'Featured picks published.'}).waitFor();
+  const publishedOrder = [id,outlinedId,pdfId,epubId,hidden];
+  assert.deepEqual(state.featuredIds, publishedOrder);
+  assert.deepEqual(state.featuredPublishes.at(-1), {p_expected_ids:winningOrder,p_document_ids:publishedOrder});
+
+  await go('/discover');
+  const covers = page.getByRole('group', {name:'Featured book covers'});
+  await covers.getByRole('button', {name:/Published fixture/}).waitFor();
+  assert.deepEqual(await covers.locator('button strong').allTextContents(), [
+    'Published fixture','Fourth eligible fixture','A long featured book title that wraps with the cover and aligned buttons',
+    'Third eligible fixture','Replacement fixture',
+  ]);
+  await go('/admin/featured-picks');
+  await pickList.getByRole('listitem', {name:'Position 1: Published fixture'}).waitFor();
+  console.log('PASS: Featured Picks row alignment, publish toasts, stale recovery, and the saved Discover order.');
+  await page.getByRole('link', {name:'Back to administration'}).click();
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  await page.setViewportSize({width:1280,height:900});
+
   await page.getByRole('link', {name:'Open Users'}).press('Enter');
+  await page.waitForURL('**/admin/users');
   await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
   await page.getByText('Protected account', {exact:true}).waitFor();
   await page.getByRole('button', {name:'Next', exact:true}).click();
@@ -557,9 +677,20 @@ async function verifyModeratorRequests({ page, state, go }) {
   assert.equal(await page.getByRole('button', {name:'Administration', exact:true}).count(), 0);
   await page.getByRole('button', {name:'Catalog management', exact:true}).click();
   await page.getByRole('heading', {name:'Catalog management'}).waitFor();
+  await go('/admin/featured-picks');
+  const adminRequired = page.getByRole('heading', {name:'Administrator access required'});
+  await adminRequired.waitFor();
+  assert.equal(await featuredHeading.count(), 0);
+  state.catalogRole = 'user';
+  await go('/admin/featured-picks');
+  await adminRequired.waitFor();
+  assert.equal(await page.getByRole('button', {name:'Publish picks'}).count(), 0);
+  state.catalogRole = 'catalog_moderator';
+  await go('/admin/catalog');
+  await page.getByRole('heading', {name:'Catalog management'}).waitFor();
   await page.getByRole('button', {name:'Inspect deletion impact for Catalog fixture'}).click();
   await page.getByText('2 users with bookmarks', {exact:true}).waitFor();
-  assert.equal(await page.getByRole('button', {name:'Manage Featured Picks'}).count(), 0);
+  console.log('PASS: Featured Picks keyboard entry, refresh and history, mobile layout, and reader/moderator denial.');
   state.catalogRole = 'user';
   await resumeTab();
   await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
@@ -568,7 +699,7 @@ async function verifyModeratorRequests({ page, state, go }) {
 }
 
 async function verifyNavigation({ context, page, state, origin, go }) {
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog','/admin/featured-picks']){
     await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
