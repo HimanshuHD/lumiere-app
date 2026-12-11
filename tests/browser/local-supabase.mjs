@@ -38,6 +38,43 @@ async function until(checkCondition) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
+async function verifyFeaturedPublishRace() {
+  const editors = await Promise.all(['first', 'second'].map(async label => {
+    const email = `featured-${label}-${suffix}@example.test`;
+    const { user } = check(await admin.auth.admin.createUser({
+      email, password, email_confirm: true, app_metadata: { role: 'admin' },
+    }));
+    users.push(user.id);
+    const editor = client();
+    check(await editor.auth.signInWithPassword({ email, password }));
+    return editor;
+  }));
+  const original = check(await editors[0].rpc('list_discover_featured_pick_options'))
+    .filter(pick => pick.pick_position !== null).map(pick => pick.id);
+  assert.deepEqual(original, [], 'The disposable stack starts without curated picks');
+
+  const books = Array.from({ length: 5 }, (_, index) => ({
+    id: randomUUID(), title: `Featured race fixture ${index + 1}`, author: 'Synthetic author',
+    category: 'Fiction', origin: 'demo', visibility: 'shared', file_format: 'txt', uploaded_by: null,
+    chapters: [{ title: 'Fixture chapter', content: 'Synthetic content.' }],
+  }));
+  check(await admin.from('documents').insert(books));
+  const ordered = books.map(book => book.id);
+  documents.push(...ordered);
+  const publish = (editor, order) => editor.rpc('set_discover_featured_picks', {
+    p_expected_ids: original, p_document_ids: order,
+  });
+  assert.equal((await publish(editors[0], ordered.slice(0, 4))).error?.code, '22023');
+  assert.deepEqual(check(await other.rpc('list_discover_featured_picks')), []);
+  const drafts = [ordered, [...ordered].reverse()];
+  const results = await Promise.all(editors.map((editor, index) => publish(editor, drafts[index])));
+  assert.equal(results.filter(result => result.error === null).length, 1);
+  const winner = results.findIndex(result => result.error === null);
+  assert.equal(results[1 - winner].error?.code, '40001');
+  assert.deepEqual(check(await other.rpc('list_discover_featured_picks')).map(book => book.id), drafts[winner]);
+  console.log('PASS: failed and concurrent Featured Picks publishes preserve the winning order on Discover.');
+}
+
 process.env.VITE_SUPABASE_URL = api;
 process.env.VITE_SUPABASE_ANON_KEY = key;
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
@@ -47,6 +84,7 @@ try {
   check(await owner.auth.signInWithPassword({ email: emails[0], password }));
   check(await other.auth.signInWithPassword({ email: emails[1], password }));
   await verifyModeratorRequestApi({ applicant: owner, other, admin, client, users, suffix, password, check });
+  await verifyFeaturedPublishRace();
   await server.listen();
   browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
