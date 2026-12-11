@@ -166,14 +166,15 @@ export function BookCategoryRequests({ admin = false, onReviewed }: { admin?: bo
               <p className="break-words font-semibold">{review.label}</p>
               {review.reason && <p className="mt-1 whitespace-pre-wrap break-words text-stone-600">{review.reason}</p>}
             </div>
-            <label className="mt-4 block text-sm font-medium">Decision
-              <select className={field} required disabled={busy} value={decision}
+            <div className="mt-4 text-sm font-medium">
+              <label htmlFor="book-category-decision">Decision</label>
+              <select id="book-category-decision" className={field} required disabled={busy} value={decision}
                 onChange={event => setDecision(event.target.value as Decision | '')}>
                 <option value="">Choose a decision</option>
                 <option value="approve">Approve category</option>
                 <option value="reject">Reject request</option>
               </select>
-            </label>
+            </div>
             <label className="mt-4 block text-sm font-medium">
               {decision === 'reject' ? 'Reason shown to the reader (required)' : 'Note shown to the reader (optional)'}
               <textarea className={field} rows={3} required={decision === 'reject'} maxLength={500}
