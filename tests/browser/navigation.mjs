@@ -17,6 +17,15 @@ const longPdfId='82000000-0000-4000-8000-000000000007';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
 const doc={id,title:'Navigation story',author:'QA',category:'Fiction',summary:'QA',reading_time:1,cover_url:null,chapters:[{title:'First chapter',content:'A paragraph for the navigation regression. '.repeat(30)}],chapter_count:1,is_featured:false,created_at:'2026-11-04',origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt'};
+const workspaceUsers = Array.from({length: 26}, (_, index) => ({
+  user_id: '83000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+  display_name: index === 0 ? 'Workspace administrator' : 'Registered user ' + (index + 1),
+  email: 'account-' + (index + 1) + '@example.test',
+  created_at: '2026-12-01T10:00:00Z',
+  catalog_role: index === 0 ? 'admin' : index === 25 ? 'catalog_moderator' : 'user',
+  can_manage_moderator_access: index !== 0,
+  moderator_revision: index === 25 ? 1 : 0,
+}));
 const launch=()=>launchBrowser({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?['--single-process','--no-zygote']:[])]});
 let browser=await launch();
 async function freshBrowser(){await browser.close();browser=await launch();}
@@ -43,6 +52,26 @@ async function pageFor(server,base,account=a) {
       if(state.catalogRoleResponse) await state.catalogRoleResponse;
       data=state.catalogRole;
     }
+    else if(path.endsWith('/rpc/get_admin_workspace_summary')){
+      if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      data=[{registered_users:26,catalog_moderators:1,canonical_catalog_documents:12,unlisted_editions:0,blocked_editions:2}];
+    }
+    else if(path.endsWith('/functions/v1/admin-catalog-maintenance')) data={pending:0};
+    else if(path.endsWith('/rpc/list_admin_workspace_users')){
+      data=workspaceUsers.filter(account =>
+        (!body.p_after_user_id || account.user_id > body.p_after_user_id)
+        && (!body.p_role || account.catalog_role === body.p_role)
+        && (!body.p_search || account.email.toLowerCase().includes(body.p_search.toLowerCase()))
+      ).slice(0, body.p_limit);
+    }
+    else if(path.endsWith('/rpc/list_admin_moderator_access_history')){
+      data=body.p_target===workspaceUsers[25].user_id ? [{
+        operation_id:id,actor_id:a,revision:1,previously_enabled:false,enabled:true,reason:'Catalog training complete',
+        changed_at:'2026-12-02T12:00:00Z',
+      }] : [];
+    }
+    else if(path.endsWith('/rpc/get_catalog_document_deletion_impact'))
+      data=[{title:'Catalog fixture',bookmark_users:2,reading_users:1,reading_list_users:0}];
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
     else if(path.endsWith('/document_reading_statuses'))data=[{document_id:id,status:'reading'}];
@@ -65,7 +94,7 @@ async function pageFor(server,base,account=a) {
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
-      }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
+      }else data=url.searchParams.get('origin')?(state.workspaceCatalog ? [{...doc,title:'Catalog fixture',origin:'catalog_import',chapters:undefined}] : []):[{...doc,chapters:undefined}];
     }else if(path.endsWith('/reading_location_bookmarks')){
       if(req.method()==='POST'){
         state.bookmarks.unshift({ id:crypto.randomUUID(), user_id:requestAccount, location_version:1,
@@ -106,12 +135,12 @@ let previewDirectory;
 try{
   server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
   const {context,page,state,origin,go}=await pageFor(server,'/');
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin/catalog']){
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
     await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,path);
   }
-  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+  await page.getByRole('heading', {name: 'Catalog access required'}).waitFor();
   const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   state.catalogRole = 'admin';
   await resumeTab();
@@ -120,7 +149,7 @@ try{
   const holdRole = () => { state.catalogRoleResponse = new Promise(resolve => { releaseRole = resolve; }); };
   holdRole();
   await go('/admin/catalog');
-  const deniedHeading = page.getByRole('heading', {name: 'Administrator access required'});
+  const deniedHeading = page.getByRole('heading', {name: 'Catalog access required'});
   const maintenanceHeading = page.getByRole('heading', {name: 'Catalog maintenance'});
   await page.getByText('Checking administrator access…', {exact: true}).waitFor();
   assert.equal(await deniedHeading.count(), 0);
@@ -135,9 +164,66 @@ try{
   assert.equal(await maintenanceHeading.isVisible(), true);
   assert.equal(await deniedHeading.count(), 0);
   releaseRole();
+  await page.getByRole('button', {name:'Account A', exact:true}).click();
+  await page.getByRole('button', {name:'Administration', exact:true}).click();
+  const adminHeading = page.getByRole('heading', {name:'Administration', exact:true});
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  assert.equal(await adminHeading.evaluate(element => element.closest('main').contains(document.activeElement)), true);
+  const registeredCount = page.locator('dt', {hasText:'Registered users'}).locator('xpath=following-sibling::dd');
+  await registeredCount.filter({hasText:/^26$/}).waitFor();
+  state.workspaceUnavailable = true;
+  await page.getByRole('button', {name:'Refresh counts'}).click();
+  await registeredCount.filter({hasText:/^Unavailable$/}).waitFor();
+  state.workspaceUnavailable = false;
+  await page.getByRole('button', {name:'Retry dashboard counts'}).click();
+  await registeredCount.filter({hasText:/^26$/}).waitFor();
+
+  await page.getByRole('link', {name:'Open Users'}).press('Enter');
+  await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
+  await page.getByText('Protected account', {exact:true}).waitFor();
+  await page.getByRole('button', {name:'Next', exact:true}).click();
+  await page.getByText('Registered user 26', {exact:true}).waitFor();
+  const historyButton = page.getByRole('button', {name:'Access history for Registered user 26'});
+  await historyButton.click();
+  const history = page.getByRole('dialog', {name:'Moderator access history'});
+  await history.getByText('Catalog training complete', {exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await history.waitFor({state:'hidden'});
+  assert.equal(await historyButton.evaluate(element => element === document.activeElement), true);
+  await page.getByRole('button', {name:'Previous', exact:true}).click();
+  await page.getByText('Protected account', {exact:true}).waitFor();
+  await page.getByRole('searchbox', {name:'Name or email'}).fill('account-26@');
+  await page.getByRole('button', {name:'Search', exact:true}).click();
+  await page.getByText('Registered user 26', {exact:true}).waitFor();
+  await page.getByRole('combobox', {name:'Role'}).selectOption('admin');
+  await page.getByText('No users match your filters.', {exact:true}).waitFor();
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByText('Protected account', {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({width:1280,height:900});
+
   state.catalogRole = 'catalog_moderator';
+  state.workspaceCatalog = true;
   await resumeTab();
-  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+  await page.getByRole('heading', {name:'Administrator access required'}).waitFor();
+  await page.getByRole('button', {name:'Account A', exact:true}).click();
+  assert.equal(await page.getByRole('button', {name:'Administration', exact:true}).count(), 0);
+  await page.getByRole('button', {name:'Catalog management', exact:true}).click();
+  await page.getByRole('heading', {name:'Catalog management'}).waitFor();
+  await page.getByRole('button', {name:'Inspect deletion impact for Catalog fixture'}).click();
+  await page.getByText('2 users with bookmarks', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Manage Featured Picks'}).count(), 0);
+  state.catalogRole = 'user';
+  await resumeTab();
+  await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
+  assert.equal(await page.getByRole('dialog', {name:'Deletion impact'}).count(), 0);
+  console.log('PASS: administrator dashboard, users paging and history, mobile overflow, and moderator route revocation.');
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');

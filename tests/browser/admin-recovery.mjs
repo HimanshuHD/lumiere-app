@@ -15,7 +15,7 @@ export async function rehearseAdminRecovery({ browser, origin, admin, client, us
   assert.equal(check(await controlClient.rpc('current_catalog_role')), 'user');
 
   const maintenance = 'Catalog maintenance';
-  const denied = 'Administrator access required';
+  const denied = 'Catalog access required';
   const contexts = [];
   async function signIn(email, expectedRole) {
     const context = await browser.newContext();

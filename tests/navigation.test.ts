@@ -5,7 +5,10 @@ const id = '81000000-0000-4000-8000-000000000001';
 test('every view and document identity round trips at root and subdirectory bases', () => {
   for (const base of ['/', '/lumiere/']) {
     for (const view of Object.keys(viewPaths) as (keyof typeof viewPaths)[]) {
-      assert.deepEqual(parseRoute(routePath({kind:'view',view},base),base),{kind:'view',view});
+      const route = { kind: 'view', view } as const;
+      assert.deepEqual(parseRoute(routePath(route, base), base), route);
+      const pages = new URL(browserRoutePath(route, base, true), 'https://example.test');
+      assert.deepEqual(parseBrowserRoute(pages.pathname, pages.hash, base, true), route);
     }
     assert.deepEqual(parseRoute(routePath({kind:'reader',documentId:id},base),base),{kind:'reader',documentId:id});
     assert.deepEqual(parseRoute(routePath({kind:'callback'},base),base),{kind:'callback'});
