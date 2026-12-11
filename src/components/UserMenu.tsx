@@ -5,13 +5,13 @@ import { useAuth } from '@/features/auth';
 interface UserMenuProps {
   onProfile: () => void;
   onMyUploads: () => void;
+  onAdministration: () => void;
   onAdminCatalog: () => void;
   onSignOut: () => void;
 }
 
-export function UserMenu({ onProfile, onMyUploads, onAdminCatalog, onSignOut }: UserMenuProps) {
+export function UserMenu({ onProfile, onMyUploads, onAdministration, onAdminCatalog, onSignOut }: UserMenuProps) {
   const { catalogRole, user, profile } = useAuth();
-  const catalogAdmin = catalogRole === 'admin';
   const {open, setOpen, rootRef, triggerRef, id, onKeyDown, onBlur} = useDisclosure();
 
   const displayName = profile.fullName || user?.email?.split('@')[0] || 'User';
@@ -53,13 +53,13 @@ export function UserMenu({ onProfile, onMyUploads, onAdminCatalog, onSignOut }: 
             <FileEdit aria-hidden="true" className="w-4 h-4 text-stone-600" />
             My Uploads
           </button>
-          {catalogAdmin && (
+          {(catalogRole === 'admin' || catalogRole === 'catalog_moderator') && (
             <button
-              onClick={() => { onAdminCatalog(); setOpen(false); }}
+              onClick={() => { (catalogRole === 'admin' ? onAdministration : onAdminCatalog)(); setOpen(false); }}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-stone-700 hover:bg-stone-50 transition-colors"
             >
               <Shield aria-hidden="true" className="w-4 h-4 text-stone-600" />
-              Catalog Admin
+              {catalogRole === 'admin' ? 'Administration' : 'Catalog management'}
             </button>
           )}
           <div className="border-t border-stone-100 my-1" />

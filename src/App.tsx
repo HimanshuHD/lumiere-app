@@ -23,6 +23,7 @@ import type { LibraryFilters, View } from '@/domain/navigation';
 import { emptyDiscoverFilters } from '@/domain/discover';
 import { navigate, readerReturnDestination, returnFromReader, useAppRoute } from '@/app/navigation';
 import { DeferredContent } from '@/app/DeferredContent';
+import { AdminRoute } from '@/components/admin/AdminRoute';
 import { PageArrival } from '@/app/transitions/PageArrival';
 import { pageReady } from '@/shared/transitions';
 import { BrandLogo, HeaderBrand } from '@/shared/ui/brand-logo';
@@ -35,9 +36,12 @@ const MyUploads = lazy(() => import('@/components/MyUploads').then(module => ({ 
 const OnlineLibraryModal = lazy(() => import('@/components/OnlineLibraryModal').then(module => ({ default: module.OnlineLibraryModal })));
 const DiscoverPage = lazy(() => import('@/components/discover/DiscoverPage').then(module => ({ default: module.DiscoverPage })));
 const CatalogAdmin = lazy(() => import('@/components/CatalogAdmin').then(module => ({ default: module.CatalogAdmin })));
+const AdminDashboard = lazy(() => import('@/components/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+const AdminUsers = lazy(() => import('@/components/admin/AdminUsers').then(module => ({ default: module.AdminUsers })));
+const CatalogImpact = lazy(() => import('@/components/admin/CatalogImpact').then(module => ({ default: module.CatalogImpact })));
 
 function AppContent() {
-  const { catalogRole, refreshCatalogRole, user, loading, signOut } = useAuth();
+  const { catalogRole, user, loading, signOut } = useAuth();
   const { showToast } = useToast();
   const handleSignOut = async () => { const result = await signOut(); if (!result.ok) showToast(result.error.message, 'error'); };
   const route = useAppRoute();
@@ -59,7 +63,6 @@ function AppContent() {
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
   useEffect(() => { setShowOnlineLibrary(false); }, [routeIdentity]);
   const openDocument = useCallback((doc: DocumentSummary | Document) => navigate({kind: 'reader', documentId: doc.id}), []);
-  const catalogAdmin = catalogRole === 'admin';
 
   const navigateToView = useCallback((view: View) => {
     setShowOnlineLibrary(false);
@@ -151,6 +154,7 @@ function AppContent() {
             <UserMenu
               onProfile={() => navigateToView('profile')}
               onMyUploads={() => navigateToView('my-uploads')}
+              onAdministration={() => navigateToView('admin')}
               onAdminCatalog={() => navigateToView('admin-catalog')}
               onSignOut={handleSignOut}
             />
@@ -169,25 +173,16 @@ function AppContent() {
               <h1 className="text-2xl font-serif font-bold">Page unavailable</h1>
               <button className="mt-6 underline" onClick={() => navigate({kind:'view',view:'library'},{replace:true})}>Return to library</button>
             </div>
+          ) : view === 'admin' ? (
+            <AdminRoute><AdminDashboard /></AdminRoute>
+          ) : view === 'admin-users' ? (
+            <AdminRoute><AdminUsers /></AdminRoute>
           ) : view === 'admin-catalog' ? (
-            catalogAdmin ? (
-              <CatalogAdmin onBack={() => navigateToView('library')} />
-            ) : catalogRole === 'checking' ? (
-              <p role="status" className="px-4 py-24 text-center">Checking administrator access…</p>
-            ) : catalogRole === 'unavailable' ? (
-              <QueryNotice error="The permission check failed." retry={refreshCatalogRole} label="catalog access" />
-            ) : (
-              <div className="max-w-3xl mx-auto px-4 py-24 text-center">
-                <h1 className="text-2xl font-serif font-bold text-stone-800">Administrator access required</h1>
-                <p className="mt-2 text-sm text-stone-600">This catalog maintenance page is restricted to authorized administrators.</p>
-                <button
-                  onClick={() => navigateToView('library')}
-                  className="mt-6 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700"
-                >
-                  Return to library
-                </button>
-              </div>
-            )
+            <AdminRoute allowModerator>
+              {catalogRole === 'admin' ? (
+                <CatalogAdmin backLabel="Back to administration" onBack={() => navigateToView('admin')} />
+              ) : <CatalogImpact />}
+            </AdminRoute>
           ) : activeDoc ? (
             <ReaderLoader key={activeBookmark ?? activeDoc} documentId={activeDoc} bookmarkId={activeBookmark} backDestination={readerDestination} headerTarget={readerHeader}
               onBack={() => returnFromReader(!!activeBookmark)}
