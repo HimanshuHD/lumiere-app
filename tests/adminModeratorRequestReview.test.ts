@@ -51,6 +51,10 @@ test('moderator review protects decisions and notes and commits the grant with t
     await setAccess(moderator, true, 0);
     await assert.rejects(setAccess(approved, true, 0), { code: 'PT409', detail: approvedId });
     assert.equal(await pending(), 4);
+    const pendingLink = 'SELECT pending_moderator_request_id FROM public.list_admin_workspace_users(p_search => $1)';
+    assert.deepEqual((await db.query(pendingLink, ['approved@example.test'])).rows, [
+      { pending_moderator_request_id: approvedId },
+    ]);
     const page = await db.query<{ request_id: string; cursor_at: string }>(
       'SELECT request_id, cursor_at::text FROM public.list_admin_moderator_requests(p_limit => 1)',
     );
@@ -116,6 +120,9 @@ test('moderator review protects decisions and notes and commits the grant with t
     ]);
     assert.deepEqual((await review(approvedId, 'rejected')).rows, [
       { request_id: approvedId, request_status: 'approved', decision_applied: false },
+    ]);
+    assert.deepEqual((await db.query(pendingLink, ['approved@example.test'])).rows, [
+      { pending_moderator_request_id: null },
     ]);
     await selectAccount(approved);
     assert.deepEqual((await db.query('SELECT public.current_catalog_role() AS role')).rows, [{ role: 'catalog_moderator' }]);
