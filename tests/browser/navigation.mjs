@@ -117,7 +117,13 @@ async function pageFor(server,base,account=a) {
       data = request.status;
     }
     else if(path.endsWith('/rpc/list_discover_featured_pick_options')){
-      data=[{id:"81000000-0000-4000-8000-000000000001",title:'Published fixture',author:'Fixture author',pick_position:1,eligible:true}];
+      const { p_search = '' } = route.request().postDataJSON();
+      const candidate = {id:hidden,title:'Replacement fixture',author:'Fixture author',pick_position:null,eligible:true};
+      data=[
+        {id,title:'Published fixture',author:'Fixture author',pick_position:1,eligible:true},
+        {id:denied,title:null,author:null,pick_position:2,eligible:false},
+        ...(!p_search || candidate.title.toLowerCase().includes(p_search.toLowerCase()) ? [candidate] : []),
+      ];
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
@@ -431,6 +437,20 @@ async function verifyModeratorRequests({ page, state, go }) {
   await featuredHeading.waitFor();
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const searchPicks = page.getByRole('searchbox', {name:'Search eligible books'});
+  await page.getByRole('button', {name:'Replace pick 2: Unavailable pick'}).click();
+  assert.equal(await searchPicks.evaluate(element => element === document.activeElement), true);
+  await searchPicks.fill('Absent title');
+  await searchPicks.press('Enter');
+  await page.getByText('No eligible books match this search.').waitFor();
+  await searchPicks.fill('Replacement fixture');
+  await searchPicks.press('Enter');
+  await page.getByRole('button', {name:'Use Replacement fixture as replacement'}).click();
+  const pickList = page.getByRole('list', {name:'Display order'});
+  await pickList.getByRole('listitem', {name:'Position 2: Replacement fixture'}).waitFor();
+  await page.getByRole('button', {name:'Move Replacement fixture up'}).press('Enter');
+  await pickList.getByRole('listitem', {name:'Position 1: Replacement fixture'}).waitFor();
+  await page.getByRole('status').filter({hasText:'Replacement fixture moved to position 1 of 2.'}).waitFor();
   await page.getByRole('link', {name:'Back to administration'}).click();
   await adminHeading.waitFor();
   await page.locator('#root[inert]').waitFor({state:'detached'});
