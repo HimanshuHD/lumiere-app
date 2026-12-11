@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { listFeaturedPickOptions, saveFeaturedPicks } from '@/app/document-operations';
+import { AdminLayout } from './admin/AdminLayout';
 
 type Option = Awaited<ReturnType<typeof listFeaturedPickOptions>>[number];
 const minimum = 5;
@@ -71,9 +72,7 @@ export function FeaturedPicksAdmin() {
   }
 
   return (
-    <section className="mb-6 rounded-xl border border-stone-200 p-4" aria-labelledby="featured-picks-admin-heading">
-      <h2 id="featured-picks-admin-heading" className="font-semibold text-stone-800">Featured Picks</h2>
-      <p className="mt-1 text-sm text-stone-600">Choose 5 to 20 eligible books and set their display order.</p>
+    <AdminLayout title="Featured Picks" description="Choose 5 to 20 eligible books and set their display order on Discover.">
       {error && <p className="my-2 text-sm text-red-700" role="alert">{error}</p>}
       {feedback && <p className="my-2 text-sm text-stone-700" role="status">{feedback}</p>}
       <ol className="my-3 space-y-2">
@@ -118,6 +117,6 @@ export function FeaturedPicksAdmin() {
           ))}
         </ul>
       )}
-    </section>
+    </AdminLayout>
   );
 }

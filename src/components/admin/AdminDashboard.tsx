@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Star, Users } from 'lucide-react';
 import { countPendingModeratorRequests, getAdminWorkspaceSummary } from '@/app/admin-operations';
 import { supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 import { QueryNotice } from '@/shared/ui';
@@ -20,7 +20,7 @@ export function AdminDashboard() {
   const requests = useAdminRead(countPendingModeratorRequests);
   const cleanup = useAdminRead(supabaseCatalogMaintenanceStore.getPendingCleanupCount);
   return (
-    <AdminLayout title="Administration" description="Manage user access and maintain the catalog." back="library">
+    <AdminLayout title="Administration" description="Manage user access, the catalog, and Featured Picks." back="library">
       <div className="mb-4 flex justify-end">
         <button type="button" disabled={summary.loading || cleanup.loading || requests.loading}
           className="min-h-10 rounded-lg border border-stone-200 bg-white px-4 text-sm hover:bg-stone-100 disabled:opacity-60"
@@ -57,6 +57,15 @@ export function AdminDashboard() {
           </dl>
           <AdminLink to="admin-catalog" className="mt-auto inline-flex min-h-10 items-center gap-2 self-start rounded-lg font-semibold text-amber-700 hover:underline">
             Open Catalog <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </AdminLink>
+        </section>
+        <section aria-labelledby="admin-featured-picks-card" className="flex flex-col rounded-2xl border border-stone-200 bg-white p-5">
+          <h2 id="admin-featured-picks-card" className="flex items-center gap-2 text-lg font-semibold">
+            <Star aria-hidden="true" className="h-5 w-5 text-amber-700" /> Featured Picks
+          </h2>
+          <p className="mb-5 mt-2 text-sm text-stone-600">Choose the books featured on Discover and set their display order.</p>
+          <AdminLink to="admin-featured-picks" className="mt-auto inline-flex min-h-10 items-center gap-2 self-start rounded-lg font-semibold text-amber-700 hover:underline">
+            Open Featured Picks <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </AdminLink>
         </section>
       </div>
