@@ -1,5 +1,5 @@
 import { ArrowRight, BookOpen, Users } from 'lucide-react';
-import { getAdminWorkspaceSummary } from '@/app/admin-operations';
+import { countPendingModeratorRequests, getAdminWorkspaceSummary } from '@/app/admin-operations';
 import { supabaseCatalogMaintenanceStore } from '@/app/document-operations';
 import { QueryNotice } from '@/shared/ui';
 import { AdminLayout, AdminLink } from './AdminLayout';
@@ -17,25 +17,28 @@ function Count({ label, value, loading }: { label: string; value?: number | null
 
 export function AdminDashboard() {
   const summary = useAdminRead(getAdminWorkspaceSummary);
+  const requests = useAdminRead(countPendingModeratorRequests);
   const cleanup = useAdminRead(supabaseCatalogMaintenanceStore.getPendingCleanupCount);
   return (
     <AdminLayout title="Administration" description="Manage user access and maintain the catalog." back="library">
       <div className="mb-4 flex justify-end">
-        <button type="button" disabled={summary.loading || cleanup.loading}
+        <button type="button" disabled={summary.loading || cleanup.loading || requests.loading}
           className="min-h-10 rounded-lg border border-stone-200 bg-white px-4 text-sm hover:bg-stone-100 disabled:opacity-60"
-          onClick={() => { summary.retry(); cleanup.retry(); }}>Refresh counts</button>
+          onClick={() => { summary.retry(); cleanup.retry(); requests.retry(); }}>Refresh counts</button>
       </div>
       <QueryNotice error={summary.error} retry={summary.retry} label="dashboard counts" />
+      <QueryNotice error={requests.error} retry={requests.retry} label="pending moderator requests" />
       <QueryNotice error={cleanup.error} retry={cleanup.retry} label="cleanup count" />
       <div className="grid gap-4 md:grid-cols-2">
         <section aria-labelledby="admin-users-card" className="flex flex-col rounded-2xl border border-stone-200 bg-white p-5">
           <h2 id="admin-users-card" className="flex items-center gap-2 text-lg font-semibold">
             <Users aria-hidden="true" className="h-5 w-5 text-amber-700" /> Users
           </h2>
-          <p className="mt-2 text-sm text-stone-600">Find registered users, grant or revoke moderator access, and review access history.</p>
+          <p className="mt-2 text-sm text-stone-600">Review moderator requests, manage access, and view user history.</p>
           <dl className="mb-5 mt-4 grid grid-cols-2 gap-2" aria-live="polite">
             <Count label="Registered users" value={summary.data?.registered_users} loading={summary.loading} />
             <Count label="Catalog moderators" value={summary.data?.catalog_moderators} loading={summary.loading} />
+            <Count label="Pending moderator requests" value={requests.data} loading={requests.loading} />
           </dl>
           <AdminLink to="admin-users" className="mt-auto inline-flex min-h-10 items-center gap-2 self-start rounded-lg font-semibold text-amber-700 hover:underline">
             Open Users <ArrowRight aria-hidden="true" className="h-4 w-4" />

@@ -72,6 +72,7 @@ test('admin workspace reads use current authority and return bounded, sanitized 
     assert.equal(match.rows[0].user_id, moderator);
     assert.deepEqual(match.fields.map(field => field.name), [
       'user_id', 'display_name', 'email', 'created_at', 'catalog_role', 'moderator_revision', 'can_manage_moderator_access',
+      'pending_moderator_request_id',
     ]);
     assert.equal((await db.query(list + "(p_search => 'READER@EXAMPLE')")).rows.length, 1);
     assert.equal((await db.query(list + "(p_search => '%')")).rows.length, 1);

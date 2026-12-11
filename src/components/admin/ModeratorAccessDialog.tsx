@@ -3,7 +3,7 @@ import { changeAdminModeratorAccess } from '@/app/admin-operations';
 import { useAuth } from '@/features/auth';
 import { Modal } from '@/shared/ui';
 
-type Failure = Exclude<Awaited<ReturnType<typeof changeAdminModeratorAccess>>, 'saved'>;
+type Failure = Exclude<Extract<Awaited<ReturnType<typeof changeAdminModeratorAccess>>, string>, 'saved'>;
 const messages: Record<Failure, string> = {
   stale: 'Moderator access changed while this dialog was open. Refresh the user and review their current role before trying again.',
   forbidden: 'This change is no longer allowed. Refresh the user and review their current access.',
@@ -11,13 +11,14 @@ const messages: Record<Failure, string> = {
   failed: 'The server did not confirm the change. Try again or refresh the user to check their current access.',
 };
 
-export function ModeratorAccessDialog({ target, revision, grant, close, refresh, onSaved }: {
+export function ModeratorAccessDialog({ target, revision, grant, close, refresh, onSaved, onPendingRequest }: {
   target: { id: string; name: string | null; email: string | null };
   revision: number;
   grant: boolean;
   close: () => void;
   refresh: () => void;
   onSaved: () => void;
+  onPendingRequest: (id: string) => void;
 }) {
   const { refreshCatalogRole } = useAuth();
   const reasonId = useId();
@@ -46,6 +47,8 @@ export function ModeratorAccessDialog({ target, revision, grant, close, refresh,
     setSaving(false);
     if (result === 'saved') {
       onSaved();
+    } else if (typeof result === 'object') {
+      onPendingRequest(result.pendingRequestId);
     } else {
       setFailure(result);
       if (result === 'forbidden') void refreshCatalogRole();

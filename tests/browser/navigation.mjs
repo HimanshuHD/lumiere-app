@@ -46,6 +46,25 @@ async function pageFor(server,base,account=a) {
     reason:'Catalog training complete',changed_at:'2026-12-02T12:00:00Z',
   }];
   state.accessRequests = [];
+  state.reviewSubmissions = [];
+  const adminRequests = [];
+  state.addReviewRequest = (index, reason) => {
+    const request = {
+      request_id:crypto.randomUUID(), applicant_id:accounts[index].user_id, status:'pending',
+      reason, created_at:new Date().toISOString(), resolved_at:null, reviewer_id:null,
+      decision_reason:null, internal_note:null,
+    };
+    adminRequests.push(request);
+    return request;
+  };
+  state.addReviewRequest(2, 'Ready to help inspect catalog changes.');
+  for (let index = 0; index < 25; index++) {
+    const older = state.addReviewRequest(2, 'Archived application ' + index);
+    older.status = 'cancelled';
+    older.resolved_at = new Date(Date.UTC(2026, 10, 1, index)).toISOString();
+  }
+  state.profileSubmissions = [];
+  state.profileModeratorHistory = new Map([[a, []], [b, []]]);
   const progressByDocument = new Map();
   state.bookmarks = [];
   await context.route(`${api}/**`,async route=>{
@@ -58,17 +77,104 @@ async function pageFor(server,base,account=a) {
       if(state.catalogRoleResponse) await state.catalogRoleResponse;
       data=state.catalogRole;
     }
+    else if(path.endsWith('/rpc/get_moderator_request_availability')){
+      if(state.profileRequestReadFailed) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      const pending = state.profileModeratorHistory.get(requestAccount).find(request => request.status === 'pending');
+      const nextEligibleAt = requestAccount === a ? state.profileCooldown ?? null : null;
+      const availability = state.catalogRole !== 'user' ? 'ineligible'
+        : pending ? 'pending' : nextEligibleAt ? 'cooldown' : 'eligible';
+      data = [{availability, next_eligible_at:nextEligibleAt, pending_request_id:pending?.request_id ?? null}];
+    }
+    else if(path.endsWith('/rpc/list_my_moderator_requests')){
+      const requests = state.profileModeratorHistory.get(requestAccount);
+      const start = body.p_before_id ? requests.findIndex(request => request.request_id === body.p_before_id) + 1 : 0;
+      data = requests.slice(start, start + body.p_limit).map(({submissionId: _submissionId, ...request}) => request);
+    }
+    else if(path.endsWith('/rpc/submit_moderator_request')){
+      state.profileSubmissions.push(body);
+      const requests = state.profileModeratorHistory.get(requestAccount);
+      let request = requests.find(item => item.submissionId === body.p_submission_id);
+      if (!request) {
+        request = {
+          request_id:crypto.randomUUID(), submissionId:body.p_submission_id, status:'pending',
+          reason:body.p_reason, created_at:new Date().toISOString(), resolved_at:null, rejection_reason:null,
+        };
+        requests.unshift(request);
+      }
+      if (state.dropProfileSubmissionResponse) {
+        state.dropProfileSubmissionResponse = false;
+        return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      }
+      data = [{request_id:request.request_id,request_status:request.status}];
+    }
+    else if(path.endsWith('/rpc/cancel_moderator_request')){
+      const request = state.profileModeratorHistory.get(requestAccount).find(item => item.request_id === body.p_request_id);
+      if (!request) return route.fulfill({status:404,json:{code:'P0002'}});
+      if (request.status === 'pending') {
+        request.status = 'cancelled';
+        request.resolved_at = new Date().toISOString();
+      }
+      data = request.status;
+    }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
       data=[{registered_users:26,catalog_moderators:1,canonical_catalog_documents:12,unlisted_editions:0,blocked_editions:2}];
     }
     else if(path.endsWith('/functions/v1/admin-catalog-maintenance')) data={pending:0};
+    else if(path.endsWith('/rpc/count_pending_moderator_requests')){
+      if(state.pendingCountUnavailable) return route.fulfill({status:503,json:{message:'Count unavailable'}});
+      data=adminRequests.filter(request => request.status === 'pending').length;
+    }
+    else if(path.endsWith('/rpc/list_admin_moderator_requests')){
+      const matches = adminRequests.filter(request => body.p_request_id
+        ? request.request_id === body.p_request_id
+        : body.p_status === 'history' ? request.status !== 'pending' : request.status === body.p_status);
+      const sorted = matches.sort((left, right) => body.p_status === 'pending'
+        ? left.created_at.localeCompare(right.created_at)
+        : right.resolved_at.localeCompare(left.resolved_at));
+      const start = body.p_cursor_id ? sorted.findIndex(request => request.request_id === body.p_cursor_id) + 1 : 0;
+      data=sorted.slice(start, start + body.p_limit).map(request => {
+        const account = accounts.find(entry => entry.user_id === request.applicant_id);
+        return {
+          ...request, display_name:account.display_name, email:account.email, catalog_role:account.catalog_role,
+          moderator_revision:account.moderator_revision, can_approve:account.catalog_role === 'user',
+          cursor_at:request.resolved_at ?? request.created_at,
+        };
+      });
+    }
+    else if(path.endsWith('/rpc/review_moderator_request')){
+      state.reviewSubmissions.push(body);
+      const request = adminRequests.find(item => item.request_id === body.p_request_id);
+      if (!request) return route.fulfill({status:404,json:{code:'P0002'}});
+      const account = accounts.find(entry => entry.user_id === request.applicant_id);
+      if (state.staleRequestReview) {
+        state.staleRequestReview = false;
+        account.moderator_revision += 1;
+        return route.fulfill({status:409,json:{code:'40001'}});
+      }
+      const applied = request.status === 'pending';
+      if (applied) {
+        request.status = body.p_decision;
+        request.resolved_at = new Date().toISOString();
+        request.reviewer_id = a;
+        request.decision_reason = body.p_reason;
+        request.internal_note = body.p_internal_note ?? null;
+        if (body.p_decision === 'approved') {
+          account.catalog_role = 'catalog_moderator';
+          account.moderator_revision += 1;
+        }
+      }
+      data=[{request_id:request.request_id,request_status:request.status,decision_applied:applied}];
+    }
     else if(path.endsWith('/rpc/list_admin_workspace_users')){
       data=accounts.filter(account =>
         (!body.p_after_user_id || account.user_id > body.p_after_user_id)
         && (!body.p_role || account.catalog_role === body.p_role)
         && (!body.p_search || account.email.toLowerCase().includes(body.p_search.toLowerCase()))
-      ).slice(0, body.p_limit);
+      ).slice(0, body.p_limit).map(account => ({
+        ...account, pending_moderator_request_id:adminRequests.find(request =>
+          request.applicant_id === account.user_id && request.status === 'pending')?.request_id ?? null,
+      }));
     }
     else if(path.endsWith('/rpc/list_admin_moderator_access_history')){
       data=events.filter(event => event.target_id === body.p_target
@@ -82,6 +188,8 @@ async function pageFor(server,base,account=a) {
       if (!target || state.catalogRole !== 'admin' || !target.can_manage_moderator_access) {
         return route.fulfill({status:403,json:{code:'42501'}});
       }
+      const pending = adminRequests.find(request => request.applicant_id === target.user_id && request.status === 'pending');
+      if (body.p_enabled && pending) return route.fulfill({status:409,json:{code:'PT409',details:pending.request_id}});
       if (state.staleAccess || target.moderator_revision !== body.p_expected_revision) {
         return route.fulfill({status:409,json:{code:'40001'}});
       }
@@ -154,18 +262,113 @@ async function pageFor(server,base,account=a) {
   const login=async email=>{await page.locator('#root[inert]').waitFor({state:'detached'});await page.getByPlaceholder('you@example.com').fill(email);await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();};
   return {context,page,state,origin,go,login};
 }
-let server;
-let previewDirectory;
-try{
-  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
-  const {context,page,state,origin,go}=await pageFor(server,'/');
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
-    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    assert.equal(new URL(page.url()).pathname,path);
-  }
+async function verifyModeratorRequests({ page, state, go }) {
   await page.getByRole('heading', {name: 'Catalog access required'}).waitFor();
   const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await go('/profile');
+  const profileRequests = page.getByRole('region', {name:'Moderator access'});
+  const apply = profileRequests.getByRole('button', {name:'Request moderator access',exact:true});
+  const requestDialog = page.getByRole('dialog', {name:'Request moderator access'});
+  const reasonField = requestDialog.getByLabel('Reason (required)');
+  const submitRequest = requestDialog.getByRole('button', {name:'Submit request',exact:true});
+  const requestReason = 'I would like to help review library catalogue changes.';
+  await page.setViewportSize({width:390,height:844});
+  await apply.click();
+  await requestDialog.getByRole('heading', {name:'Request moderator access'}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.keyboard.press('Escape');
+  await requestDialog.waitFor({state:'hidden'});
+  assert.equal(await apply.evaluate(element => element === document.activeElement), true);
+  await apply.click();
+  await reasonField.fill('Too short');
+  assert.equal(await submitRequest.isDisabled(), true);
+  await reasonField.fill(requestReason);
+  state.dropProfileSubmissionResponse = true;
+  await submitRequest.click();
+  await requestDialog.getByRole('alert').getByText('Could not confirm your request. Try again.').waitFor();
+  assert.equal(await reasonField.inputValue(), requestReason);
+  await submitRequest.click();
+  const withdraw = profileRequests.getByRole('button', {name:'Cancel pending request',exact:true});
+  await withdraw.waitFor();
+  await profileRequests.getByText('Pending', {exact:true}).waitFor();
+  assert.equal(state.profileSubmissions.length, 2);
+  assert.deepEqual(state.profileSubmissions[0], state.profileSubmissions[1]);
+  assert.equal(state.profileModeratorHistory.get(a).length, 1);
+
+  await page.reload({waitUntil:'domcontentloaded'});
+  await withdraw.click();
+  const cancelDialog = page.getByRole('dialog', {name:'Cancel moderator request',exact:true});
+  await cancelDialog.getByRole('button', {name:'Confirm cancellation',exact:true}).click();
+  await profileRequests.getByText('Cancelled', {exact:true}).waitFor();
+  await apply.waitFor();
+
+  const profileHistory = state.profileModeratorHistory.get(a);
+  profileHistory.unshift({
+    ...profileHistory[0], request_id:crypto.randomUUID(), status:'rejected',
+    reason:'I am applying again to help with the catalog.',
+    rejection_reason:'Please complete the catalog training first.',
+  });
+  state.profileCooldown = '2099-02-23T12:00:00Z';
+  await resumeTab();
+  await profileRequests.getByText('Rejected', {exact:true}).waitFor();
+  await profileRequests.getByText(/Please complete the catalog training first/).waitFor();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+  assert.equal(await apply.count(), 0);
+
+  state.profileRequestReadFailed = true;
+  await profileRequests.getByRole('button', {name:'Refresh request status',exact:true}).click();
+  await profileRequests.getByRole('alert').getByText(/Could not load moderator requests/).waitFor();
+  state.profileRequestReadFailed = false;
+  await profileRequests.getByRole('button', {name:'Retry moderator requests',exact:true}).click();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+
+  profileHistory.unshift({
+    ...profileHistory[0], request_id:crypto.randomUUID(), status:'approved',
+    reason:'I have finished the catalog training.', rejection_reason:null,
+  });
+  state.profileCooldown = null;
+  state.catalogRole = 'catalog_moderator';
+  await resumeTab();
+  await profileRequests.getByText('Current access · Catalog moderator', {exact:true}).waitFor();
+  await profileRequests.getByText('Approved', {exact:true}).waitFor();
+  assert.equal(await apply.count(), 0);
+  state.catalogRole = 'user';
+  state.profileCooldown = '2099-02-24T12:00:00Z';
+  await resumeTab();
+  await profileRequests.getByText('Current access · Reader', {exact:true}).waitFor();
+  await profileRequests.getByText('Approved', {exact:true}).waitFor();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+
+  for (let index = 0; index < 25; index++) {
+    profileHistory.unshift({
+      request_id:crypto.randomUUID(), status:'cancelled', reason:'Earlier request ' + index,
+      created_at:new Date(Date.UTC(2027, 0, 1, index)).toISOString(), resolved_at:'2027-02-01T00:00:00Z',
+      rejection_reason:null,
+    });
+  }
+  await profileRequests.getByRole('button', {name:'Refresh request status',exact:true}).click();
+  await profileRequests.getByRole('button', {name:'Next',exact:true}).click();
+  await profileRequests.getByText('Page 2', {exact:true}).waitFor();
+  await profileRequests.getByText(requestReason, {exact:true}).waitFor();
+  await profileRequests.getByRole('button', {name:'Previous',exact:true}).click();
+  await profileRequests.getByText('Page 1', {exact:true}).waitFor();
+
+  await page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'b@example.test',password:'qa-password'});
+  });
+  await page.getByRole('button', {name:'Account B',exact:true}).waitFor();
+  await go('/profile');
+  await profileRequests.getByText('No moderator requests yet.', {exact:true}).waitFor();
+  assert.equal(await profileRequests.getByText(requestReason, {exact:true}).count(), 0);
+  await page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});
+  });
+  await page.getByRole('button', {name:'Account A',exact:true}).waitFor();
+  await page.setViewportSize({width:1280,height:900});
+  await go('/admin/catalog');
+  console.log('PASS: Profile moderator requests, focus, idempotent retry, cancellation, cooldown, paging, and account isolation.');
   state.catalogRole = 'admin';
   await resumeTab();
   await page.getByRole('heading', {name: 'Catalog maintenance'}).waitFor();
@@ -196,6 +399,14 @@ try{
   assert.equal(await adminHeading.evaluate(element => element.closest('main').contains(document.activeElement)), true);
   const registeredCount = page.locator('dt', {hasText:'Registered users'}).locator('xpath=following-sibling::dd');
   await registeredCount.filter({hasText:/^26$/}).waitFor();
+  const pendingCount = page.locator('dt', {hasText:'Pending moderator requests'}).locator('xpath=following-sibling::dd');
+  await pendingCount.filter({hasText:/^1$/}).waitFor();
+  state.pendingCountUnavailable = true;
+  await page.getByRole('button', {name:'Refresh counts'}).click();
+  await pendingCount.filter({hasText:/^Unavailable$/}).waitFor();
+  state.pendingCountUnavailable = false;
+  await page.getByRole('button', {name:'Retry pending moderator requests'}).click();
+  await pendingCount.filter({hasText:/^1$/}).waitFor();
   state.workspaceUnavailable = true;
   await page.getByRole('button', {name:'Refresh counts'}).click();
   await registeredCount.filter({hasText:/^Unavailable$/}).waitFor();
@@ -277,6 +488,65 @@ try{
   await history.getByRole('button', {name:'Close', exact:true}).click();
   await grantButton.waitFor();
   console.log('PASS: moderator grant and revoke UI, required reason, failed save retry, stale revision, and audit refresh.');
+
+  const reviewButton = page.getByRole('button', {name:'Review moderator request for Registered user 3',exact:true});
+  assert.equal(await page.getByRole('button', {name:'Grant moderator access for Registered user 3',exact:true}).count(), 0);
+  await reviewButton.click();
+  const reviewDialog = page.getByRole('dialog', {name:'Moderator request details'});
+  await reviewDialog.getByText('Ready to help inspect catalog changes.', {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('approved');
+  const saveDecision = reviewDialog.getByRole('button', {name:'Save decision',exact:true});
+  assert.equal(await saveDecision.isDisabled(), true);
+  await reviewDialog.getByLabel('Decision reason (required)').fill('A private approval rationale.');
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('rejected');
+  assert.equal(await reviewDialog.getByLabel('Reason shown to applicant (required)').inputValue(), '');
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('approved');
+  await reviewDialog.getByLabel('Decision reason (required)').fill('Training verified.');
+  await reviewDialog.getByLabel('Internal note (optional)').fill('Private review note.');
+  state.staleRequestReview = true;
+  await saveDecision.click();
+  await reviewDialog.getByRole('alert').getByText(/Moderator access changed/).waitFor();
+  await reviewDialog.getByRole('button', {name:'Refresh request',exact:true}).click();
+  assert.equal(await reviewDialog.getByLabel('Decision reason (required)').inputValue(), 'Training verified.');
+  await saveDecision.click();
+  await page.getByText('Request approved and moderator access granted.', {exact:true}).waitFor();
+  assert.equal(state.reviewSubmissions.at(-1).p_expected_revision, 1);
+
+  await page.getByLabel('Request status', {exact:true}).selectOption('history');
+  await page.getByRole('button', {name:'View decision',exact:true}).first().click();
+  await reviewDialog.getByText(/Private review note/).waitFor();
+  assert.equal(await saveDecision.count(), 0);
+  await reviewDialog.getByRole('button', {name:'Close',exact:true}).click();
+  await page.getByRole('navigation', {name:'Moderator request pages'}).getByRole('button', {name:'Next',exact:true}).click();
+  await page.getByRole('navigation', {name:'Moderator request pages'}).getByText('Page 2', {exact:true}).waitFor();
+  await page.getByLabel('Request status', {exact:true}).selectOption('approved');
+  await page.getByRole('button', {name:'View decision',exact:true}).waitFor();
+  assert.equal(await page.getByRole('navigation', {name:'Moderator request pages'}).count(), 0);
+
+  await page.getByRole('button', {name:'Registered accounts',exact:true}).click();
+  await page.getByRole('button', {name:'Revoke moderator access for Registered user 3',exact:true}).waitFor();
+  await page.getByRole('button', {name:'Grant moderator access for Registered user 4',exact:true}).click();
+  const manualGrant = page.getByRole('dialog', {name:'Grant moderator access',exact:true});
+  await manualGrant.getByLabel('Reason (required)').fill('Manual catalog grant.');
+  state.addReviewRequest(3, 'Application submitted while grant dialog was open.');
+  await manualGrant.getByRole('button', {name:'Confirm grant',exact:true}).click();
+  await reviewDialog.getByText(/Application submitted while grant dialog was open/).waitFor();
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('rejected');
+  await reviewDialog.getByLabel('Reason shown to applicant (required)').fill('Complete the catalog training first.');
+  await saveDecision.click();
+  await page.getByText('Request rejected.', {exact:true}).waitFor();
+  await page.getByText('No moderator requests are pending.', {exact:true}).waitFor();
+  await page.getByLabel('Request status', {exact:true}).selectOption('rejected');
+  await page.getByRole('button', {name:'View decision',exact:true}).click();
+  await reviewDialog.getByText(/Complete the catalog training first/).waitFor();
+  await page.keyboard.press('Escape');
+  await reviewDialog.waitFor({state:'hidden'});
+  await go('/admin');
+  await pendingCount.filter({hasText:/^0$/}).waitFor();
+  await go('/admin/users');
+  await page.getByRole('heading', {name:'Users',exact:true}).waitFor();
+  console.log('PASS: moderator review queue, count recovery, decision history, stale retry, and manual grant handoff.');
   await page.setViewportSize({width:1280,height:900});
 
   state.catalogRole = 'catalog_moderator';
@@ -295,6 +565,14 @@ try{
   await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
   assert.equal(await page.getByRole('dialog', {name:'Deletion impact'}).count(), 0);
   console.log('PASS: administrator dashboard, users paging and history, mobile overflow, and moderator route revocation.');
+}
+
+async function verifyNavigation({ context, page, state, origin, go }) {
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog']){
+    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    assert.equal(new URL(page.url()).pathname,path);
+  }
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');
@@ -1045,6 +1323,20 @@ try{
   await noScriptContext.close();
   console.log('PASS: static loader paints before the bundle, recovers from a failed script, and explains disabled JavaScript.');
   assert.deepEqual(errors,[]);console.log('PASS: OAuth failure recovery and base-aware provider redirect; no browser exceptions.');
+}
+
+let server;
+let previewDirectory;
+try{
+  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
+  const fixture=await pageFor(server,'/');
+  if (process.argv.includes('--moderator-requests')) {
+    await fixture.go('/admin/catalog');
+    await verifyModeratorRequests(fixture);
+    assert.deepEqual(errors, []);
+  } else {
+    await verifyNavigation(fixture);
+  }
 }catch(error){
   for(const context of browser.contexts())for(const page of context.pages())console.error('Navigation fixture failure:',new URL(page.url()).pathname,await page.locator('h1,h2').allTextContents().catch(()=>[]));
   throw error;
