@@ -547,7 +547,7 @@ async function verifyModeratorRequests({ page, state, go }) {
   assert.equal(await saveCategory.isVisible(), false);
 
   await page.getByRole('heading', {name:'Decision history', exact:true}).waitFor();
-  await page.getByText('Already approved', {exact:true}).waitFor();
+  await page.getByRole('region', {name:'Decision history', exact:true}).getByText(/Already approved/).waitFor();
   await page.setViewportSize({width:390,height:560});
   const openCategoryReview = page.getByRole('button', {name:'Review Reader category fixture', exact:true});
   await openCategoryReview.click();
