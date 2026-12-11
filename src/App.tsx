@@ -38,6 +38,7 @@ const DiscoverPage = lazy(() => import('@/components/discover/DiscoverPage').the
 const CatalogAdmin = lazy(() => import('@/components/CatalogAdmin').then(module => ({ default: module.CatalogAdmin })));
 const AdminDashboard = lazy(() => import('@/components/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const AdminUsers = lazy(() => import('@/components/admin/AdminUsers').then(module => ({ default: module.AdminUsers })));
+const BookCategoriesAdmin = lazy(() => import('@/components/BookCategoriesAdmin').then(module => ({ default: module.BookCategoriesAdmin })));
 const FeaturedPicksAdmin = lazy(() => import('@/components/FeaturedPicksAdmin').then(module => ({ default: module.FeaturedPicksAdmin })));
 const CatalogImpact = lazy(() => import('@/components/admin/CatalogImpact').then(module => ({ default: module.CatalogImpact })));
 
@@ -180,6 +181,8 @@ function AppContent() {
             <AdminRoute><AdminUsers /></AdminRoute>
           ) : view === 'admin-featured-picks' ? (
             <AdminRoute><FeaturedPicksAdmin /></AdminRoute>
+          ) : view === 'admin-categories' ? (
+            <AdminRoute><BookCategoriesAdmin /></AdminRoute>
           ) : view === 'admin-catalog' ? (
             <AdminRoute allowModerator>
               {catalogRole === 'admin' ? (
