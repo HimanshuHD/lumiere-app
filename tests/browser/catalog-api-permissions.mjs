@@ -186,9 +186,52 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await retained.getByText('blocked', { exact: true }).waitFor();
     await changeAvailability(retained, 'Restore', 'active');
     await retained.waitFor({ state: 'hidden' });
+
+    await page.goto(origin + '/admin/users');
+    await page.getByRole('heading', { name: 'Users', exact: true }).waitFor();
+    await page.getByRole('searchbox', { name: 'Name or email' }).fill(emails[2]);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    const grantButton = page.getByRole('button', { name: 'Grant moderator access for Original catalog importer', exact: true });
+    const revokeButton = page.getByRole('button', { name: 'Revoke moderator access for Original catalog importer', exact: true });
+    const history = page.getByRole('dialog', { name: 'Moderator access history' });
+    await grantButton.click();
+    const grant = page.getByRole('dialog', { name: 'Grant moderator access', exact: true });
+    assert.equal(await grant.getByRole('button', { name: 'Confirm grant' }).isDisabled(), true);
+    await grant.getByLabel('Reason (required)').fill('Approved catalog training');
+    await grant.getByRole('button', { name: 'Confirm grant' }).click();
+    await history.getByText('Approved catalog training', { exact: true }).waitFor();
+    await history.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(check(await reader.api.rpc('current_catalog_role')), 'catalog_moderator');
+    assert.equal(check(await reader.api.rpc('get_catalog_document_deletion_impact', { p_document_id: olderId }))[0].title,
+      'Older catalog edition fixture');
+
+
+    await revokeButton.click();
+    const revoke = page.getByRole('dialog', { name: 'Revoke moderator access', exact: true });
+    const concurrentDecision = (enabled, revision) => administrator.api.rpc('set_catalog_moderator_access', {
+      ...decision(enabled, revision), p_target: reader.id,
+    });
+    assert.equal(check(await concurrentDecision(false, 1)), 2);
+    assert.equal(check(await concurrentDecision(true, 2)), 3);
+    await revoke.getByLabel('Reason (required)').fill('Stale revocation');
+    await revoke.getByRole('button', { name: 'Confirm revoke' }).click();
+    await revoke.getByRole('alert').getByText(/Moderator access changed/).waitFor();
+    assert.equal(check(await reader.api.rpc('current_catalog_role')), 'catalog_moderator');
+    await revoke.getByRole('button', { name: 'Refresh user' }).click();
+
+    await revokeButton.click();
+    await revoke.getByLabel('Reason (required)').fill('Moderator duties ended');
+    await revoke.getByRole('button', { name: 'Confirm revoke' }).click();
+    await history.getByText('Moderator duties ended', { exact: true }).waitFor();
+    assert.equal(await history.getByText('Stale revocation', { exact: true }).count(), 0);
+    await history.getByRole('button', { name: 'Close', exact: true }).click();
+    await grantButton.waitFor();
+    assert.equal(check(await reader.api.rpc('current_catalog_role')), 'user');
+    assert.equal((await reader.api.rpc('get_catalog_document_deletion_impact', { p_document_id: olderId })).error?.code, '42501');
   } finally {
     await context.close();
   }
+  console.log('PASS: administrator browser granted and revoked access, resolved a stale edit, and displayed audit history.');
   console.log('PASS: administrator browser unlist, block and restore with real reader API checks.');
   console.log('PASS: workspace summary, user search and access history authorize real Supabase sessions.');
   console.log('PASS: catalog API role boundaries, aggregate-only inspection, and revocation in an existing session.');

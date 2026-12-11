@@ -40,6 +40,12 @@ async function pageFor(server,base,account=a) {
     }
   },{initial:account?session(account):null});
   const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const accounts = workspaceUsers.map(account => ({ ...account }));
+  const events = [{
+    operation_id:id,actor_id:a,target_id:accounts[25].user_id,revision:1,previously_enabled:false,enabled:true,
+    reason:'Catalog training complete',changed_at:'2026-12-02T12:00:00Z',
+  }];
+  state.accessRequests = [];
   const progressByDocument = new Map();
   state.bookmarks = [];
   await context.route(`${api}/**`,async route=>{
@@ -58,17 +64,35 @@ async function pageFor(server,base,account=a) {
     }
     else if(path.endsWith('/functions/v1/admin-catalog-maintenance')) data={pending:0};
     else if(path.endsWith('/rpc/list_admin_workspace_users')){
-      data=workspaceUsers.filter(account =>
+      data=accounts.filter(account =>
         (!body.p_after_user_id || account.user_id > body.p_after_user_id)
         && (!body.p_role || account.catalog_role === body.p_role)
         && (!body.p_search || account.email.toLowerCase().includes(body.p_search.toLowerCase()))
       ).slice(0, body.p_limit);
     }
     else if(path.endsWith('/rpc/list_admin_moderator_access_history')){
-      data=body.p_target===workspaceUsers[25].user_id ? [{
-        operation_id:id,actor_id:a,revision:1,previously_enabled:false,enabled:true,reason:'Catalog training complete',
-        changed_at:'2026-12-02T12:00:00Z',
-      }] : [];
+      data=events.filter(event => event.target_id === body.p_target
+        && (!body.p_before_revision || event.revision < body.p_before_revision)).slice(0, body.p_limit);
+    }
+    else if(path.endsWith('/rpc/set_catalog_moderator_access')){
+      state.accessRequests.push(body);
+      if (state.holdAccess) await state.holdAccess;
+      if (state.failAccess) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      const target = accounts.find(account => account.user_id === body.p_target);
+      if (!target || state.catalogRole !== 'admin' || !target.can_manage_moderator_access) {
+        return route.fulfill({status:403,json:{code:'42501'}});
+      }
+      if (state.staleAccess || target.moderator_revision !== body.p_expected_revision) {
+        return route.fulfill({status:409,json:{code:'40001'}});
+      }
+      const previouslyEnabled = target.catalog_role === 'catalog_moderator';
+      target.catalog_role = body.p_enabled ? 'catalog_moderator' : 'user';
+      target.moderator_revision += 1;
+      events.unshift({
+        operation_id:crypto.randomUUID(),actor_id:a,target_id:target.user_id,revision:target.moderator_revision,
+        previously_enabled:previouslyEnabled,enabled:body.p_enabled,reason:body.p_reason,changed_at:new Date().toISOString(),
+      });
+      data = target.moderator_revision;
     }
     else if(path.endsWith('/rpc/get_catalog_document_deletion_impact'))
       data=[{title:'Catalog fixture',bookmark_users:2,reading_users:1,reading_list_users:0}];
@@ -206,6 +230,53 @@ try{
   await page.reload({waitUntil:'domcontentloaded'});
   await page.getByText('Protected account', {exact:true}).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await page.getByRole('button', {name:/moderator access for Workspace administrator/}).count(), 0);
+  const grantButton = page.getByRole('button', {name:'Grant moderator access for Registered user 2', exact:true});
+  const revokeButton = page.getByRole('button', {name:'Revoke moderator access for Registered user 2', exact:true});
+  await grantButton.click();
+  const grant = page.getByRole('dialog', {name:'Grant moderator access', exact:true});
+  const reason = grant.getByLabel('Reason (required)');
+  const confirmGrant = grant.getByRole('button', {name:'Confirm grant'});
+  await reason.fill('   ');
+  assert.equal(await confirmGrant.isDisabled(), true);
+  await reason.fill('  Catalog volunteer approved  ');
+  state.failAccess = true;
+  await confirmGrant.click();
+  await grant.getByRole('alert').getByText(/did not confirm/).waitFor();
+  assert.equal(await reason.inputValue(), '  Catalog volunteer approved  ');
+  state.failAccess = false;
+  let allowSave;
+  state.holdAccess = new Promise(resolve => { allowSave = resolve; });
+  await confirmGrant.click();
+  await grant.getByText('Saving moderator access…', {exact:true}).waitFor();
+  assert.equal(await confirmGrant.isDisabled(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await grant.isVisible(), true);
+  allowSave();
+  state.holdAccess = undefined;
+  await history.getByText('Catalog volunteer approved', {exact:true}).waitFor();
+  assert.equal(state.accessRequests.length, 2);
+  assert.deepEqual(state.accessRequests[1], {
+    p_target:workspaceUsers[1].user_id,p_enabled:true,p_expected_revision:0,p_reason:'Catalog volunteer approved',
+  });
+  await history.getByRole('button', {name:'Close', exact:true}).click();
+  await revokeButton.click();
+  const revoke = page.getByRole('dialog', {name:'Revoke moderator access', exact:true});
+  await revoke.getByLabel('Reason (required)').fill('Temporary duty ended');
+  state.staleAccess = true;
+  await revoke.getByRole('button', {name:'Confirm revoke'}).click();
+  await revoke.getByRole('alert').getByText(/Moderator access changed/).waitFor();
+  assert.equal(await revoke.getByRole('button', {name:'Confirm revoke'}).count(), 0);
+  state.staleAccess = false;
+  await revoke.getByRole('button', {name:'Refresh user'}).click();
+  await revokeButton.click();
+  await revoke.getByLabel('Reason (required)').fill('Temporary duty ended');
+  await revoke.getByRole('button', {name:'Confirm revoke'}).click();
+  await history.getByText('Temporary duty ended', {exact:true}).waitFor();
+  assert.equal(state.accessRequests.at(-1).p_expected_revision, 1);
+  await history.getByRole('button', {name:'Close', exact:true}).click();
+  await grantButton.waitFor();
+  console.log('PASS: moderator grant and revoke UI, required reason, failed save retry, stale revision, and audit refresh.');
   await page.setViewportSize({width:1280,height:900});
 
   state.catalogRole = 'catalog_moderator';
