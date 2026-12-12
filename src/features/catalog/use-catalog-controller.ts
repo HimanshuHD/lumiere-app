@@ -45,6 +45,7 @@ export function canImportBook(catalogUrl: string | undefined, book: OpdsBook): b
 export function useCatalogController(open: boolean, onClose: () => void, onBookAdded: (document: Document) => void) {
   const { catalogFeed: fetchCatalogFeed, catalogSources: fetchCatalogSources } = useIntegrations();
   const pendingImport = useRef<symbol | null>(null);
+  const retryOperation = useRef<{ key: string; id: string } | null>(null);
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const { user } = useAuth();
@@ -122,6 +123,7 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     }, signal), [challenge, fetchCatalogFeed]);
   const invalidateImport = useCallback(() => {
     pendingImport.current = null;
+    retryOperation.current = null;
     setAddingBookId(null);
   }, []);
   useEffect(() => {
@@ -212,6 +214,11 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     const token = Symbol('catalog import');
     pendingImport.current = token;
     const bookId = book.id;
+    const key = JSON.stringify([user.id, catalogUrl, bookId, book.downloadUrl, format]);
+    const operation = retryOperation.current?.key === key
+      ? retryOperation.current
+      : { key, id: crypto.randomUUID() };
+    retryOperation.current = operation;
     setAddingBookId(bookId);
     try {
       const collectionDocument = requireValue(await attempt(() => importCatalogDocumentToCollection(
@@ -223,10 +230,14 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
           bookId,
           downloadUrl: book.downloadUrl,
           format,
+          operationId: operation.id,
         },
       )));
       if (!active.current || pendingImport.current !== token) return;
-      showToast('Book added to My Library. Opening it now.');
+      retryOperation.current = null;
+      const remaining = collectionDocument.remainingDailyImports;
+      const allowance = remaining === undefined ? '' : ` New catalog imports left in your 24-hour allowance: ${remaining}.`;
+      showToast(`Book added to My Library. Opening it now.${allowance}`);
       onBookAdded(collectionDocument);
     } catch (err) {
       if (active.current && pendingImport.current === token) showToast(err instanceof Error ? err.message : 'Could not add this book to your library.', 'error');
