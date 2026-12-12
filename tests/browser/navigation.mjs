@@ -187,6 +187,7 @@ async function pageFor(server,base,account=a) {
       return route.fulfill({status:204});
     }
     else if(path.endsWith('/rpc/get_admin_workspace_summary')){
+      if (state.adminSummaryHold) await state.adminSummaryHold;
       if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
       data=[{registered_users:26,catalog_moderators:1,canonical_catalog_documents:12,unlisted_editions:0,blocked_editions:2}];
     }
@@ -695,8 +696,16 @@ async function verifyModeratorRequests({ page, state, go }) {
 
   await page.getByRole('link', {name:'Open Users'}).press('Enter');
   await page.waitForURL('**/admin/users');
-  await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
-  await page.getByText('Protected account', {exact:true}).waitFor();
+  const usersHeading = page.getByRole('heading', {name:'Users', exact:true, level:1});
+  await usersHeading.waitFor();
+  const userTable = page.getByRole('table', {name:'Registered accounts'});
+  const accountsTab = page.getByRole('tab', {name:'Registered accounts', exact:true});
+  const usersRequestsTab = page.getByRole('tab', {name:'Moderator requests', exact:true});
+  assert.deepEqual(await userTable.getByRole('columnheader').allTextContents(), ['Account', 'Role', 'Created', 'Actions']);
+  const usersBack = page.getByRole('link', {name:'Back to administration', exact:true});
+  const [headingBox, backBox] = await Promise.all([usersHeading.boundingBox(), usersBack.boundingBox()]);
+  assert.ok(backBox.x + backBox.width <= headingBox.x && Math.abs(backBox.y - headingBox.y) <= 4);
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
   await page.getByRole('button', {name:'Next', exact:true}).click();
   await page.getByText('Registered user 26', {exact:true}).waitFor();
   const historyButton = page.getByRole('button', {name:'Access history for Registered user 26'});
@@ -707,21 +716,38 @@ async function verifyModeratorRequests({ page, state, go }) {
   await history.waitFor({state:'hidden'});
   assert.equal(await historyButton.evaluate(element => element === document.activeElement), true);
   await page.getByRole('button', {name:'Previous', exact:true}).click();
-  await page.getByText('Protected account', {exact:true}).waitFor();
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
   await page.getByRole('searchbox', {name:'Name or email'}).fill('account-26@');
   await page.getByRole('button', {name:'Search', exact:true}).click();
   await page.getByText('Registered user 26', {exact:true}).waitFor();
   await page.getByRole('combobox', {name:'Role'}).selectOption('admin');
   await page.getByText('No users match your filters.', {exact:true}).waitFor();
+  await accountsTab.press('ArrowRight');
+  await page.getByRole('tabpanel', {name:'Moderator requests', exact:true}).waitFor();
+  assert.equal(await usersRequestsTab.evaluate(tab => document.activeElement === tab), true);
+  await page.getByLabel('Request status', {exact:true}).selectOption('history');
+  await usersRequestsTab.press('Home');
+  assert.equal(await page.getByRole('searchbox', {name:'Name or email'}).inputValue(), 'account-26@');
+  assert.equal(await page.getByRole('combobox', {name:'Role'}).inputValue(), 'admin');
+  await accountsTab.press('End');
+  assert.equal(await page.getByLabel('Request status', {exact:true}).inputValue(), 'history');
   await page.goBack();
   await adminHeading.waitFor();
   await page.goForward();
   await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.getByText('Protected account', {exact:true}).waitFor();
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(await userTable.getByRole('columnheader').allTextContents(), ['Account', 'Actions']);
+  const protectedActions = page.getByRole('button', {name:'Actions for Workspace administrator', exact:true});
+  await protectedActions.click();
   assert.equal(await page.getByRole('button', {name:/moderator access for Workspace administrator/}).count(), 0);
+  await page.getByRole('button', {name:'Access history for Workspace administrator', exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await protectedActions.getAttribute('aria-expanded'), 'false');
+  assert.equal(await protectedActions.evaluate(element => element === document.activeElement), true);
+  await page.setViewportSize({width:1280,height:900});
   const grantButton = page.getByRole('button', {name:'Grant moderator access for Registered user 2', exact:true});
   const revokeButton = page.getByRole('button', {name:'Revoke moderator access for Registered user 2', exact:true});
   await grantButton.click();
@@ -769,9 +795,12 @@ async function verifyModeratorRequests({ page, state, go }) {
   await grantButton.waitFor();
   console.log('PASS: moderator grant and revoke UI, required reason, failed save retry, stale revision, and audit refresh.');
 
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button', {name:'Actions for Registered user 3', exact:true}).click();
   const reviewButton = page.getByRole('button', {name:'Review moderator request for Registered user 3',exact:true});
   assert.equal(await page.getByRole('button', {name:'Grant moderator access for Registered user 3',exact:true}).count(), 0);
   await reviewButton.click();
+  assert.equal(await usersRequestsTab.getAttribute('aria-selected'), 'true');
   const reviewDialog = page.getByRole('dialog', {name:'Moderator request details'});
   await reviewDialog.getByText('Ready to help inspect catalog changes.', {exact:true}).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -804,7 +833,8 @@ async function verifyModeratorRequests({ page, state, go }) {
   await page.getByRole('button', {name:'View decision',exact:true}).waitFor();
   assert.equal(await page.getByRole('navigation', {name:'Moderator request pages'}).count(), 0);
 
-  await page.getByRole('button', {name:'Registered accounts',exact:true}).click();
+  await page.setViewportSize({width:1280,height:900});
+  await accountsTab.click();
   await page.getByRole('button', {name:'Revoke moderator access for Registered user 3',exact:true}).waitFor();
   await page.getByRole('button', {name:'Grant moderator access for Registered user 4',exact:true}).click();
   const manualGrant = page.getByRole('dialog', {name:'Grant moderator access',exact:true});
@@ -824,6 +854,40 @@ async function verifyModeratorRequests({ page, state, go }) {
   await reviewDialog.waitFor({state:'hidden'});
   await go('/admin');
   await pendingCount.filter({hasText:/^0$/}).waitFor();
+  const refresh = page.getByRole('button', {name:'Refresh counts',exact:true});
+  const [adminBox, refreshBox] = await Promise.all([adminHeading.boundingBox(), refresh.boundingBox()]);
+  assert.ok(refreshBox.x > adminBox.x + adminBox.width && Math.abs(refreshBox.y - adminBox.y) <= 4);
+  const themeToggle = page.getByRole('button', {name:'Dark theme', exact:true});
+  const readContrast = () => refresh.evaluate(button => {
+    const { color, backgroundColor } = getComputedStyle(button);
+    const luminance = value => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(channel => {
+      const ratio = Number(channel) / 255;
+      return ratio <= 0.04045 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4;
+    }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const light = luminance(color), surface = luminance(backgroundColor);
+    return (Math.max(light, surface) + 0.05) / (Math.min(light, surface) + 0.05);
+  });
+  for (const dark of [false, true]) {
+    if (dark) await themeToggle.click();
+    assert.equal(await themeToggle.getAttribute('aria-pressed'), String(dark));
+    assert.ok(await readContrast() >= 4.5);
+    await refresh.hover();
+    assert.ok(await readContrast() >= 4.5);
+    await refresh.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await refresh.evaluate(button => button.matches(':focus-visible')), true);
+    let finishSummary;
+    state.adminSummaryHold = new Promise(resolve => { finishSummary = resolve; });
+    await refresh.click();
+    assert.equal(await refresh.isDisabled(), true);
+    assert.equal(await refresh.evaluate(button => getComputedStyle(button).opacity), '0.6');
+    finishSummary();
+    state.adminSummaryHold = null;
+    await refresh.waitFor();
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent === 'Refresh counts')?.disabled);
+  }
+  await themeToggle.click();
   await go('/admin/users');
   await page.getByRole('heading', {name:'Users',exact:true}).waitFor();
   console.log('PASS: moderator review queue, count recovery, decision history, stale retry, and manual grant handoff.');
