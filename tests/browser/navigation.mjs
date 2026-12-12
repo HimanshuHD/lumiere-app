@@ -846,6 +846,8 @@ async function verifyModeratorRequests({ page, state, go }) {
   await reviewDialog.getByLabel('Reason shown to applicant (required)').fill('Complete the catalog training first.');
   await saveDecision.click();
   await page.getByText('Request rejected.', {exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Request status', {exact:true}).inputValue(), 'approved');
+  await page.getByLabel('Request status', {exact:true}).selectOption('pending');
   await page.getByText('No moderator requests are pending.', {exact:true}).waitFor();
   await page.getByLabel('Request status', {exact:true}).selectOption('rejected');
   await page.getByRole('button', {name:'View decision',exact:true}).click();
