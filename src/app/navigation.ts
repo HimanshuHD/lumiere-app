@@ -16,6 +16,9 @@ export function useAppRoute() {
   useSyncExternalStore(subscribe, snapshot);
   return parseBrowserRoute(window.location.pathname, window.location.hash, appBase, hashRoutes, window.location.search);
 }
+export function viewHref(view: View) {
+  return browserRoutePath({ kind: 'view', view }, appBase, hashRoutes);
+}
 export function navigate(route: Exclude<AppRoute, {kind: 'not-found'}>, options: {replace?: boolean; transition?: boolean} = {}) {
   const path = browserRoutePath(route, appBase, hashRoutes);
   if (snapshot() !== path) {

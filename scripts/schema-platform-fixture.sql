@@ -2,7 +2,14 @@
 
     CREATE ROLE authenticator; CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth; CREATE SCHEMA storage;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY, raw_app_meta_data jsonb DEFAULT '{}', raw_user_meta_data jsonb DEFAULT '{}');
+    CREATE TABLE auth.users(
+      id uuid PRIMARY KEY,
+      raw_app_meta_data jsonb DEFAULT '{}',
+      raw_user_meta_data jsonb DEFAULT '{}',
+      email varchar(255),
+      created_at timestamptz,
+      is_anonymous boolean NOT NULL DEFAULT false
+    );
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);

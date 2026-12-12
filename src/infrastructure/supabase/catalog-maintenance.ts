@@ -63,16 +63,20 @@ async function invokeMaintenance(
   return data;
 }
 
+export async function inspectCatalogDeletionImpact(documentId: string) {
+  const { data, error } = await supabase.rpc('get_catalog_document_deletion_impact', {
+    p_document_id: documentId,
+  });
+  if (error) throw new Error(`Could not load catalog deletion details: ${error.message}`);
+  if (!Array.isArray(data) || data.length !== 1) {
+    throw new Error('The server did not return catalog deletion details.');
+  }
+  return parseImpact(data[0]);
+}
+
 export const supabaseCatalogMaintenanceStore: CatalogMaintenanceStore = {
   async getDeletionImpact(documentId) {
-    const { data, error } = await supabase.rpc('get_catalog_document_deletion_impact', {
-      p_document_id: documentId,
-    });
-    if (error) throw new Error(`Could not load catalog deletion details: ${error.message}`);
-    if (!Array.isArray(data) || data.length !== 1) {
-      throw new Error('The server did not return catalog deletion details.');
-    }
-    const impact = parseImpact(data[0]);
+    const impact = await inspectCatalogDeletionImpact(documentId);
     const details = await supabase.rpc('get_catalog_deletion_cleanup_impact', { p_document_id: documentId });
     if (details.error?.code === 'PGRST202') return impact;
     if (details.error) throw new Error(`Could not load catalog cleanup details: ${details.error.message}`);

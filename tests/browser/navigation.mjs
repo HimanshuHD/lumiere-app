@@ -17,6 +17,15 @@ const longPdfId='82000000-0000-4000-8000-000000000007';
 const user=account=>({id:account,email:account===a?'a@example.test':'b@example.test',user_metadata:{},app_metadata:{},aud:'authenticated',role:'authenticated'});
 const session=account=>({access_token:account===a?'token-a':'token-b',refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(account)});
 const doc={id,title:'Navigation story',author:'QA',category:'Fiction',summary:'QA',reading_time:1,cover_url:null,chapters:[{title:'First chapter',content:'A paragraph for the navigation regression. '.repeat(30)}],chapter_count:1,is_featured:false,created_at:'2026-11-04',origin:'demo',visibility:'shared',uploaded_by:null,file_format:'txt'};
+const workspaceUsers = Array.from({length: 26}, (_, index) => ({
+  user_id: '83000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+  display_name: index === 0 ? 'Workspace administrator' : 'Registered user ' + (index + 1),
+  email: 'account-' + (index + 1) + '@example.test',
+  created_at: '2026-12-01T10:00:00Z',
+  catalog_role: index === 0 ? 'admin' : index === 25 ? 'catalog_moderator' : 'user',
+  can_manage_moderator_access: index !== 0,
+  moderator_revision: index === 25 ? 1 : 0,
+}));
 const launch=()=>launchBrowser({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?['--single-process','--no-zygote']:[])]});
 let browser=await launch();
 async function freshBrowser(){await browser.close();browser=await launch();}
@@ -31,6 +40,51 @@ async function pageFor(server,base,account=a) {
     }
   },{initial:account?session(account):null});
   const state={account,catalogRole:"user",catalogRoleResponse:null,fail:false,hold:false,requests:[],pending:[],saved:[]};
+  const accounts = workspaceUsers.map(account => ({ ...account }));
+  const events = [{
+    operation_id:id,actor_id:a,target_id:accounts[25].user_id,revision:1,previously_enabled:false,enabled:true,
+    reason:'Catalog training complete',changed_at:'2026-12-02T12:00:00Z',
+  }];
+  state.accessRequests = [];
+  state.reviewSubmissions = [];
+  const adminRequests = [];
+  state.addReviewRequest = (index, reason) => {
+    const request = {
+      request_id:crypto.randomUUID(), applicant_id:accounts[index].user_id, status:'pending',
+      reason, created_at:new Date().toISOString(), resolved_at:null, reviewer_id:null,
+      decision_reason:null, internal_note:null,
+    };
+    adminRequests.push(request);
+    return request;
+  };
+  state.addReviewRequest(2, 'Ready to help inspect catalog changes.');
+  for (let index = 0; index < 25; index++) {
+    const older = state.addReviewRequest(2, 'Archived application ' + index);
+    older.status = 'cancelled';
+    older.resolved_at = new Date(Date.UTC(2026, 10, 1, index)).toISOString();
+  }
+  const featuredBooks = [
+    { ...doc, id, title:'Published fixture' },
+    { ...doc, id:denied, title:null, author:null },
+    { ...doc, id:pdfId, title:'A long featured book title that wraps with the cover and aligned buttons' },
+    { ...doc, id:epubId, title:'Third eligible fixture' },
+    { ...doc, id:outlinedId, title:'Fourth eligible fixture' },
+    { ...doc, id:hidden, title:'Replacement fixture' },
+  ];
+  state.featuredIds = featuredBooks.slice(0, 5).map(book => book.id);
+  state.featuredPublishes = [];
+  state.categoryAdminReads = 0;
+  state.bookCategoryWrites = [];
+  const categoryRows = [
+    {id, label:'Science', slug:'science', sort_order:20, active:true},
+    {id:hidden, label:'Others', slug:'others', sort_order:100, active:true},
+  ];
+  const categoryRequests = [
+    {id, requester:b, label:'Reader category fixture', reason:'A suggestion', status:'pending', decision_note:null},
+    {id:hidden, requester:b, label:'Existing decision', reason:null, status:'approved', decision_note:'Already approved'},
+  ];
+  state.profileSubmissions = [];
+  state.profileModeratorHistory = new Map([[a, []], [b, []]]);
   const progressByDocument = new Map();
   state.bookmarks = [];
   await context.route(`${api}/**`,async route=>{
@@ -43,6 +97,184 @@ async function pageFor(server,base,account=a) {
       if(state.catalogRoleResponse) await state.catalogRoleResponse;
       data=state.catalogRole;
     }
+    else if(path.endsWith('/rpc/get_moderator_request_availability')){
+      if(state.profileRequestReadFailed) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      const pending = state.profileModeratorHistory.get(requestAccount).find(request => request.status === 'pending');
+      const nextEligibleAt = requestAccount === a ? state.profileCooldown ?? null : null;
+      const availability = state.catalogRole !== 'user' ? 'ineligible'
+        : pending ? 'pending' : nextEligibleAt ? 'cooldown' : 'eligible';
+      data = [{availability, next_eligible_at:nextEligibleAt, pending_request_id:pending?.request_id ?? null}];
+    }
+    else if(path.endsWith('/rpc/list_my_moderator_requests')){
+      const requests = state.profileModeratorHistory.get(requestAccount);
+      const start = body.p_before_id ? requests.findIndex(request => request.request_id === body.p_before_id) + 1 : 0;
+      data = requests.slice(start, start + body.p_limit).map(({submissionId: _submissionId, ...request}) => request);
+    }
+    else if(path.endsWith('/rpc/submit_moderator_request')){
+      state.profileSubmissions.push(body);
+      const requests = state.profileModeratorHistory.get(requestAccount);
+      let request = requests.find(item => item.submissionId === body.p_submission_id);
+      if (!request) {
+        request = {
+          request_id:crypto.randomUUID(), submissionId:body.p_submission_id, status:'pending',
+          reason:body.p_reason, created_at:new Date().toISOString(), resolved_at:null, rejection_reason:null,
+        };
+        requests.unshift(request);
+      }
+      if (state.dropProfileSubmissionResponse) {
+        state.dropProfileSubmissionResponse = false;
+        return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      }
+      data = [{request_id:request.request_id,request_status:request.status}];
+    }
+    else if(path.endsWith('/rpc/cancel_moderator_request')){
+      const request = state.profileModeratorHistory.get(requestAccount).find(item => item.request_id === body.p_request_id);
+      if (!request) return route.fulfill({status:404,json:{code:'P0002'}});
+      if (request.status === 'pending') {
+        request.status = 'cancelled';
+        request.resolved_at = new Date().toISOString();
+      }
+      data = request.status;
+    }
+    else if(path.endsWith('/rpc/list_discover_featured_pick_options')){
+      const search = (body.p_search ?? '').toLowerCase();
+      const option = book => ({ ...book, eligible: Boolean(book.title) });
+      data = [
+        ...state.featuredIds.map((pickId, index) => ({ ...option(featuredBooks.find(book => book.id === pickId)), pick_position:index + 1 })),
+        ...featuredBooks.filter(book => !state.featuredIds.includes(book.id) && book.title
+          && [book.title, book.author].some(value => value?.toLowerCase().includes(search)))
+          .map(book => ({ ...option(book), pick_position:null })),
+      ];
+    }
+    else if(path.endsWith('/rpc/set_discover_featured_picks')){
+      state.featuredPublishes.push(body);
+      if(state.featuredPublishFailed) return route.fulfill({status:503,json:{message:'Featured publishing temporarily unavailable.'}});
+      if(JSON.stringify(body.p_expected_ids)!==JSON.stringify(state.featuredIds)) {
+        return route.fulfill({status:409,json:{code:'40001',message:'Featured picks changed. Reload before saving.'}});
+      }
+      state.featuredIds=body.p_document_ids;
+      return route.fulfill({status:204});
+    }
+    else if(path.endsWith('/rpc/list_discover_featured_picks')){
+      data=state.featuredIds.map(pickId => featuredBooks.find(book => book.id === pickId)).filter(book => book.title);
+    }
+    else if(path.endsWith('/rpc/list_book_categories')){
+      if (body.p_include_inactive) {
+        state.categoryAdminReads++;
+        if (state.categoriesUnavailable) return route.fulfill({status:503,json:{message:'Category service unavailable'}});
+        if (!state.categoriesEmpty) data = categoryRows;
+      } else data = categoryRows.filter(row => row.active);
+    }
+    else if(path.endsWith('/rpc/manage_book_category')){
+      state.bookCategoryWrites.push(body);
+      const row = categoryRows.find(category => category.id === body.p_id);
+      Object.assign(row, {label:body.p_label, sort_order:body.p_sort_order, active:body.p_active});
+      data = row.id;
+    }
+    else if(path.endsWith('/rpc/list_book_category_requests')){
+      data = body.p_admin ? categoryRequests : categoryRequests.filter(row => row.requester === requestAccount);
+    }
+    else if(path.endsWith('/rpc/request_book_category')){
+      if (state.categorySubmissionUnavailable) return route.fulfill({status:503,json:{message:'Category submission unavailable'}});
+      data = crypto.randomUUID();
+      categoryRequests.push({id:data, requester:requestAccount, label:body.p_label, reason:body.p_reason, status:'pending', decision_note:null});
+    }
+    else if(path.endsWith('/rpc/review_book_category_request')){
+      if (state.categoryReviewUnavailable) return route.fulfill({status:503,json:{message:'Category review unavailable'}});
+      const row = categoryRequests.find(request => request.id === body.p_id);
+      Object.assign(row, {status:body.p_approve ? 'approved' : 'rejected', decision_note:body.p_note});
+      if (body.p_approve) categoryRows.push({id:row.id, label:row.label, slug:'graphic-novels', sort_order:100, active:true});
+      return route.fulfill({status:204});
+    }
+    else if(path.endsWith('/rpc/get_admin_workspace_summary')){
+      if (state.adminSummaryHold) await state.adminSummaryHold;
+      if(state.workspaceUnavailable) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      data=[{registered_users:26,catalog_moderators:1,canonical_catalog_documents:12,unlisted_editions:0,blocked_editions:2}];
+    }
+    else if(path.endsWith('/functions/v1/admin-catalog-maintenance')) data={pending:0};
+    else if(path.endsWith('/rpc/count_pending_moderator_requests')){
+      if(state.pendingCountUnavailable) return route.fulfill({status:503,json:{message:'Count unavailable'}});
+      data=adminRequests.filter(request => request.status === 'pending').length;
+    }
+    else if(path.endsWith('/rpc/list_admin_moderator_requests')){
+      const matches = adminRequests.filter(request => body.p_request_id
+        ? request.request_id === body.p_request_id
+        : body.p_status === 'history' ? request.status !== 'pending' : request.status === body.p_status);
+      const sorted = matches.sort((left, right) => body.p_status === 'pending'
+        ? left.created_at.localeCompare(right.created_at)
+        : right.resolved_at.localeCompare(left.resolved_at));
+      const start = body.p_cursor_id ? sorted.findIndex(request => request.request_id === body.p_cursor_id) + 1 : 0;
+      data=sorted.slice(start, start + body.p_limit).map(request => {
+        const account = accounts.find(entry => entry.user_id === request.applicant_id);
+        return {
+          ...request, display_name:account.display_name, email:account.email, catalog_role:account.catalog_role,
+          moderator_revision:account.moderator_revision, can_approve:account.catalog_role === 'user',
+          cursor_at:request.resolved_at ?? request.created_at,
+        };
+      });
+    }
+    else if(path.endsWith('/rpc/review_moderator_request')){
+      state.reviewSubmissions.push(body);
+      const request = adminRequests.find(item => item.request_id === body.p_request_id);
+      if (!request) return route.fulfill({status:404,json:{code:'P0002'}});
+      const account = accounts.find(entry => entry.user_id === request.applicant_id);
+      if (state.staleRequestReview) {
+        state.staleRequestReview = false;
+        account.moderator_revision += 1;
+        return route.fulfill({status:409,json:{code:'40001'}});
+      }
+      const applied = request.status === 'pending';
+      if (applied) {
+        request.status = body.p_decision;
+        request.resolved_at = new Date().toISOString();
+        request.reviewer_id = a;
+        request.decision_reason = body.p_reason;
+        request.internal_note = body.p_internal_note ?? null;
+        if (body.p_decision === 'approved') {
+          account.catalog_role = 'catalog_moderator';
+          account.moderator_revision += 1;
+        }
+      }
+      data=[{request_id:request.request_id,request_status:request.status,decision_applied:applied}];
+    }
+    else if(path.endsWith('/rpc/list_admin_workspace_users')){
+      data=accounts.filter(account =>
+        (!body.p_after_user_id || account.user_id > body.p_after_user_id)
+        && (!body.p_role || account.catalog_role === body.p_role)
+        && (!body.p_search || account.email.toLowerCase().includes(body.p_search.toLowerCase()))
+      ).slice(0, body.p_limit).map(account => ({
+        ...account, pending_moderator_request_id:adminRequests.find(request =>
+          request.applicant_id === account.user_id && request.status === 'pending')?.request_id ?? null,
+      }));
+    }
+    else if(path.endsWith('/rpc/list_admin_moderator_access_history')){
+      data=events.filter(event => event.target_id === body.p_target
+        && (!body.p_before_revision || event.revision < body.p_before_revision)).slice(0, body.p_limit);
+    }
+    else if(path.endsWith('/rpc/set_catalog_moderator_access')){
+      state.accessRequests.push(body);
+      if (state.holdAccess) await state.holdAccess;
+      if (state.failAccess) return route.fulfill({status:503,json:{message:'Temporary outage'}});
+      const target = accounts.find(account => account.user_id === body.p_target);
+      if (!target || state.catalogRole !== 'admin' || !target.can_manage_moderator_access) {
+        return route.fulfill({status:403,json:{code:'42501'}});
+      }
+      const pending = adminRequests.find(request => request.applicant_id === target.user_id && request.status === 'pending');
+      if (body.p_enabled && pending) return route.fulfill({status:409,json:{code:'PT409',details:pending.request_id}});
+      if (state.staleAccess || target.moderator_revision !== body.p_expected_revision) {
+        return route.fulfill({status:409,json:{code:'40001'}});
+      }
+      const previouslyEnabled = target.catalog_role === 'catalog_moderator';
+      target.catalog_role = body.p_enabled ? 'catalog_moderator' : 'user';
+      target.moderator_revision += 1;
+      events.unshift({
+        operation_id:crypto.randomUUID(),actor_id:a,target_id:target.user_id,revision:target.moderator_revision,
+        previously_enabled:previouslyEnabled,enabled:body.p_enabled,reason:body.p_reason,changed_at:new Date().toISOString(),
+      });
+      data = target.moderator_revision;
+    }
+    else if(path.endsWith('/rpc/get_catalog_document_deletion_impact'))
+      data=[{title:'Catalog fixture',bookmark_users:2,reading_users:1,reading_list_users:0}];
     else if(path.endsWith('/profiles'))data={full_name:state.account===b?'Account B':'Account A',avatar_url:null};
     else if(path.endsWith('/document_library_memberships'))data=[{document_id:id}];
     else if(path.endsWith('/document_reading_statuses'))data=[{document_id:id,status:'reading'}];
@@ -65,7 +297,7 @@ async function pageFor(server,base,account=a) {
         } else {
           data=target===id?[doc]:target===hidden&&requestAccount===a?[{...doc,id:hidden,title:'Account A private story',origin:'user_upload',visibility:'private',uploaded_by:a}]:[];
         }
-      }else data=url.searchParams.get('origin')?[]:[{...doc,chapters:undefined}];
+      }else data=url.searchParams.get('origin')?(state.workspaceCatalog ? [{...doc,title:'Catalog fixture',origin:'catalog_import',chapters:undefined}] : []):[{...doc,chapters:undefined}];
     }else if(path.endsWith('/reading_location_bookmarks')){
       if(req.method()==='POST'){
         state.bookmarks.unshift({ id:crypto.randomUUID(), user_id:requestAccount, location_version:1,
@@ -101,18 +333,133 @@ async function pageFor(server,base,account=a) {
   const login=async email=>{await page.locator('#root[inert]').waitFor({state:'detached'});await page.getByPlaceholder('you@example.com').fill(email);await page.getByPlaceholder('At least 6 characters').fill('qa-password');await page.locator('form button[type="submit"]').click();};
   return {context,page,state,origin,go,login};
 }
-let server;
-let previewDirectory;
-try{
-  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
-  const {context,page,state,origin,go}=await pageFor(server,'/');
-  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin/catalog']){
-    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
-    assert.equal(new URL(page.url()).pathname,path);
-  }
-  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+async function verifyModeratorRequests({ page, state, go }) {
+  await page.getByRole('heading', {name: 'Catalog access required'}).waitFor();
   const resumeTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await go('/profile');
+  const profileRequests = page.getByRole('region', {name:'Moderator access'});
+  const apply = profileRequests.getByRole('button', {name:'Request moderator access',exact:true});
+  const requestDialog = page.getByRole('dialog', {name:'Request moderator access'});
+  const reasonField = requestDialog.getByLabel('Reason (required)');
+  const submitRequest = requestDialog.getByRole('button', {name:'Submit request',exact:true});
+  const requestReason = 'I would like to help review library catalogue changes.';
+  await page.setViewportSize({width:390,height:844});
+  const categoryProfile = page.getByRole('region', {name:'Book category requests', exact:true});
+  const pendingCategories = categoryProfile.getByRole('region', {name:'Pending requests', exact:true});
+  await pendingCategories.getByText('You have no requests awaiting review.').waitFor();
+  assert.equal(await categoryProfile.getByText('Existing decision', {exact:true}).count(), 0);
+  await categoryProfile.getByRole('button', {name:'Request a book category', exact:true}).click();
+  const submitCategory = page.getByRole('dialog', {name:'Request a book category', exact:true});
+  const categoryName = submitCategory.getByLabel('Category name', {exact:true});
+  assert.equal(await categoryName.evaluate(element => element === document.activeElement), true);
+  await categoryName.fill('Graphic novels');
+  await submitCategory.getByLabel('Reason (optional)').fill('More ways to find illustrated stories.');
+  state.categorySubmissionUnavailable = true;
+  await submitCategory.getByRole('button', {name:'Submit request', exact:true}).click();
+  await submitCategory.getByRole('alert').filter({hasText:'Category submission unavailable'}).waitFor();
+  assert.equal(await categoryName.inputValue(), 'Graphic novels');
+  assert.equal(await submitCategory.getByLabel('Reason (optional)').inputValue(), 'More ways to find illustrated stories.');
+  state.categorySubmissionUnavailable = false;
+  await submitCategory.getByRole('button', {name:'Submit request', exact:true}).click();
+  await submitCategory.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Category request submitted.'}).waitFor();
+  await pendingCategories.getByText('Graphic novels', {exact:true}).waitFor();
+  await apply.click();
+  await requestDialog.getByRole('heading', {name:'Request moderator access'}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.keyboard.press('Escape');
+  await requestDialog.waitFor({state:'hidden'});
+  assert.equal(await apply.evaluate(element => element === document.activeElement), true);
+  await apply.click();
+  await reasonField.fill('Too short');
+  assert.equal(await submitRequest.isDisabled(), true);
+  await reasonField.fill(requestReason);
+  state.dropProfileSubmissionResponse = true;
+  await submitRequest.click();
+  await requestDialog.getByRole('alert').getByText('Could not confirm your request. Try again.').waitFor();
+  assert.equal(await reasonField.inputValue(), requestReason);
+  await submitRequest.click();
+  const withdraw = profileRequests.getByRole('button', {name:'Cancel pending request',exact:true});
+  await withdraw.waitFor();
+  await profileRequests.getByText('Pending', {exact:true}).waitFor();
+  assert.equal(state.profileSubmissions.length, 2);
+  assert.deepEqual(state.profileSubmissions[0], state.profileSubmissions[1]);
+  assert.equal(state.profileModeratorHistory.get(a).length, 1);
+
+  await page.reload({waitUntil:'domcontentloaded'});
+  await withdraw.click();
+  const cancelDialog = page.getByRole('dialog', {name:'Cancel moderator request',exact:true});
+  await cancelDialog.getByRole('button', {name:'Confirm cancellation',exact:true}).click();
+  await profileRequests.getByText('Cancelled', {exact:true}).waitFor();
+  await apply.waitFor();
+
+  const profileHistory = state.profileModeratorHistory.get(a);
+  profileHistory.unshift({
+    ...profileHistory[0], request_id:crypto.randomUUID(), status:'rejected',
+    reason:'I am applying again to help with the catalog.',
+    rejection_reason:'Please complete the catalog training first.',
+  });
+  state.profileCooldown = '2099-02-23T12:00:00Z';
+  await resumeTab();
+  await profileRequests.getByText('Rejected', {exact:true}).waitFor();
+  await profileRequests.getByText(/Please complete the catalog training first/).waitFor();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+  assert.equal(await apply.count(), 0);
+
+  state.profileRequestReadFailed = true;
+  await profileRequests.getByRole('button', {name:'Refresh request status',exact:true}).click();
+  await profileRequests.getByRole('alert').getByText(/Could not load moderator requests/).waitFor();
+  state.profileRequestReadFailed = false;
+  await profileRequests.getByRole('button', {name:'Retry moderator requests',exact:true}).click();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+
+  profileHistory.unshift({
+    ...profileHistory[0], request_id:crypto.randomUUID(), status:'approved',
+    reason:'I have finished the catalog training.', rejection_reason:null,
+  });
+  state.profileCooldown = null;
+  state.catalogRole = 'catalog_moderator';
+  await resumeTab();
+  await profileRequests.getByText('Current access · Catalog moderator', {exact:true}).waitFor();
+  await profileRequests.getByText('Approved', {exact:true}).waitFor();
+  assert.equal(await apply.count(), 0);
+  state.catalogRole = 'user';
+  state.profileCooldown = '2099-02-24T12:00:00Z';
+  await resumeTab();
+  await profileRequests.getByText('Current access · Reader', {exact:true}).waitFor();
+  await profileRequests.getByText('Approved', {exact:true}).waitFor();
+  await profileRequests.getByText(/You can apply again on/).waitFor();
+
+  for (let index = 0; index < 25; index++) {
+    profileHistory.unshift({
+      request_id:crypto.randomUUID(), status:'cancelled', reason:'Earlier request ' + index,
+      created_at:new Date(Date.UTC(2027, 0, 1, index)).toISOString(), resolved_at:'2027-02-01T00:00:00Z',
+      rejection_reason:null,
+    });
+  }
+  await profileRequests.getByRole('button', {name:'Refresh request status',exact:true}).click();
+  await profileRequests.getByRole('button', {name:'Next',exact:true}).click();
+  await profileRequests.getByText('Page 2', {exact:true}).waitFor();
+  await profileRequests.getByText(requestReason, {exact:true}).waitFor();
+  await profileRequests.getByRole('button', {name:'Previous',exact:true}).click();
+  await profileRequests.getByText('Page 1', {exact:true}).waitFor();
+
+  await page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'b@example.test',password:'qa-password'});
+  });
+  await page.getByRole('button', {name:'Account B',exact:true}).waitFor();
+  await go('/profile');
+  await profileRequests.getByText('No moderator requests yet.', {exact:true}).waitFor();
+  assert.equal(await profileRequests.getByText(requestReason, {exact:true}).count(), 0);
+  await page.evaluate(async () => {
+    const {supabase} = await import('/src/infrastructure/supabase/client.ts');
+    await supabase.auth.signInWithPassword({email:'a@example.test',password:'qa-password'});
+  });
+  await page.getByRole('button', {name:'Account A',exact:true}).waitFor();
+  await page.setViewportSize({width:1280,height:900});
+  await go('/admin/catalog');
+  console.log('PASS: Profile moderator requests, focus, idempotent retry, cancellation, cooldown, paging, and account isolation.');
   state.catalogRole = 'admin';
   await resumeTab();
   await page.getByRole('heading', {name: 'Catalog maintenance'}).waitFor();
@@ -120,13 +467,14 @@ try{
   const holdRole = () => { state.catalogRoleResponse = new Promise(resolve => { releaseRole = resolve; }); };
   holdRole();
   await go('/admin/catalog');
-  const deniedHeading = page.getByRole('heading', {name: 'Administrator access required'});
+  const deniedHeading = page.getByRole('heading', {name: 'Catalog access required'});
   const maintenanceHeading = page.getByRole('heading', {name: 'Catalog maintenance'});
   await page.getByText('Checking administrator access…', {exact: true}).waitFor();
   assert.equal(await deniedHeading.count(), 0);
   const pendingRole = () => page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/rpc/current_catalog_role'));
   releaseRole();
   await maintenanceHeading.waitFor();
+  assert.equal(await page.getByRole('button', {name:'Manage Book Categories', exact:true}).count(), 0);
   holdRole();
   await Promise.all([pendingRole(), page.evaluate(async () => {
     const {supabase} = await import('/src/infrastructure/supabase/client.ts');
@@ -135,9 +483,467 @@ try{
   assert.equal(await maintenanceHeading.isVisible(), true);
   assert.equal(await deniedHeading.count(), 0);
   releaseRole();
+  await page.getByRole('button', {name:'Account A', exact:true}).click();
+  await page.getByRole('button', {name:'Administration', exact:true}).click();
+  const adminHeading = page.getByRole('heading', {name:'Administration', exact:true});
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  assert.equal(await adminHeading.evaluate(element => element.closest('main').contains(document.activeElement)), true);
+  const registeredCount = page.locator('dt', {hasText:'Registered users'}).locator('xpath=following-sibling::dd');
+  await registeredCount.filter({hasText:/^26$/}).waitFor();
+  const pendingCount = page.locator('dt', {hasText:'Pending moderator requests'}).locator('xpath=following-sibling::dd');
+  await pendingCount.filter({hasText:/^1$/}).waitFor();
+  state.pendingCountUnavailable = true;
+  await page.getByRole('button', {name:'Refresh counts'}).click();
+  await pendingCount.filter({hasText:/^Unavailable$/}).waitFor();
+  state.pendingCountUnavailable = false;
+  await page.getByRole('button', {name:'Retry pending moderator requests'}).click();
+  await pendingCount.filter({hasText:/^1$/}).waitFor();
+  state.workspaceUnavailable = true;
+  await page.getByRole('button', {name:'Refresh counts'}).click();
+  await registeredCount.filter({hasText:/^Unavailable$/}).waitFor();
+  state.workspaceUnavailable = false;
+  await page.getByRole('button', {name:'Retry dashboard counts'}).click();
+  await registeredCount.filter({hasText:/^26$/}).waitFor();
+
+  state.categoriesUnavailable = true;
+  await page.getByRole('link', {name:'Open Categories'}).press('Enter');
+  await page.waitForURL('**/admin/categories');
+  const categoriesHeading = page.getByRole('heading', {name:'Book Categories', level:1});
+  await categoriesHeading.waitFor();
+  await page.getByRole('alert').filter({hasText:'Category service unavailable'}).waitFor();
+  state.categoriesUnavailable = false;
+  state.categoriesEmpty = true;
+  await page.getByRole('button', {name:'Retry categories', exact:true}).click();
+  await page.getByText('No categories found.', {exact:true}).waitFor();
+  state.categoriesEmpty = false;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await categoriesHeading.waitFor();
+  await page.getByText('Others · Fallback', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Edit Others', exact:true}).count(), 0);
+  await page.getByRole('button', {name:'Edit Science', exact:true}).click();
+  assert.equal(await page.getByLabel('Category name', {exact:true}).inputValue(), 'Science');
+  const saveCategory = page.getByRole('button', {name:'Save category', exact:true});
+  await page.getByLabel('Active', {exact:true}).uncheck();
+  await saveCategory.click();
+  const deactivate = page.getByRole('dialog', {name:'Deactivate Science', exact:true});
+  await deactivate.getByText(/Assigned books will move to Others/).waitFor();
+  await deactivate.getByRole('button', {name:'Cancel', exact:true}).click();
+  assert.equal(state.bookCategoryWrites.length, 0);
+  await saveCategory.click();
+  await deactivate.getByRole('button', {name:'Deactivate category', exact:true}).click();
+  await page.getByRole('status').filter({hasText:'Category deactivated.'}).waitFor();
+  await page.getByText('Science · Inactive', {exact:true}).waitFor();
+  assert.deepEqual(state.bookCategoryWrites.at(-1), {p_id:id,p_label:'Science',p_sort_order:20,p_active:false});
+
+  await page.getByRole('button', {name:'Edit Science', exact:true}).click();
+  await page.getByLabel('Active', {exact:true}).check();
+  await page.getByLabel('Category name', {exact:true}).fill('Natural Science');
+  await page.getByLabel('Display order', {exact:true}).fill('30');
+  const maintenanceTab = page.getByRole('tab', {name:'Category maintenance'});
+  const requestsTab = page.getByRole('tab', {name:'Request review'});
+  await maintenanceTab.press('ArrowRight');
+  assert.equal(await requestsTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await requestsTab.evaluate(tab => tab === document.activeElement), true);
+  assert.equal(await saveCategory.isVisible(), false);
+
+  await page.getByRole('heading', {name:'Decision history', exact:true}).waitFor();
+  await page.getByRole('region', {name:'Decision history', exact:true}).getByText(/Already approved/).waitFor();
+  await page.setViewportSize({width:390,height:560});
+  const openCategoryReview = page.getByRole('button', {name:'Review Reader category fixture', exact:true});
+  await openCategoryReview.click();
+  const categoryReview = page.getByRole('dialog', {name:'Review Reader category fixture'});
+  const panel = categoryReview.locator('form');
+  const panelBounds = await panel.boundingBox();
+  assert.ok(panelBounds && panelBounds.y > 0 && panelBounds.y + panelBounds.height <= 560, 'Review panel fits the short viewport');
+  assert.ok(panelBounds.x >= 12 && panelBounds.x + panelBounds.width <= 378, 'Review panel has side gutters');
+  await page.keyboard.press('Escape');
+  await categoryReview.waitFor({state:'hidden'});
+  assert.equal(await openCategoryReview.evaluate(element => element === document.activeElement), true);
+  await openCategoryReview.click();
+  const rejectCategory = categoryReview.getByRole('button', {name:'Save decision', exact:true});
+  assert.equal(await rejectCategory.isDisabled(), true);
+  await categoryReview.getByLabel('Decision', {exact:true}).selectOption('reject');
+  assert.equal(await rejectCategory.isDisabled(), true);
+  const reviewNote = categoryReview.getByLabel('Reason shown to the reader (required)');
+  await reviewNote.fill('This belongs in an existing category.');
+  state.categoryReviewUnavailable = true;
+  await rejectCategory.click();
+  await categoryReview.getByRole('alert').filter({hasText:'Category review unavailable'}).waitFor();
+  assert.equal(await reviewNote.inputValue(), 'This belongs in an existing category.');
+  state.categoryReviewUnavailable = false;
+  await rejectCategory.click();
+  await categoryReview.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Request rejected.'}).waitFor();
+  await page.getByRole('region', {name:'Decision history', exact:true})
+    .getByText(/This belongs in an existing category/).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Review Reader category fixture', exact:true}).count(), 0);
+
+  await page.getByRole('button', {name:'Review Graphic novels', exact:true}).click();
+  const approveCategory = page.getByRole('dialog', {name:'Review Graphic novels', exact:true});
+  await approveCategory.getByLabel('Decision', {exact:true}).selectOption('approve');
+  await approveCategory.getByLabel('Note shown to the reader (optional)').fill('Your category is now available.');
+  await approveCategory.getByRole('button', {name:'Save decision', exact:true}).click();
+  await approveCategory.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'Category approved.'}).waitFor();
+  await page.getByText('No pending category requests.', {exact:true}).waitFor();
+  await page.setViewportSize({width:1280,height:900});
+
+  await requestsTab.press('Home');
+  assert.equal(await maintenanceTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByLabel('Category name', {exact:true}).inputValue(), 'Natural Science');
+  await saveCategory.click();
+  await page.getByRole('status').filter({hasText:'Category saved.'}).waitFor();
+  await page.getByText('Natural Science · Active', {exact:true}).waitFor();
+  assert.deepEqual(state.bookCategoryWrites.at(-1), {p_id:id,p_label:'Natural Science',p_sort_order:30,p_active:true});
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await categoriesHeading.waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('link', {name:'Back to administration'}).click();
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  await page.setViewportSize({width:1280,height:900});
+
+  await page.getByRole('link', {name:'Open Featured Picks'}).press('Enter');
+  await page.waitForURL('**/admin/featured-picks');
+  const featuredHeading = page.getByRole('heading', {name:'Featured Picks', exact:true, level:1});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await featuredHeading.waitFor();
+  await page.getByText(/Published fixture/).waitFor();
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await featuredHeading.waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const searchPicks = page.getByRole('searchbox', {name:'Search eligible books'});
+  await page.getByRole('button', {name:'Replace pick 2: Unavailable pick'}).click();
+  assert.equal(await searchPicks.evaluate(element => element === document.activeElement), true);
+  await searchPicks.fill('Absent title');
+  await searchPicks.press('Enter');
+  await page.getByText('No eligible books match this search.').waitFor();
+  await searchPicks.fill('Replacement fixture');
+  await searchPicks.press('Enter');
+  await page.getByRole('button', {name:'Use Replacement fixture as replacement'}).click();
+  const pickList = page.getByRole('list', {name:'Display order'});
+  await pickList.getByRole('listitem', {name:'Position 2: Replacement fixture'}).waitFor();
+  await page.getByRole('button', {name:'Move Replacement fixture up'}).press('Enter');
+  await pickList.getByRole('listitem', {name:'Position 1: Replacement fixture'}).waitFor();
+  await page.getByRole('status').filter({hasText:'Replacement fixture moved to position 1 of 5.'}).waitFor();
+  const shortRow = pickList.getByRole('listitem', {name:'Position 1: Replacement fixture'});
+  const longRow = pickList.getByRole('listitem', {name:/A long featured book title/});
+  for (const width of [390, 1100]) {
+    await page.setViewportSize({width,height:844});
+    const alignments = await Promise.all([shortRow,longRow].map(async row => {
+      const cover = await row.locator('img').boundingBox();
+      const up = await row.getByRole('button', {name:/^Move .* up$/}).boundingBox();
+      const replace = await row.getByRole('button', {name:/^Replace pick/}).boundingBox();
+      assert.equal(up.y, replace.y, 'Action buttons share a row');
+      if (width === 390) assert.ok(up.y >= cover.y + cover.height, 'Mobile actions sit below details');
+      else assert.ok(Math.abs(up.y + up.height / 2 - cover.y - cover.height / 2) < 2, 'Desktop actions center on details');
+      return [cover.x, up.x, replace.x];
+    }));
+    assert.deepEqual(alignments[0], alignments[1], 'Covers and action columns align across rows');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+
+  const publishPicks = page.getByRole('button', {name:'Publish picks'});
+  const initialPicks = [...state.featuredIds];
+  const draft = [hidden,id,pdfId,epubId,outlinedId];
+  state.featuredPublishFailed = true;
+  await publishPicks.click();
+  await page.getByRole('alert').filter({hasText:'Featured publishing temporarily unavailable.'}).waitFor();
+  assert.deepEqual(state.featuredIds, initialPicks, 'Failed publish leaves the saved order intact');
+  assert.deepEqual(state.featuredPublishes.at(-1), {p_expected_ids:initialPicks,p_document_ids:draft});
+  await shortRow.waitFor();
+  state.featuredPublishFailed = false;
+  const winningOrder = [outlinedId,id,pdfId,epubId,hidden];
+  state.featuredIds = winningOrder;
+  await publishPicks.click();
+  await page.getByRole('alert').filter({hasText:'Published picks changed. Reload the saved picks to continue.'}).waitFor();
+  assert.equal(await publishPicks.isDisabled(), true);
+  await shortRow.waitFor();
+  const reloadPicks = page.getByRole('button', {name:'Reload saved picks'});
+  assert.match(await reloadPicks.getAttribute('aria-describedby'), /featured-reload-help/);
+  await reloadPicks.click();
+  await pickList.getByRole('listitem', {name:'Position 1: Fourth eligible fixture'}).waitFor();
+  await page.getByRole('button', {name:'Move Fourth eligible fixture down'}).click();
+  await publishPicks.click();
+  await page.getByRole('status').filter({hasText:'Featured picks published.'}).waitFor();
+  const publishedOrder = [id,outlinedId,pdfId,epubId,hidden];
+  assert.deepEqual(state.featuredIds, publishedOrder);
+  assert.deepEqual(state.featuredPublishes.at(-1), {p_expected_ids:winningOrder,p_document_ids:publishedOrder});
+
+  await go('/discover');
+  const covers = page.getByRole('group', {name:'Featured book covers'});
+  await covers.getByRole('button', {name:/Published fixture/}).waitFor();
+  assert.deepEqual(await covers.locator('button strong').allTextContents(), [
+    'Published fixture','Fourth eligible fixture','A long featured book title that wraps with the cover and aligned buttons',
+    'Third eligible fixture','Replacement fixture',
+  ]);
+  await go('/admin/featured-picks');
+  await pickList.getByRole('listitem', {name:'Position 1: Published fixture'}).waitFor();
+  console.log('PASS: Featured Picks row alignment, publish toasts, stale recovery, and the saved Discover order.');
+  await page.getByRole('link', {name:'Back to administration'}).click();
+  await adminHeading.waitFor();
+  await page.locator('#root[inert]').waitFor({state:'detached'});
+  await page.setViewportSize({width:1280,height:900});
+
+  await page.getByRole('link', {name:'Open Users'}).press('Enter');
+  await page.waitForURL('**/admin/users');
+  const usersHeading = page.getByRole('heading', {name:'Users', exact:true, level:1});
+  await usersHeading.waitFor();
+  const userTable = page.getByRole('table', {name:'Registered accounts'});
+  const accountsTab = page.getByRole('tab', {name:'Registered accounts', exact:true});
+  const usersRequestsTab = page.getByRole('tab', {name:'Moderator requests', exact:true});
+  assert.deepEqual(await userTable.getByRole('columnheader').allTextContents(), ['Account', 'Role', 'Created', 'Actions']);
+  const usersBack = page.getByRole('link', {name:'Back to administration', exact:true});
+  const [headingBox, backBox] = await Promise.all([usersHeading.boundingBox(), usersBack.boundingBox()]);
+  assert.ok(backBox.x + backBox.width <= headingBox.x && Math.abs(backBox.y - headingBox.y) <= 4);
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
+  await page.getByRole('button', {name:'Next', exact:true}).click();
+  await page.getByText('Registered user 26', {exact:true}).waitFor();
+  const historyButton = page.getByRole('button', {name:'Access history for Registered user 26'});
+  await historyButton.click();
+  const history = page.getByRole('dialog', {name:'Moderator access history'});
+  await history.getByText('Catalog training complete', {exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await history.waitFor({state:'hidden'});
+  assert.equal(await historyButton.evaluate(element => element === document.activeElement), true);
+  await page.getByRole('button', {name:'Previous', exact:true}).click();
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
+  await page.getByRole('searchbox', {name:'Name or email'}).fill('account-26@');
+  await page.getByRole('button', {name:'Search', exact:true}).click();
+  await page.getByText('Registered user 26', {exact:true}).waitFor();
+  await page.getByRole('combobox', {name:'Role'}).selectOption('admin');
+  await page.getByText('No users match your filters.', {exact:true}).waitFor();
+  await accountsTab.press('ArrowRight');
+  await page.getByRole('tabpanel', {name:'Moderator requests', exact:true}).waitFor();
+  assert.equal(await usersRequestsTab.evaluate(tab => document.activeElement === tab), true);
+  await page.getByLabel('Request status', {exact:true}).selectOption('history');
+  await usersRequestsTab.press('Home');
+  assert.equal(await page.getByRole('searchbox', {name:'Name or email'}).inputValue(), 'account-26@');
+  assert.equal(await page.getByRole('combobox', {name:'Role'}).inputValue(), 'admin');
+  await accountsTab.press('End');
+  assert.equal(await page.getByLabel('Request status', {exact:true}).inputValue(), 'history');
+  await page.goBack();
+  await adminHeading.waitFor();
+  await page.goForward();
+  await page.getByRole('heading', {name:'Users', exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByText('Protected account', {exact:true}).filter({visible:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(await userTable.getByRole('columnheader').allTextContents(), ['Account', 'Actions']);
+  const protectedActions = page.getByRole('button', {name:'Actions for Workspace administrator', exact:true});
+  await protectedActions.click();
+  assert.equal(await page.getByRole('button', {name:/moderator access for Workspace administrator/}).count(), 0);
+  await page.getByRole('button', {name:'Access history for Workspace administrator', exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await protectedActions.getAttribute('aria-expanded'), 'false');
+  assert.equal(await protectedActions.evaluate(element => element === document.activeElement), true);
+  await page.setViewportSize({width:1280,height:900});
+  const grantButton = page.getByRole('button', {name:'Grant moderator access for Registered user 2', exact:true});
+  const revokeButton = page.getByRole('button', {name:'Revoke moderator access for Registered user 2', exact:true});
+  await grantButton.click();
+  const grant = page.getByRole('dialog', {name:'Grant moderator access', exact:true});
+  const reason = grant.getByLabel('Reason (required)');
+  const confirmGrant = grant.getByRole('button', {name:'Confirm grant'});
+  await reason.fill('   ');
+  assert.equal(await confirmGrant.isDisabled(), true);
+  await reason.fill('  Catalog volunteer approved  ');
+  state.failAccess = true;
+  await confirmGrant.click();
+  await grant.getByRole('alert').getByText(/did not confirm/).waitFor();
+  assert.equal(await reason.inputValue(), '  Catalog volunteer approved  ');
+  state.failAccess = false;
+  let allowSave;
+  state.holdAccess = new Promise(resolve => { allowSave = resolve; });
+  await confirmGrant.click();
+  await grant.getByText('Saving moderator access…', {exact:true}).waitFor();
+  assert.equal(await confirmGrant.isDisabled(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await grant.isVisible(), true);
+  allowSave();
+  state.holdAccess = undefined;
+  await history.getByText('Catalog volunteer approved', {exact:true}).waitFor();
+  assert.equal(state.accessRequests.length, 2);
+  assert.deepEqual(state.accessRequests[1], {
+    p_target:workspaceUsers[1].user_id,p_enabled:true,p_expected_revision:0,p_reason:'Catalog volunteer approved',
+  });
+  await history.getByRole('button', {name:'Close', exact:true}).click();
+  await revokeButton.click();
+  const revoke = page.getByRole('dialog', {name:'Revoke moderator access', exact:true});
+  await revoke.getByLabel('Reason (required)').fill('Temporary duty ended');
+  state.staleAccess = true;
+  await revoke.getByRole('button', {name:'Confirm revoke'}).click();
+  await revoke.getByRole('alert').getByText(/Moderator access changed/).waitFor();
+  assert.equal(await revoke.getByRole('button', {name:'Confirm revoke'}).count(), 0);
+  state.staleAccess = false;
+  await revoke.getByRole('button', {name:'Refresh user'}).click();
+  await revokeButton.click();
+  await revoke.getByLabel('Reason (required)').fill('Temporary duty ended');
+  await revoke.getByRole('button', {name:'Confirm revoke'}).click();
+  await history.getByText('Temporary duty ended', {exact:true}).waitFor();
+  assert.equal(state.accessRequests.at(-1).p_expected_revision, 1);
+  await history.getByRole('button', {name:'Close', exact:true}).click();
+  await grantButton.waitFor();
+  console.log('PASS: moderator grant and revoke UI, required reason, failed save retry, stale revision, and audit refresh.');
+
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button', {name:'Actions for Registered user 3', exact:true}).click();
+  const reviewButton = page.getByRole('button', {name:'Review moderator request for Registered user 3',exact:true});
+  assert.equal(await page.getByRole('button', {name:'Grant moderator access for Registered user 3',exact:true}).count(), 0);
+  await reviewButton.click();
+  assert.equal(await usersRequestsTab.getAttribute('aria-selected'), 'true');
+  const reviewDialog = page.getByRole('dialog', {name:'Moderator request details'});
+  await reviewDialog.getByText('Ready to help inspect catalog changes.', {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('approved');
+  const saveDecision = reviewDialog.getByRole('button', {name:'Save decision',exact:true});
+  assert.equal(await saveDecision.isDisabled(), true);
+  await reviewDialog.getByLabel('Decision reason (required)').fill('A private approval rationale.');
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('rejected');
+  assert.equal(await reviewDialog.getByLabel('Reason shown to applicant (required)').inputValue(), '');
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('approved');
+  await reviewDialog.getByLabel('Decision reason (required)').fill('Training verified.');
+  await reviewDialog.getByLabel('Internal note (optional)').fill('Private review note.');
+  state.staleRequestReview = true;
+  await saveDecision.click();
+  await reviewDialog.getByRole('alert').getByText(/Moderator access changed/).waitFor();
+  await reviewDialog.getByRole('button', {name:'Refresh request',exact:true}).click();
+  assert.equal(await reviewDialog.getByLabel('Decision reason (required)').inputValue(), 'Training verified.');
+  await saveDecision.click();
+  await page.getByText('Request approved and moderator access granted.', {exact:true}).waitFor();
+  assert.equal(state.reviewSubmissions.at(-1).p_expected_revision, 1);
+
+  await page.getByLabel('Request status', {exact:true}).selectOption('history');
+  await page.getByRole('button', {name:'View decision',exact:true}).first().click();
+  await reviewDialog.getByText(/Private review note/).waitFor();
+  assert.equal(await saveDecision.count(), 0);
+  await reviewDialog.getByRole('button', {name:'Close',exact:true}).click();
+  await page.getByRole('navigation', {name:'Moderator request pages'}).getByRole('button', {name:'Next',exact:true}).click();
+  await page.getByRole('navigation', {name:'Moderator request pages'}).getByText('Page 2', {exact:true}).waitFor();
+  await page.getByLabel('Request status', {exact:true}).selectOption('approved');
+  await page.getByRole('button', {name:'View decision',exact:true}).waitFor();
+  assert.equal(await page.getByRole('navigation', {name:'Moderator request pages'}).count(), 0);
+
+  await page.setViewportSize({width:1280,height:900});
+  await accountsTab.click();
+  await page.getByRole('button', {name:'Revoke moderator access for Registered user 3',exact:true}).waitFor();
+  await page.getByRole('button', {name:'Grant moderator access for Registered user 4',exact:true}).click();
+  const manualGrant = page.getByRole('dialog', {name:'Grant moderator access',exact:true});
+  await manualGrant.getByLabel('Reason (required)').fill('Manual catalog grant.');
+  state.addReviewRequest(3, 'Application submitted while grant dialog was open.');
+  await manualGrant.getByRole('button', {name:'Confirm grant',exact:true}).click();
+  await reviewDialog.getByText(/Application submitted while grant dialog was open/).waitFor();
+  await reviewDialog.getByLabel('Decision', {exact:true}).selectOption('rejected');
+  await reviewDialog.getByLabel('Reason shown to applicant (required)').fill('Complete the catalog training first.');
+  await saveDecision.click();
+  await page.getByText('Request rejected.', {exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Request status', {exact:true}).inputValue(), 'approved');
+  await page.getByLabel('Request status', {exact:true}).selectOption('pending');
+  await page.getByText('No moderator requests are pending.', {exact:true}).waitFor();
+  await page.getByLabel('Request status', {exact:true}).selectOption('rejected');
+  await page.getByRole('button', {name:'View decision',exact:true}).click();
+  await reviewDialog.getByText(/Complete the catalog training first/).waitFor();
+  await page.keyboard.press('Escape');
+  await reviewDialog.waitFor({state:'hidden'});
+  await go('/admin');
+  await pendingCount.filter({hasText:/^0$/}).waitFor();
+  const refresh = page.getByRole('button', {name:'Refresh counts',exact:true});
+  const [adminBox, refreshBox] = await Promise.all([adminHeading.boundingBox(), refresh.boundingBox()]);
+  assert.ok(refreshBox.x > adminBox.x + adminBox.width && Math.abs(refreshBox.y - adminBox.y) <= 4);
+  const themeToggle = page.getByRole('button', {name:'Dark theme', exact:true});
+  const readContrast = () => refresh.evaluate(button => {
+    const { color, backgroundColor } = getComputedStyle(button);
+    const luminance = value => value.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(channel => {
+      const ratio = Number(channel) / 255;
+      return ratio <= 0.04045 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4;
+    }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const light = luminance(color), surface = luminance(backgroundColor);
+    return (Math.max(light, surface) + 0.05) / (Math.min(light, surface) + 0.05);
+  });
+  for (const dark of [false, true]) {
+    if (dark) await themeToggle.click();
+    assert.equal(await themeToggle.getAttribute('aria-pressed'), String(dark));
+    assert.ok(await readContrast() >= 4.5);
+    await refresh.hover();
+    assert.ok(await readContrast() >= 4.5);
+    await refresh.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await refresh.evaluate(button => button.matches(':focus-visible')), true);
+    let finishSummary;
+    state.adminSummaryHold = new Promise(resolve => { finishSummary = resolve; });
+    await refresh.click();
+    assert.equal(await refresh.isDisabled(), true);
+    assert.equal(await refresh.evaluate(button => getComputedStyle(button).opacity), '0.6');
+    finishSummary();
+    state.adminSummaryHold = null;
+    await refresh.waitFor();
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent === 'Refresh counts')?.disabled);
+  }
+  await themeToggle.click();
+  await go('/admin/users');
+  await page.getByRole('heading', {name:'Users',exact:true}).waitFor();
+  console.log('PASS: moderator review queue, count recovery, decision history, stale retry, and manual grant handoff.');
+  await page.setViewportSize({width:1280,height:900});
+
   state.catalogRole = 'catalog_moderator';
+  state.workspaceCatalog = true;
   await resumeTab();
-  await page.getByRole('heading', {name: 'Administrator access required'}).waitFor();
+  await page.getByRole('heading', {name:'Administrator access required'}).waitFor();
+  await page.getByRole('button', {name:'Account A', exact:true}).click();
+  assert.equal(await page.getByRole('button', {name:'Administration', exact:true}).count(), 0);
+  await page.getByRole('button', {name:'Catalog management', exact:true}).click();
+  await page.getByRole('heading', {name:'Catalog management'}).waitFor();
+  await go('/admin/featured-picks');
+  const adminRequired = page.getByRole('heading', {name:'Administrator access required'});
+  await adminRequired.waitFor();
+  assert.equal(await featuredHeading.count(), 0);
+  const categoryReads = state.categoryAdminReads;
+  await go('/admin/categories');
+  await adminRequired.waitFor();
+  assert.equal(await categoriesHeading.count(), 0);
+  state.catalogRole = 'user';
+  await go('/admin/categories');
+  await adminRequired.waitFor();
+  assert.equal(state.categoryAdminReads, categoryReads);
+  await go('/profile');
+  await categoryProfile.getByRole('region', {name:'Decision history', exact:true})
+    .getByText(/Your category is now available/).waitFor();
+  assert.equal(await categoryProfile.getByText('Reader category fixture', {exact:true}).count(), 0);
+  await go('/upload');
+  await page.getByRole('button', {name:'Graphic novels', exact:true}).waitFor();
+  console.log('PASS: Category request toasts, mobile review layout, decision history, Profile status, category picker, and role denials.');
+  await go('/admin/featured-picks');
+  await adminRequired.waitFor();
+  assert.equal(await page.getByRole('button', {name:'Publish picks'}).count(), 0);
+  state.catalogRole = 'catalog_moderator';
+  await go('/admin/catalog');
+  await page.getByRole('heading', {name:'Catalog management'}).waitFor();
+  await page.getByRole('button', {name:'Inspect deletion impact for Catalog fixture'}).click();
+  await page.getByText('2 users with bookmarks', {exact:true}).waitFor();
+  console.log('PASS: Featured Picks keyboard entry, refresh and history, mobile layout, and reader/moderator denial.');
+  state.catalogRole = 'user';
+  await resumeTab();
+  await page.getByRole('heading', {name:'Catalog access required'}).waitFor();
+  assert.equal(await page.getByRole('dialog', {name:'Deletion impact'}).count(), 0);
+  console.log('PASS: administrator dashboard, users paging and history, mobile overflow, and moderator route revocation.');
+}
+
+async function verifyNavigation({ context, page, state, origin, go }) {
+  for(const path of ['/','/bookmarks','/reading-list','/upload','/profile','/my-uploads','/documents','/admin','/admin/users','/admin/catalog','/admin/featured-picks','/admin/categories']){
+    await go(path);await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Account A',exact:true}).waitFor();
+    assert.equal(new URL(page.url()).pathname,path);
+  }
   await go('/');await page.getByRole('button',{name:'Bookmarks',exact:true}).first().click();
   await page.waitForURL('**/bookmarks');await page.getByRole('button',{name:'Reading List',exact:true}).first().click();
   await page.waitForURL('**/reading-list');await page.goBack();await page.waitForURL('**/bookmarks');await page.goForward();await page.waitForURL('**/reading-list');
@@ -888,6 +1694,20 @@ try{
   await noScriptContext.close();
   console.log('PASS: static loader paints before the bundle, recovers from a failed script, and explains disabled JavaScript.');
   assert.deepEqual(errors,[]);console.log('PASS: OAuth failure recovery and base-aware provider redirect; no browser exceptions.');
+}
+
+let server;
+let previewDirectory;
+try{
+  server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
+  const fixture=await pageFor(server,'/');
+  if (process.argv.includes('--moderator-requests')) {
+    await fixture.go('/admin/catalog');
+    await verifyModeratorRequests(fixture);
+    assert.deepEqual(errors, []);
+  } else {
+    await verifyNavigation(fixture);
+  }
 }catch(error){
   for(const context of browser.contexts())for(const page of context.pages())console.error('Navigation fixture failure:',new URL(page.url()).pathname,await page.locator('h1,h2').allTextContents().catch(()=>[]));
   throw error;

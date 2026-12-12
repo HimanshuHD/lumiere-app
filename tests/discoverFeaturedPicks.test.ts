@@ -34,6 +34,12 @@ test('only administrators curate ordered picks and discovery removes unavailable
       FROM unnest($1::uuid[]) WITH ORDINALITY AS entry(id, n)
     `, [books, reader]);
     await db.query("UPDATE public.documents SET visibility = 'private' WHERE id = $1", [books[5]]);
+    await db.query(
+      "UPDATE public.documents SET cover_url = 'https://example.test/featured.jpg' WHERE id = $1",
+      [books[0]],
+    );
+    const storedCover = reader + '/cover.jpg';
+    await db.query('UPDATE public.documents SET cover_storage_path = $2 WHERE id = $1', [books[1], storedCover]);
 
     const setAccount = async (id: string) => {
       await db.exec('RESET ROLE');
@@ -60,6 +66,17 @@ test('only administrators curate ordered picks and discovery removes unavailable
       'The Silent Observer', 'Into the Wild Green', 'Beyond the Horizon', 'Echoes of Empire', 'The Mountain Within',
     ]);
     const starter = await listed();
+    const options = async (search: string) => (await db.query(
+      'SELECT id, cover_url, cover_storage_path FROM public.list_discover_featured_pick_options($1) WHERE pick_position IS NULL',
+      [search],
+    )).rows;
+    assert.deepEqual(await options('Test book 1'), [
+      { id: books[0], cover_url: 'https://example.test/featured.jpg', cover_storage_path: null },
+    ]);
+    assert.deepEqual(await options('Test book 2'), [
+      { id: books[1], cover_url: null, cover_storage_path: storedCover },
+    ]);
+    assert.deepEqual(await options('Test book 6'), []);
     const { rows: [publishFunction] } = await db.query<{ definition: string }>(
       "SELECT pg_get_functiondef('public.set_discover_featured_picks(uuid[], uuid[])'::regprocedure) AS definition",
     );
@@ -81,9 +98,11 @@ test('only administrators curate ordered picks and discovery removes unavailable
     await db.query("SELECT public.set_catalog_edition_state('test:featured', 'active', 'unlisted', 'Test suppression')");
     assert.deepEqual(await listed(), reversed.filter(id => id !== books[0] && id !== books[1]));
     const unavailable = await db.query(
-      'SELECT title, author FROM public.list_discover_featured_pick_options() WHERE NOT eligible',
+      'SELECT title, author, cover_url, cover_storage_path FROM public.list_discover_featured_pick_options() WHERE NOT eligible',
     );
-    assert.deepEqual(unavailable.rows, [{ title: null, author: null }, { title: null, author: null }]);
+    assert.deepEqual(unavailable.rows, Array.from({ length: 2 }, () => ({
+      title: null, author: null, cover_url: null, cover_storage_path: null,
+    })));
 
     await db.query("SELECT public.set_catalog_edition_state('test:featured', 'unlisted', 'blocked', 'Test blocking')");
     await setAccount(reader);

@@ -1,96 +1,126 @@
 import { useEffect, useState } from 'react';
 import { listBookCategories, saveBookCategory, type BookCategory } from '@/app/document-operations';
+import { Modal, QueryNotice, useToast } from '@/shared/ui';
+import { AdminLayout } from './admin/AdminLayout';
+import { AdminTabs } from './admin/AdminTabs';
 import { BookCategoryRequests } from './BookCategoryRequests';
 
 const field = 'rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-800';
-const button = 'rounded-lg border border-stone-200 px-3 py-2 text-sm hover:bg-stone-100 disabled:opacity-50';
+const button = 'rounded-lg app-action-secondary border px-3 py-2 text-sm disabled:opacity-50';
 const empty = { label: '', sortOrder: 100, active: true };
+const views = [
+  { id: 'maintenance', label: 'Category maintenance' },
+  { id: 'requests', label: 'Request review' },
+] as const;
+
+type CategoryView = (typeof views)[number]['id'];
 
 export function BookCategoriesAdmin() {
+  const { showToast } = useToast();
+  const [view, setView] = useState<CategoryView>('maintenance');
   const [categories, setCategories] = useState<BookCategory[] | null>(null);
   const [form, setForm] = useState<{ id?: string; label: string; sortOrder: number; active: boolean }>(empty);
   const [version, setVersion] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [confirmDeactivation, setConfirmDeactivation] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const editingCategory = categories?.find(category => category.id === form.id);
+  const deactivating = editingCategory?.active === true && !form.active;
 
   useEffect(() => {
     let current = true;
     void listBookCategories(true).then(rows => {
       if (current) setCategories(rows);
     }, failure => {
-      if (current) setError(failure instanceof Error ? failure.message : 'Could not load categories.');
+      if (current) setLoadError(failure instanceof Error ? failure.message : 'Try again.');
     });
     return () => { current = false; };
   }, [version]);
 
   function reload() {
+    setLoadError('');
     setCategories(null);
     setVersion(n => n + 1);
   }
 
   async function save() {
-    setError('');
-    setFeedback('');
     setSaving(true);
     try {
       await saveBookCategory(form);
+      setConfirmDeactivation(false);
       setForm(empty);
       reload();
-      setFeedback('Category saved.');
+      showToast(deactivating ? 'Category deactivated.' : 'Category saved.');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save the category.');
+      showToast(failure instanceof Error ? failure.message : 'Could not save the category.', 'error');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <section className="mb-6 space-y-3 rounded-xl border border-stone-200 p-4" aria-labelledby="book-categories-heading">
-      <h2 id="book-categories-heading" className="font-semibold text-stone-800">Book categories</h2>
-      {error && <p role="alert" className="text-sm text-red-700">{error}{' '}
-        <button className="underline" type="button" onClick={() => { setError(''); reload(); }}>Refresh categories</button>
-      </p>}
-      {feedback && <p role="status" className="text-sm">{feedback}</p>}
-      {!categories && !error && <p role="status" className="text-sm">Loading categories…</p>}
-      {categories && (
-        <ul className="max-h-60 divide-y divide-stone-200 overflow-y-auto">
-          {categories.map(category => (
-            <li key={category.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-              <span>{category.label}{category.slug === 'others' ? ' · Fallback' : category.active ? '' : ' · Inactive'}</span>
-              {category.slug !== 'others' && (
-                <button type="button" className={button} disabled={saving} aria-label={`Edit ${category.label}`}
-                  onClick={() => { setForm(category); setFeedback(''); }}>Edit</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <form className="flex flex-wrap items-end gap-2 border-t border-stone-200 pt-3" onSubmit={event => {
-        event.preventDefault();
-        void save();
-      }}>
-        <label className="flex flex-col text-sm">Category name
-          <input className={field} required maxLength={60} value={form.label}
-            onChange={event => setForm(value => ({ ...value, label: event.target.value }))} />
-        </label>
-        <label className="flex flex-col text-sm">Display order
-          <input className={`${field} w-24`} type="number" min={0} max={10000} required value={form.sortOrder}
-            onChange={event => setForm(value => ({ ...value, sortOrder: event.target.valueAsNumber }))} />
-        </label>
-        {form.id && (
-          <label className="flex items-center gap-2 py-2 text-sm">
-            <input type="checkbox" checked={form.active} onChange={event => setForm(value => ({ ...value, active: event.target.checked }))} />
-            Active
-          </label>
+    <AdminLayout title="Book Categories" description="Manage the category list and review reader requests.">
+      <AdminTabs id="category" label="Book Categories views" tabs={views} value={view} select={setView} />
+      <section role="tabpanel" id="category-panel-maintenance" aria-labelledby="category-tab-maintenance"
+        hidden={view !== 'maintenance'} tabIndex={0} className="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
+        <QueryNotice error={loadError} loading={!categories} retry={reload} label="categories" />
+        {categories?.length === 0 && <p className="text-sm text-stone-600">No categories found.</p>}
+        {!!categories?.length && (
+          <ul className="max-h-60 divide-y divide-stone-200 overflow-y-auto">
+            {categories.map(category => (
+              <li key={category.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                <span className="min-w-0 break-words">{category.label}{category.slug === 'others' ? ' · Fallback' : category.active ? ' · Active' : ' · Inactive'}</span>
+                {category.slug !== 'others' && (
+                  <button type="button" className={button} disabled={saving} aria-label={`Edit ${category.label}`}
+                    onClick={() => setForm(category)}>Edit</button>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
-        <button className={button} disabled={saving || !form.label.trim() || !Number.isInteger(form.sortOrder)}>
-          {form.id ? 'Save category' : 'Add category'}
-        </button>
-        {form.id && <button className={button} type="button" disabled={saving} onClick={() => setForm(empty)}>Cancel edit</button>}
-      </form>
-      {form.id && !form.active && <p className="text-sm text-stone-600">Books in this category will move to Others.</p>}
-      <BookCategoryRequests admin onReviewed={reload} />
-    </section>
+        <form className="flex flex-wrap items-end gap-2 border-t border-stone-200 pt-3" onSubmit={event => {
+          event.preventDefault();
+          if (deactivating) setConfirmDeactivation(true);
+          else void save();
+        }}>
+          <label className="flex min-w-0 max-w-full flex-col text-sm">Category name
+            <input className={`${field} w-full`} required maxLength={60} value={form.label}
+              onChange={event => setForm(value => ({ ...value, label: event.target.value }))} />
+          </label>
+          <label className="flex flex-col text-sm">Display order
+            <input className={`${field} w-24`} type="number" min={0} max={10000} required value={form.sortOrder}
+              onChange={event => setForm(value => ({ ...value, sortOrder: event.target.valueAsNumber }))} />
+          </label>
+          {form.id && (
+            <label className="flex items-center gap-2 py-2 text-sm">
+              <input type="checkbox" checked={form.active} onChange={event => setForm(value => ({ ...value, active: event.target.checked }))} />
+              Active
+            </label>
+          )}
+          <button className={button} disabled={saving || !categories || !form.label.trim() || !Number.isInteger(form.sortOrder)}>
+            {form.id ? 'Save category' : 'Add category'}
+          </button>
+          {form.id && <button className={button} type="button" disabled={saving} onClick={() => setForm(empty)}>Cancel edit</button>}
+        </form>
+        {deactivating && <p className="text-sm text-stone-600">Saving moves assigned books to Others.</p>}
+      </section>
+      <section role="tabpanel" id="category-panel-requests" aria-labelledby="category-tab-requests"
+        hidden={view !== 'requests'} tabIndex={0} className="rounded-xl border border-stone-200 bg-white p-4">
+        <BookCategoryRequests admin onReviewed={reload} />
+      </section>
+      {confirmDeactivation && <Modal label={`Deactivate ${editingCategory?.label ?? form.label}`}
+        onClose={() => { if (!saving) setConfirmDeactivation(false); }}
+        className="theme-scope flex items-center justify-center">
+        <div className="mx-4 max-h-[calc(100dvh-2rem)] w-full min-w-0 max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-5" onClick={event => event.stopPropagation()}>
+          <h2 className="text-lg font-semibold">Deactivate {editingCategory?.label ?? form.label}?</h2>
+          <p className="text-sm text-stone-700">Assigned books will move to Others. Reactivating this category makes it selectable again. Moving books back requires reassignment.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button} disabled={saving}
+              onClick={() => setConfirmDeactivation(false)}>Cancel</button>
+            <button type="button" className={button} disabled={saving} onClick={() => void save()}>Deactivate category</button>
+          </div>
+        </div>
+      </Modal>}
+    </AdminLayout>
   );
 }

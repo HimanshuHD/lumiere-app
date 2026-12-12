@@ -4,11 +4,11 @@ import { pageReady } from '@/shared/transitions';
 import { ThemePreference } from '@/shared/ui/theme-toggle';
 import { TransitionSettingsPanel } from './TransitionSettingsPanel';
 import { BookCategoryRequests } from './BookCategoryRequests';
+import { ModeratorRequests } from './ModeratorRequests';
 import { User, Camera, Loader2, Save, Lock, Mail, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 
 export function Profile() {
   const { user, fullName, setFullName, avatarUrl, loading, savingName, avatarFile, avatarPreview, uploadingAvatar, avatarInputRef, newPassword, setNewPassword, confirmPassword, setConfirmPassword, changingPassword, handleAvatarSelect, handleSaveName, handleSaveAvatar, handleChangePassword } = useProfileController();
-  const [showCategoryRequests, setShowCategoryRequests] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   useLayoutEffect(() => { if (!loading) pageReady(); }, [loading]);
@@ -36,13 +36,8 @@ export function Profile() {
         <ThemePreference />
       </section>
       <TransitionSettingsPanel />
-      <section className="mb-6 rounded-2xl border border-stone-200 bg-white p-6" aria-label="Book categories">
-        <button type="button" className="text-sm font-semibold text-stone-800 underline"
-          aria-expanded={showCategoryRequests} onClick={() => setShowCategoryRequests(value => !value)}>
-          {showCategoryRequests ? 'Hide category requests' : 'Request a book category'}
-        </button>
-        {showCategoryRequests && <BookCategoryRequests />}
-      </section>
+      {user && <ModeratorRequests key={user.id} accountId={user.id} />}
+      {user && <BookCategoryRequests key={user.id} />}
 
       {/* Avatar section */}
       <div className="bg-white rounded-2xl border border-stone-200 p-6 mb-6">

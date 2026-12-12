@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const admin = '40000000-0000-0000-0000-000000000001';
+const moderator = '40000000-0000-0000-0000-000000000002';
+const reader = '40000000-0000-0000-0000-000000000003';
+const anonymous = '40000000-0000-0000-0000-000000000004';
+const reserved = '40000000-0000-0000-0000-000000000005';
+
+test('admin workspace reads use current authority and return bounded, sanitized rows', async () => {
+  const db = new PGlite();
+  try {
+    const migrations = new URL('../supabase/migrations/', import.meta.url);
+    await db.exec(readFileSync(new URL('../scripts/schema-platform-fixture.sql', import.meta.url), 'utf8'));
+    for (const name of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
+      await db.exec(readFileSync(new URL(name, migrations), 'utf8'));
+    }
+    await db.query(`
+      INSERT INTO auth.users (id, raw_app_meta_data, raw_user_meta_data, email, created_at, is_anonymous)
+      VALUES
+        ($1, '{"role":"admin"}', '{}', 'admin@example.test', now(), false),
+        ($2, '{}', '{"name":"Provider name","private":"internal"}', 'mod@example.test', now(), false),
+        ($3, '{}', '{"role":"admin","full_name":"Reader % Name"}', 'reader@example.test', now(), false),
+        ($4, '{}', '{}', NULL, now(), true),
+        ($5, '{"role":"reserved"}', '{}', NULL, now(), false)
+    `, [admin, moderator, reader, anonymous, reserved]);
+    await db.query("INSERT INTO public.profiles (id, full_name) VALUES ($1, 'Featured Moderator')", [moderator]);
+    await db.exec(`
+      INSERT INTO public.documents (title, author, origin, visibility, source_identity)
+      VALUES ('Fixture catalog book', 'Fixture author', 'catalog_import', 'shared', 'fixture:admin-workspace:epub');
+      INSERT INTO catalog_moderation.editions (source_identity, state, reason)
+      VALUES ('fixture:admin-workspace:epub', 'unlisted', 'Fixture'),
+        ('fixture:deleted:epub', 'blocked', 'Retained restriction'),
+        ('fixture:active:epub', 'active', 'Fixture');
+    `);
+
+    await db.exec('SET ROLE anon');
+    const summary = 'SELECT * FROM public.get_admin_workspace_summary()';
+    const list = 'SELECT * FROM public.list_admin_workspace_users';
+    const history = 'SELECT * FROM public.list_admin_moderator_access_history';
+    const calls = [summary, list + '()', history + '(NULL)'];
+    for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
+
+    await db.exec('SET ROLE authenticated');
+    const selectAccount = (id: string) => db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [id]);
+    await selectAccount(admin);
+    await db.query("SELECT public.set_catalog_moderator_access($1, true, 0, 'Grant fixture')", [moderator]);
+    assert.deepEqual((await db.query(summary)).rows, [{
+      registered_users: 4, catalog_moderators: 1, canonical_catalog_documents: 1, unlisted_editions: 1, blocked_editions: 1,
+    }]);
+
+    const pageOne = (await db.query<{ user_id: string }>(list + '(p_limit => 2)')).rows;
+    const pageTwo = (await db.query<{ user_id: string }>(list + '(p_after_user_id => $1, p_limit => 2)', [pageOne[1].user_id])).rows;
+    assert.deepEqual([...pageOne, ...pageTwo].map(row => row.user_id), [admin, moderator, reader, reserved]);
+    assert.deepEqual(
+      (await db.query(`SELECT user_id, catalog_role, moderator_revision, can_manage_moderator_access
+        FROM public.list_admin_workspace_users()`)).rows,
+      [
+        { user_id: admin, catalog_role: 'admin', moderator_revision: 0, can_manage_moderator_access: false },
+        { user_id: moderator, catalog_role: 'catalog_moderator', moderator_revision: 1, can_manage_moderator_access: true },
+        { user_id: reader, catalog_role: 'user', moderator_revision: 0, can_manage_moderator_access: true },
+        { user_id: reserved, catalog_role: 'user', moderator_revision: 0, can_manage_moderator_access: false },
+      ],
+    );
+    const match = await db.query<{ user_id: string; display_name: string }>(
+      list + "(p_search => ' FEATURED moderator ', p_role => 'catalog_moderator')",
+    );
+    assert.equal(match.rows.length, 1);
+    assert.equal(match.rows[0].display_name, 'Featured Moderator');
+    assert.equal(match.rows[0].user_id, moderator);
+    assert.deepEqual(match.fields.map(field => field.name), [
+      'user_id', 'display_name', 'email', 'created_at', 'catalog_role', 'moderator_revision', 'can_manage_moderator_access',
+      'pending_moderator_request_id',
+    ]);
+    assert.equal((await db.query(list + "(p_search => 'READER@EXAMPLE')")).rows.length, 1);
+    assert.equal((await db.query(list + "(p_search => '%')")).rows.length, 1);
+    assert.equal((await db.query(list + "(p_search => 'missing')")).rows.length, 0);
+
+    for (const sql of [
+      list + "(p_role => 'owner')", list + '(p_search => repeat(\'a\', 101))',
+      list + '(p_limit => 101)', list + '(p_limit => NULL)',
+      history + '(NULL)', history + '($1, p_before_revision => 0)', history + '($1, p_limit => 101)',
+    ]) {
+      await assert.rejects(db.query(sql, sql.includes('$1') ? [moderator] : []), { code: '22023' });
+    }
+
+    for (const user of [moderator, reader, anonymous]) {
+      await selectAccount(user);
+      for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
+    }
+
+    await selectAccount(admin);
+    await db.query("SELECT public.set_catalog_moderator_access($1, false, 1, 'Revoke fixture')", [moderator]);
+    const latest = (await db.query<{ revision: number; reason: string; actor_id: string; enabled: boolean }>(
+      history + '($1, p_limit => 1)', [moderator],
+    )).rows[0];
+    assert.equal(latest.revision, 2);
+    assert.equal(latest.reason, 'Revoke fixture');
+    assert.equal(latest.actor_id, admin);
+    assert.equal(latest.enabled, false);
+    const previous = await db.query<{ revision: number }>(history + '($1, p_before_revision => $2)', [moderator, latest.revision]);
+    assert.equal(previous.rows[0].revision, 1);
+    assert.deepEqual((await db.query(history + '($1)', [reader])).rows, []);
+    assert.equal((await db.query<{ catalog_moderators: number }>(summary)).rows[0].catalog_moderators, 0);
+
+    await db.exec('RESET ROLE');
+    await db.query("UPDATE auth.users SET raw_app_meta_data = '{}' WHERE id = $1", [admin]);
+    await db.exec('SET ROLE authenticated');
+    for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
+  } finally {
+    await db.close();
+  }
+});
