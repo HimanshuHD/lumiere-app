@@ -15,6 +15,12 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     (await db.query<{ decision: { status: string; id?: string; file_bytes?: number; retry_after?: number } }>(
       'SELECT public.reserve_catalog_import($1, $2, $3) AS decision', [user, identity, request],
     )).rows[0].decision;
+  const allowanceQuery = 'SELECT * FROM public.get_my_catalog_import_allowance()';
+  const readOwnAllowance = (id: string) => db.transaction(async tx => {
+    await tx.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [id]);
+    await tx.exec('SET LOCAL ROLE authenticated');
+    return (await tx.query(allowanceQuery)).rows[0];
+  });
   const finish = (id: string, user: string, bytes: number) =>
     db.query('SELECT public.finish_catalog_import($1, $2, $3)', [id, user, bytes]);
   const attempt = async (user: string) =>
@@ -34,6 +40,7 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     await db.query("INSERT INTO auth.users (id, raw_app_meta_data) VALUES ($1, '{}'), ($2, '{\"role\":\"admin\"}')", [account, other]);
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`SET ROLE ${role}`);
+      await assert.rejects(db.query(allowanceQuery), { code: '42501' });
       await assert.rejects(reserve(), { code: '42501' });
       await assert.rejects(attempt(account), { code: '42501' });
       await assert.rejects(finish(operation, account, 0), { code: '42501' });
@@ -59,6 +66,8 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal((await reserve(account, 'test:other')).status, 'account_busy');
     assert.equal((await reserve(other, edition)).status, 'edition_busy');
     assert.equal((await reserve(other, 'test:other')).status, 'capacity');
+    await db.exec('RESET ROLE');
+    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 1, remaining: 1 });
     await finish(first.id!, account, 1500);
 
     const retry = await reserve(account, edition, operation);
@@ -85,6 +94,11 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal(allowance.status, 'allowance');
     assert.ok(allowance.retry_after! > 23 * 3600);
     assert.equal((await reserve(account, edition, operation)).status, 'reuse');
+    assert.deepEqual(await readOwnAllowance(account), { imported: 1, daily_limit: 1, remaining: 0 });
+    assert.deepEqual(await readOwnAllowance(other), { imported: 0, daily_limit: 1, remaining: 1 });
+    await db.exec('UPDATE pilot_admission.settings SET enabled = true');
+    await assert.rejects(readOwnAllowance(account), { code: '42501' });
+    await db.exec('UPDATE pilot_admission.settings SET enabled = false');
     assert.equal((await reserve(account, 'test:other', operation)).status, 'request_conflict');
     await db.exec('UPDATE catalog_moderation.import_budget_policy SET paused = true');
     assert.equal((await reserve(other, edition)).status, 'reuse');
@@ -115,6 +129,9 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     await finish(held.id!, account, 0);
     await db.query('DELETE FROM storage.objects WHERE name = $1', [pendingPath]);
     assert.equal((await reserve(account, 'test:after-cleanup')).file_bytes, 200);
+    await db.query("UPDATE catalog_moderation.import_reservations SET published_at = now() - interval '25 hours' WHERE id = $1",
+      [retry.id]);
+    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 5, remaining: 5 });
   } finally {
     await db.close();
   }
