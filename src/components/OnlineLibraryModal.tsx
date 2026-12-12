@@ -12,6 +12,7 @@ interface OnlineLibraryModalProps {
   allowanceText: string;
   allowanceUnavailable: boolean;
   allowanceRetryAt: number | null;
+  quotaExhausted: boolean;
   refreshAllowance: () => void;
   onClose: () => void;
   onBookAdded: (document: Document) => void;
@@ -81,7 +82,7 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
   },
 ];
 
-export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, allowanceRetryAt, refreshAllowance, onClose, onBookAdded }: OnlineLibraryModalProps) {
+export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, allowanceRetryAt, quotaExhausted, refreshAllowance, onClose, onBookAdded }: OnlineLibraryModalProps) {
   const { nextUrl, pageLoading, pageError, loadNextPage, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded, refreshAllowance);
 
   const scrollRegion = useRef<HTMLDivElement>(null);
@@ -237,7 +238,9 @@ export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, 
               <div className="p-4 space-y-2">
                 <p className="text-xs text-stone-600 px-2 pb-2">{books.length} feed entries found</p>
                 <p className="text-xs text-stone-600 px-2 pb-2">
-                  Add an eligible edition to My Library to read it in Lumiere. Imported editions also appear in the shared catalog.
+                  {quotaExhausted
+                    ? 'Daily import limit reached. You can still save editions already in the shared catalog.'
+                    : 'Add an eligible edition to My Library to read it in Lumiere. Imported editions also appear in the shared catalog.'}
                 </p>
                 {books.map(book => (
                   <div
@@ -310,13 +313,13 @@ export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, 
                     {getReadableFormat(book) && canImportBook(book.feedPageUrl ?? selectedCatalog.url, book) && (
                       <button
                         onClick={() => void handleAddBook(book)}
-                        disabled={addingBookId !== null}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-green-700 hover:bg-green-600 disabled:opacity-60 disabled:cursor-wait rounded-lg transition-all flex-shrink-0 whitespace-nowrap"
+                        disabled={addingBookId !== null || (quotaExhausted && !book.sharedEdition)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-green-700 hover:bg-green-600 disabled:opacity-60 disabled:cursor-not-allowed rounded-lg transition-all flex-shrink-0 whitespace-nowrap"
                       >
                         {addingBookId === book.id
                           ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
                           : <BookPlus aria-hidden="true" className="w-3.5 h-3.5" />}
-                        {addingBookId === book.id ? 'Adding...' : 'Add to Library'}
+                        {addingBookId === book.id ? 'Adding...' : book.sharedEdition ? 'Save to Library' : 'Add to Library'}
                       </button>
                     )}
                   </div>

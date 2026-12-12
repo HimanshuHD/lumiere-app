@@ -154,7 +154,8 @@ try {
       data={
         title:slow?'Project Gutenberg feed':'Current feed',
         books:slow?[
-          {id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'},
+          {id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA',sharedEdition:imports>0},
+          {id:'998',title:'New quota edition',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/998.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'},
           ...Array.from({length:14}, (_, i) => ({id:`gutenberg-${i}`,title:`Gutenberg entry ${i}`})),
         ]:[standardBook],
         count:1,subtitle:'',
@@ -330,7 +331,7 @@ try {
     'Appending a page should preserve the existing row position');
   assert.ok(gutenbergPages > 0);
   const importedReaderPath = '/read/' + catalogDoc.id;
-  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
+  await page.getByRole('button',{name:'Add to Library',exact:true}).first().click();
   await page.waitForURL(url => url.pathname === importedReaderPath);
   await bookmarkTrigger.waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
@@ -342,7 +343,11 @@ try {
   await onlineLibraryDialog.getByRole('timer').filter({ hasText: 'Next quota slot in' }).waitFor();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
-  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
+  const newImportAction = onlineLibraryDialog.getByRole('button', {name:'Add to Library',exact:true});
+  await newImportAction.waitFor();
+  assert.equal(await newImportAction.isDisabled(), true);
+  await onlineLibraryDialog.getByRole('link', {name:'Download PDF',exact:true}).last().waitFor();
+  await onlineLibraryDialog.getByRole('button',{name:'Save to Library',exact:true}).click();
   await page.waitForURL(url => url.pathname === importedReaderPath);
   await bookmarkTrigger.waitFor();
   assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
@@ -356,7 +361,9 @@ try {
   ];
   await onlineLibrary.click();
   await onlineLibraryDialog.getByRole('timer').filter({ hasText: /Next quota slot in [123]s/ }).waitFor();
+  assert.equal(await newImportAction.isDisabled(), true);
   await onlineLibraryDialog.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await newImportAction.isEnabled(), true);
   assert.equal(await onlineLibraryDialog.getByRole('timer').count(), 0);
   // Click backdrop, then upload a TXT using the actual workflow controller.
   await page.mouse.click(5,5);

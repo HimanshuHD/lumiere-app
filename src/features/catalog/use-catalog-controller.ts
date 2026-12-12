@@ -2,7 +2,7 @@ import { attempt, requireValue } from '@/domain/errors';
 import { useState, useCallback, useRef, useEffect, type FormEvent } from 'react';
 import { useIntegrations } from '@/shared/integrations';
 import { publicConfig } from '@/shared/config';
-import { appendCatalogBooks, type CatalogSourceStatuses, type OpdsBook } from '@/domain/catalog';
+import { appendCatalogBooks, catalogBookKey, type CatalogSourceStatuses, type OpdsBook } from '@/domain/catalog';
 import type { Document } from '@/domain/documents';
 import { useAuth } from '@/features/auth';
 import { useToast } from '@/shared/ui';
@@ -235,6 +235,10 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
       )));
       if (!active.current || pendingImport.current !== token) return;
       retryOperation.current = null;
+      const savedKey = catalogBookKey(book);
+      setBooks(current => current.map(entry => catalogBookKey(entry) === savedKey
+        ? { ...entry, sharedEdition: true }
+        : entry));
       const remaining = collectionDocument.remainingDailyImports;
       const allowance = remaining === undefined ? '' : ` New catalog imports left in your 24-hour allowance: ${remaining}.`;
       showToast(`Book added to My Library. Opening it now.${allowance}`);

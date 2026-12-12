@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { parseCatalogFeed } from '../src/domain/catalog.ts';
+import { getCatalogSourceIdentity } from '../supabase/functions/opds-fetch/catalog_identity.ts';
+import { visibleCatalogEditions } from '../supabase/functions/opds-fetch/catalog_moderation.ts';
 import { getCatalogImportPolicy } from '../supabase/functions/opds-fetch/import_policy.ts';
 
 const standardEbooks = new URL('https://standardebooks.org/feeds/atom/new-releases');
@@ -80,4 +83,25 @@ it('accepts the Google Books front-cover URL published by Unglue.it', () => {
   assert.equal(policy.allowsCover(cover), true);
   assert.equal(policy.allowsCover(new URL(cover.href + '&next=https://example.com')), false);
   assert.equal(policy.allowsCover(new URL(cover.href.replace('encrypted.google.com', 'example.com'))), false);
+});
+
+
+it('marks only visible, importable, already-shared editions in the catalog feed', async () => {
+  const books = ['101', '102', '103', '104'].map(id => ({
+    id,
+    title: `Book ${id}`,
+    downloadUrl: `https://www.gutenberg.org/ebooks/${id}.pdf`,
+    downloadType: 'application/pdf',
+    importable: id !== '104',
+  }));
+  const identities = books.map(book => getCatalogSourceIdentity(book.id, new URL(book.downloadUrl), 'pdf'));
+  const restrict = async () => [identities[2]];
+  const result = await visibleCatalogEditions(books, restrict, async candidates => {
+    assert.deepEqual(candidates, identities.slice(0, 2));
+    return [identities[0]];
+  });
+  const read = (feed: typeof result) => parseCatalogFeed({ books: feed }).books
+    .map(book => [book.id, book.sharedEdition]);
+  assert.deepEqual(read(result), [['101', true], ['102', false], ['104', false]]);
+  assert.deepEqual(read(await visibleCatalogEditions(books, restrict)), [['101', false], ['102', false], ['104', false]]);
 });

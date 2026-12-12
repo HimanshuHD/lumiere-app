@@ -5,6 +5,7 @@ type Allowance = Awaited<ReturnType<typeof readCatalogImportAllowance>>;
 
 export function useCatalogImportAllowance() {
   const [allowance, setAllowance] = useState<Allowance | 'unavailable' | null>(null);
+  const [quotaExhausted, setQuotaExhausted] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -15,7 +16,11 @@ export function useCatalogImportAllowance() {
     setAllowance(null);
 
     void readCatalogImportAllowance(controller.signal).then(
-      value => { if (!controller.signal.aborted) setAllowance(value); },
+      value => {
+        if (controller.signal.aborted) return;
+        setAllowance(value);
+        setQuotaExhausted(value.remaining === 0);
+      },
       () => { if (!controller.signal.aborted) setAllowance('unavailable'); },
     );
   }, []);
@@ -26,5 +31,5 @@ export function useCatalogImportAllowance() {
       : `${allowance.imported} imported · ${allowance.remaining} of ${allowance.limit} left`;
 
   const allowanceRetryAt = allowance && allowance !== 'unavailable' ? allowance.retryAt : null;
-  return { allowanceText, allowanceUnavailable, allowanceRetryAt, refreshAllowance };
+  return { allowanceText, allowanceUnavailable, allowanceRetryAt, quotaExhausted, refreshAllowance };
 }
