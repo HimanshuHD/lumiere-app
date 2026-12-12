@@ -61,7 +61,7 @@ function AppContent() {
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const activeBookmark = route.kind === 'reader' ? route.bookmarkId : undefined;
   const readerDestination = activeDoc ? readerReturnDestination(!!activeBookmark) : 'library';
-  const { allowanceText, allowanceUnavailable, refreshAllowance } = useCatalogImportAllowance();
+  const { allowanceText, allowanceUnavailable, allowanceRetryAt, refreshAllowance } = useCatalogImportAllowance();
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
   const [hasOpenedOnlineLibrary, setHasOpenedOnlineLibrary] = useState(false);
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
@@ -150,7 +150,8 @@ function AppContent() {
             <ThemeToggle />
             <ImportMenu
               allowanceText={allowanceText}
-              onOpen={refreshAllowance}
+              allowanceRetryAt={allowanceRetryAt}
+              refreshAllowance={refreshAllowance}
               onUpload={() => navigateToView('upload')}
               onOnlineLibrary={() => {
                 refreshAllowance();
@@ -256,6 +257,7 @@ function AppContent() {
             open={showOnlineLibrary}
             allowanceText={allowanceText}
             allowanceUnavailable={allowanceUnavailable}
+            allowanceRetryAt={allowanceRetryAt}
             refreshAllowance={refreshAllowance}
             onClose={() => setShowOnlineLibrary(false)}
             onBookAdded={(doc) => {

@@ -34,7 +34,7 @@ UPDATE catalog_moderation.import_budget_policy SET paused = true WHERE singleton
 UPDATE catalog_moderation.import_budget_policy SET paused = false WHERE singleton;
 ```
 
-The Import Books menu's Online Library option and the Online Library dialog show the signed-in account's successful imports, configured allowance, and remaining count for the rolling 24-hour window. This count updates on open and after an import attempt settles.
+The Import Books menu's Online Library option and the Online Library dialog show the signed-in account's successful imports, configured allowance, and remaining count for the rolling 24-hour window. This count updates on open and after an import attempt settles. At zero remaining, both surfaces show a countdown until enough successful imports leave the rolling window to free a slot. The view refreshes automatically when that countdown ends.
 
 ## Rollout and disposable acceptance
 

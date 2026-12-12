@@ -67,7 +67,7 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal((await reserve(other, edition)).status, 'edition_busy');
     assert.equal((await reserve(other, 'test:other')).status, 'capacity');
     await db.exec('RESET ROLE');
-    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 1, remaining: 1 });
+    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 1, remaining: 1, retry_after_seconds: null });
     await finish(first.id!, account, 1500);
 
     const retry = await reserve(account, edition, operation);
@@ -94,8 +94,10 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal(allowance.status, 'allowance');
     assert.ok(allowance.retry_after! > 23 * 3600);
     assert.equal((await reserve(account, edition, operation)).status, 'reuse');
-    assert.deepEqual(await readOwnAllowance(account), { imported: 1, daily_limit: 1, remaining: 0 });
-    assert.deepEqual(await readOwnAllowance(other), { imported: 0, daily_limit: 1, remaining: 1 });
+    const { retry_after_seconds: cooldown, ...fullAllowance } = (await readOwnAllowance(account))!;
+    assert.deepEqual(fullAllowance, { imported: 1, daily_limit: 1, remaining: 0 });
+    assert.ok(Number(cooldown) > 23 * 3600 && Number(cooldown) <= 24 * 3600);
+    assert.deepEqual(await readOwnAllowance(other), { imported: 0, daily_limit: 1, remaining: 1, retry_after_seconds: null });
     await db.exec('UPDATE pilot_admission.settings SET enabled = true');
     await assert.rejects(readOwnAllowance(account), { code: '42501' });
     await db.exec('UPDATE pilot_admission.settings SET enabled = false');
@@ -131,7 +133,18 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal((await reserve(account, 'test:after-cleanup')).file_bytes, 200);
     await db.query("UPDATE catalog_moderation.import_reservations SET published_at = now() - interval '25 hours' WHERE id = $1",
       [retry.id]);
-    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 5, remaining: 5 });
+    assert.deepEqual(await readOwnAllowance(account), { imported: 0, daily_limit: 5, remaining: 5, retry_after_seconds: null });
+    await db.exec('UPDATE catalog_moderation.import_budget_policy SET account_daily_imports = 2');
+    await db.query(`
+      INSERT INTO catalog_moderation.import_reservations
+        (user_id, source_identity, reserved_file_bytes, reserved_network_bytes, expires_at, published_at)
+      SELECT $1, 'test:history:' || hours, 1, 1, now(),
+             now() - make_interval(hours => hours)
+      FROM unnest(ARRAY[1, 3, 5, 26]) AS history(hours)
+    `, [account]);
+    const { retry_after_seconds: reducedLimitCooldown, ...reducedLimit } = (await readOwnAllowance(account))!;
+    assert.deepEqual(reducedLimit, { imported: 3, daily_limit: 2, remaining: 0 });
+    assert.ok(Number(reducedLimitCooldown) > 20 * 3600 + 59 * 60 && Number(reducedLimitCooldown) <= 21 * 3600);
   } finally {
     await db.close();
   }

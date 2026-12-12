@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { catalogBookKey } from '@/domain/catalog';
 import { Modal } from '@/shared/ui';
+import { CatalogImportCountdown } from './CatalogImportCountdown';
 import { BookCoverImage } from './DocumentCover';
 import { useCatalogController, canImportBook, getReadableFormat, type OpdsCatalog } from '@/features/catalog';
 import { X, Globe, ExternalLink, BookOpen, Search, ArrowLeft, Loader2, Download, AlertCircle, BookMarked, BookPlus } from 'lucide-react';
@@ -10,6 +11,7 @@ interface OnlineLibraryModalProps {
   open: boolean;
   allowanceText: string;
   allowanceUnavailable: boolean;
+  allowanceRetryAt: number | null;
   refreshAllowance: () => void;
   onClose: () => void;
   onBookAdded: (document: Document) => void;
@@ -79,7 +81,7 @@ const OPDS_CATALOGS: OpdsCatalog[] = [
   },
 ];
 
-export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, refreshAllowance, onClose, onBookAdded }: OnlineLibraryModalProps) {
+export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, allowanceRetryAt, refreshAllowance, onClose, onBookAdded }: OnlineLibraryModalProps) {
   const { nextUrl, pageLoading, pageError, loadNextPage, statuses, checkingSources, sourceError, checkSources, loadCatalog, query, setQuery, rssFeedUrl, setRssFeedUrl, selectedCatalog, books, feedTitle, loading, checkingSecurity, error, addingBookId, turnstileContainerRef, handleShowCatalog, handleBrowseCatalog, handleAddBook, handleLoadRssFeed, handleBack, handleClose } = useCatalogController(open, onClose, onBookAdded, refreshAllowance);
 
   const scrollRegion = useRef<HTMLDivElement>(null);
@@ -158,6 +160,10 @@ export function OnlineLibraryModal({ open, allowanceText, allowanceUnavailable, 
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 px-6 py-2 text-xs">
           <span className="font-medium text-stone-800">Catalog imports · rolling 24 hours</span>
           <span className="text-stone-600" role="status">{allowanceText}</span>
+          {allowanceRetryAt !== null && (
+            <CatalogImportCountdown key={allowanceRetryAt} retryAt={allowanceRetryAt} onExpire={refreshAllowance}
+              className="text-stone-600" />
+          )}
           {allowanceUnavailable && (
             <button type="button" onClick={refreshAllowance} className="font-medium text-stone-800 underline">
               Retry allowance

@@ -25,5 +25,6 @@ export function useCatalogImportAllowance() {
     : allowance === 'unavailable' ? 'Import allowance unavailable'
       : `${allowance.imported} imported · ${allowance.remaining} of ${allowance.limit} left`;
 
-  return { allowanceText, allowanceUnavailable, refreshAllowance };
+  const allowanceRetryAt = allowance && allowance !== 'unavailable' ? allowance.retryAt : null;
+  return { allowanceText, allowanceUnavailable, allowanceRetryAt, refreshAllowance };
 }

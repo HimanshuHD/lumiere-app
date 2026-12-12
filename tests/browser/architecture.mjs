@@ -17,6 +17,7 @@ const progress = new Map();
 let failBookmark = false;
 let imports = 0;
 let failAllowanceOnce = false;
+let allowanceResponses = [];
 let standardPages = 0;
 let gutenbergPages = 0;
 const { promise: gutenbergPageReady, resolve: releaseGutenbergPage } = Promise.withResolvers();
@@ -79,7 +80,9 @@ try {
         return route.fulfill({ status: 503, json: { message: 'Synthetic allowance failure' } });
       }
       const imported = Math.min(imports, 1);
-      data = { imported, daily_limit: 1, remaining: 1 - imported };
+      data = allowanceResponses.shift() ?? {
+        imported, daily_limit: 1, remaining: 1 - imported, retry_after_seconds: imported ? 3600 : null,
+      };
     }
     else if(path.endsWith('/profiles')) { if(req.method()==='POST') profile={...profile,...body}; data=profile; }
     else if(path.endsWith('/documents')) {
@@ -252,12 +255,14 @@ try {
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   const onlineLibrary = page.getByRole('button', { name: /Online Library/ });
   await onlineLibrary.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await onlineLibrary.getByRole('timer').count(), 0);
   failAllowanceOnce = true;
   await onlineLibrary.click();
   const onlineLibraryDialog = page.getByRole('dialog', { name: 'Online library' });
   await onlineLibraryDialog.getByText('Import allowance unavailable', { exact: true }).waitFor();
   await onlineLibraryDialog.getByRole('button', { name: 'Retry allowance' }).click();
   await onlineLibraryDialog.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await onlineLibraryDialog.getByRole('timer').count(), 0);
   await page.getByText('Catalog returned HTTP 403.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Browse Books',exact:true}).nth(2).isDisabled(),true);
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
@@ -331,8 +336,10 @@ try {
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await onlineLibrary.getByText('1 imported · 0 of 1 left').waitFor();
+  await onlineLibrary.getByRole('timer').filter({ hasText: 'Next quota slot in' }).waitFor();
   await onlineLibrary.click();
   await onlineLibraryDialog.getByText('1 imported · 0 of 1 left').waitFor();
+  await onlineLibraryDialog.getByRole('timer').filter({ hasText: 'Next quota slot in' }).waitFor();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
   await page.getByRole('button',{name:'Add to Library',exact:true}).click();
@@ -343,8 +350,14 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await onlineLibrary.getByText('1 imported · 0 of 1 left').waitFor();
+  allowanceResponses = [
+    { imported: 1, daily_limit: 1, remaining: 0, retry_after_seconds: 3 },
+    { imported: 0, daily_limit: 1, remaining: 1, retry_after_seconds: null },
+  ];
   await onlineLibrary.click();
-  await onlineLibraryDialog.getByText('1 imported · 0 of 1 left').waitFor();
+  await onlineLibraryDialog.getByRole('timer').filter({ hasText: /Next quota slot in [123]s/ }).waitFor();
+  await onlineLibraryDialog.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await onlineLibraryDialog.getByRole('timer').count(), 0);
   // Click backdrop, then upload a TXT using the actual workflow controller.
   await page.mouse.click(5,5);
   await page.getByRole('dialog', { name: 'Online library' }).waitFor({ state: 'hidden' });

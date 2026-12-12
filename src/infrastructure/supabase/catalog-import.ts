@@ -56,5 +56,12 @@ export async function readCatalogImportAllowance(signal: AbortSignal) {
   if (data?.imported == null || data.daily_limit == null || data.remaining == null) {
     throw new Error('Catalog import allowance is unavailable.');
   }
-  return { imported: data.imported, limit: data.daily_limit, remaining: data.remaining };
+  return {
+    imported: data.imported,
+    limit: data.daily_limit,
+    remaining: data.remaining,
+    retryAt: data.remaining === 0 && data.retry_after_seconds != null && data.retry_after_seconds > 0
+      ? performance.now() + data.retry_after_seconds * 1000
+      : null,
+  };
 }
