@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { listBookCategories, saveBookCategory, type BookCategory } from '@/app/document-operations';
 import { Modal, QueryNotice, useToast } from '@/shared/ui';
 import { AdminLayout } from './admin/AdminLayout';
+import { AdminTabs } from './admin/AdminTabs';
 import { BookCategoryRequests } from './BookCategoryRequests';
 
 const field = 'rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-800';
-const button = 'rounded-lg border border-stone-200 px-3 py-2 text-sm hover:bg-stone-100 disabled:opacity-50';
+const button = 'rounded-lg app-action-secondary border px-3 py-2 text-sm disabled:opacity-50';
 const empty = { label: '', sortOrder: 100, active: true };
 const views = [
   { id: 'maintenance', label: 'Category maintenance' },
@@ -59,25 +60,7 @@ export function BookCategoriesAdmin() {
 
   return (
     <AdminLayout title="Book Categories" description="Manage the category list and review reader requests.">
-      <div role="tablist" aria-label="Book Categories views" className="mb-4 flex flex-wrap gap-2"
-        onKeyDown={event => {
-          const key = event.key;
-          if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return;
-          event.preventDefault();
-          const next = key === 'Home' ? 'maintenance' : key === 'End' ? 'requests'
-            : view === 'maintenance' ? 'requests' : 'maintenance';
-          setView(next);
-          event.currentTarget.querySelector<HTMLButtonElement>(`#category-tab-${next}`)?.focus();
-        }}>
-        {views.map(item => (
-          <button key={item.id} type="button" role="tab" id={`category-tab-${item.id}`}
-            aria-controls={`category-panel-${item.id}`} aria-selected={view === item.id}
-            tabIndex={view === item.id ? 0 : -1} onClick={() => setView(item.id)}
-            className={`min-h-10 rounded-lg border border-stone-200 px-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-700 ${view === item.id ? 'bg-stone-100 font-semibold text-stone-800' : 'text-stone-700 hover:bg-stone-50'}`}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <AdminTabs id="category" label="Book Categories views" tabs={views} value={view} select={setView} />
       <section role="tabpanel" id="category-panel-maintenance" aria-labelledby="category-tab-maintenance"
         hidden={view !== 'maintenance'} tabIndex={0} className="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
         <QueryNotice error={loadError} loading={!categories} retry={reload} label="categories" />

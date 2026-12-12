@@ -20,12 +20,10 @@ export function AdminDashboard() {
   const requests = useAdminRead(countPendingModeratorRequests);
   const cleanup = useAdminRead(supabaseCatalogMaintenanceStore.getPendingCleanupCount);
   return (
-    <AdminLayout title="Administration" description="Manage user access, the catalog, and Featured Picks." back="library">
-      <div className="mb-4 flex justify-end">
-        <button type="button" disabled={summary.loading || cleanup.loading || requests.loading}
-          className="min-h-10 rounded-lg border border-stone-200 bg-white px-4 text-sm hover:bg-stone-100 disabled:opacity-60"
-          onClick={() => { summary.retry(); cleanup.retry(); requests.retry(); }}>Refresh counts</button>
-      </div>
+    <AdminLayout title="Administration" description="Manage users, the catalog, Featured Picks, and book categories." back="library"
+      headerAction={<button type="button" disabled={summary.loading || cleanup.loading || requests.loading}
+        className="app-action-secondary min-h-10 rounded-lg border px-4 text-sm disabled:opacity-60"
+        onClick={() => { summary.retry(); cleanup.retry(); requests.retry(); }}>Refresh counts</button>}>
       <QueryNotice error={summary.error} retry={summary.retry} label="dashboard counts" />
       <QueryNotice error={requests.error} retry={requests.retry} label="pending moderator requests" />
       <QueryNotice error={cleanup.error} retry={cleanup.retry} label="cleanup count" />

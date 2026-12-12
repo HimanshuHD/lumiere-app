@@ -10,7 +10,7 @@ import { usePageCursor } from './usePageCursor';
 import { useAdminRead } from './useAdminRead';
 
 const pageSize = 25;
-const control = 'min-h-11 rounded-lg border border-stone-200 bg-white px-3 text-sm hover:bg-stone-100 disabled:opacity-60';
+const control = 'min-h-11 rounded-lg app-action-secondary border px-3 text-sm disabled:opacity-60';
 const field = 'w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm';
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const requestFilters: Record<ModeratorRequestFilter, string> = {
@@ -129,7 +129,7 @@ function ReviewRequestDialog({ requestId, close, onReviewed }: {
           <button type="button" className={control} disabled={saving} onClick={close}>Close</button>
           {needsRefresh && <button type="button" className={control} onClick={() => { setFailure(undefined); retry(); }}>Refresh request</button>}
           {editable && <button type="submit" disabled={!valid || saving || needsRefresh}
-            className="min-h-11 rounded-lg bg-amber-700 px-4 text-sm font-semibold text-white disabled:opacity-60">Save decision</button>}
+            className="min-h-11 rounded-lg app-action-primary border px-4 text-sm font-semibold disabled:opacity-60">Save decision</button>}
         </div>
       </form>
     </Modal>

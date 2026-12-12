@@ -8,8 +8,8 @@ import { AdminLayout } from './admin/AdminLayout';
 type Option = Awaited<ReturnType<typeof listFeaturedPickOptions>>[number];
 const minimum = 5;
 const maximum = 20;
-const action = 'min-h-10 rounded-lg border border-stone-200 px-3 text-sm hover:bg-stone-100 disabled:opacity-50';
-const rowAction = 'min-h-10 rounded-lg border border-stone-200 px-1 text-xs hover:bg-stone-100 disabled:opacity-50 sm:px-2';
+const action = 'min-h-10 rounded-lg app-action-secondary border px-3 text-sm disabled:opacity-50';
+const rowAction = 'min-h-10 rounded-lg app-action-secondary border px-1 text-xs disabled:opacity-50 sm:px-2';
 
 function PickBook({ book }: { book: Option }) {
   const { url } = useDocumentStorageUrl(book.coverStoragePath, book.coverUrl, book.eligible);

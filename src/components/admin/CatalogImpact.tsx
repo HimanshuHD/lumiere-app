@@ -51,7 +51,7 @@ export function CatalogImpact() {
           <p className="break-words font-semibold">{book.title}</p>
           <p className="break-words text-sm text-stone-600">{book.author}</p>
         </div>
-        <button type="button" className="min-h-10 rounded-lg border border-stone-200 px-3 text-sm hover:bg-stone-100"
+        <button type="button" className="min-h-10 rounded-lg app-action-secondary border px-3 text-sm"
           aria-label={'Inspect deletion impact for ' + book.title} onClick={() => setTarget(book)}>Inspect deletion impact</button>
       </li>)}
     </ul>}
