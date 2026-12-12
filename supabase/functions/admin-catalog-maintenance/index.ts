@@ -1,5 +1,5 @@
 import { pilotAdmissionMessage, pilotAdmissionStatus } from "../_shared/pilot-admission.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.4";
 import { shouldDeferCatalogImportCleanup } from "../_shared/catalog_import_recovery.ts";
 
 const corsHeaders = {
@@ -34,13 +34,14 @@ interface RecoveryRow {
 }
 
 async function processPendingCleanup(
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: SupabaseClient,
 ): Promise<{ completed: number; pending: number }> {
   const { data: rows, error: listError } = await adminClient
     .from("document_lifecycle_recovery")
     .select("user_id, operation_id, storage_path, failure_stage, status, attempts")
     .in("failure_stage", ["catalog-delete", "catalog-import"])
     .in("status", ["cleanup_pending", "reconciliation_pending"])
+    .lte("cleanup_not_before", new Date().toISOString())
     .order("created_at", { ascending: true });
 
   if (listError) throw new Error(`Could not load catalog cleanup records: ${listError.message}`);
@@ -52,13 +53,13 @@ async function processPendingCleanup(
       adminClient.from("documents").select("id").eq("file_storage_path", row.storage_path).limit(1),
       adminClient.from("documents").select("id").eq("cover_storage_path", row.storage_path).limit(1),
     ]);
-    if (fileReference.error || coverReference.error) {
-      const error = fileReference.error ?? coverReference.error;
-      console.error("[admin-catalog-maintenance] Could not reconcile cleanup reference", error);
+    const referenceError = fileReference.error ?? coverReference.error;
+    if (referenceError) {
+      console.error("[admin-catalog-maintenance] Could not reconcile cleanup reference", referenceError);
       const { error: updateError } = await adminClient
         .from("document_lifecycle_recovery")
         .update({
-          last_error: error.message,
+          last_error: referenceError.message,
           attempts: row.attempts + 1,
           updated_at: new Date().toISOString(),
         })
@@ -190,7 +191,8 @@ Deno.serve(async (request) => {
       .from("document_lifecycle_recovery")
       .select("storage_path", { count: "exact", head: true })
       .in("failure_stage", ["catalog-delete", "catalog-import"])
-      .in("status", ["cleanup_pending", "reconciliation_pending"]);
+      .in("status", ["cleanup_pending", "reconciliation_pending"])
+      .lte("cleanup_not_before", new Date().toISOString());
     if (error) {
       console.error("[admin-catalog-maintenance] Could not count cleanup records", error);
       return respond({ error: "Could not load pending catalog cleanup." }, 500);

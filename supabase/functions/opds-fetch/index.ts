@@ -1,7 +1,7 @@
 import { pilotAdmissionMessage, pilotAdmissionStatus } from "../_shared/pilot-admission.ts";
 import { XMLParser, XMLValidator } from "npm:fast-xml-parser@4.5.7";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
-import { reconcileCatalogImportFailure } from "../_shared/catalog_import_recovery.ts";
+import { importBudgetMessages, type ImportReservation } from "./import_budget.ts";
 import {
   MAX_BOOK_DOWNLOAD_BYTES,
   MAX_FEED_RESPONSE_BYTES,
@@ -260,6 +260,18 @@ async function importCatalogBook(req: Request): Promise<Response> {
   const respond = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: corsHeaders });
   const fail = (message: string, status: number) => respond({ error: message }, status);
+  function budgetFailure(code: keyof typeof importBudgetMessages, retryAfter?: number) {
+    const { message, status } = importBudgetMessages[code];
+    console.info(JSON.stringify({ event: "catalog_import_rejected", code }));
+    const headers = new Headers(corsHeaders);
+    headers.set("Cache-Control", "no-store");
+    if (retryAfter) {
+      headers.set("Retry-After", String(retryAfter));
+      headers.set("Access-Control-Expose-Headers", "Retry-After");
+    }
+    const error = code === "capacity" && !retryAfter ? message + " Try again later." : message;
+    return new Response(JSON.stringify({ error, code, retryAfterSeconds: retryAfter }), { status, headers });
+  }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -326,6 +338,20 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Only verified editions from supported catalog sources can be imported.", 400);
   }
   const isAllowedBookUrl = (url: URL) => policy.allowsBook(url, requestedBookId);
+  const requestId = requestBody.operationId;
+  if (requestId !== undefined && (typeof requestId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))) {
+    return fail("Invalid catalog import operation.", 400);
+  }
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: attemptWait, error: attemptError } = await admin.rpc("record_catalog_import_attempt", { p_user_id: userId });
+  if (attemptError || typeof attemptWait !== "number") {
+    logInternalError("record catalog import attempt", attemptError);
+    return fail("Catalog import limits are temporarily unavailable. Try again later.", 503);
+  }
+  if (attemptWait > 0) return budgetFailure("attempts", attemptWait);
 
   let feedResult;
   try {
@@ -432,9 +458,6 @@ async function importCatalogBook(req: Request): Promise<Response> {
 
   const canonicalSourceUrl = downloadUrl.toString();
   const sourceIdentity = getCatalogSourceIdentity(requestedBookId, downloadUrl, format);
-  const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
   const { data: moderation, error: moderationError } = await admin.rpc("catalog_import_edition_state", { p_identity: sourceIdentity });
   if (moderationError) {
     logInternalError("catalog moderation lookup", moderationError);
@@ -442,12 +465,9 @@ async function importCatalogBook(req: Request): Promise<Response> {
   }
   if (moderation !== "active") return fail("This edition is unavailable for import.", 409);
 
-  const { data: existing, error: lookupError } = await admin
-    .from("documents")
-    .select("*")
-    .eq("source_identity", sourceIdentity)
-    .eq("origin", "catalog_import")
-    .maybeSingle();
+  const readCanonical = () => admin.from("documents").select("*")
+    .eq("source_identity", sourceIdentity).eq("origin", "catalog_import").maybeSingle();
+  const { data: existing, error: lookupError } = await readCanonical();
   if (lookupError) {
     logInternalError("shared catalog lookup", lookupError);
     return fail("Could not check the shared catalog.", 500);
@@ -478,201 +498,154 @@ async function importCatalogBook(req: Request): Promise<Response> {
     return fail("Could not check legacy catalog records.", 500);
   }
 
-  let fileResult;
-  try {
-    fileResult = await fetchCatalogDownload(downloadUrl, {
-      headers: {
-        "Accept": "application/epub+zip, application/pdf, application/octet-stream",
-        "User-Agent": catalogHeaders["User-Agent"],
-      },
-    }, {
-      isAllowedUrl: (url) => isAllowedBookUrl(url) || policy.allowsBookRedirect?.(url) === true,
-    });
-  } catch (error) {
-    if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail(`The ${policy.name} book download timed out.`, 504);
-    }
-    logInternalError(`verified ${policy.name} book download`, error);
-    return fail(`Could not safely fetch the ${policy.name} book.`, 502);
-  }
-  const fileResponse = fileResult.response;
-  if (!fileResponse.ok) return fail(`${policy.name} returned status ${fileResponse.status}.`, 502);
-
-  let bytes: Uint8Array;
-  try {
-    bytes = await readResponseBytes(fileResponse, MAX_BOOK_DOWNLOAD_BYTES);
-  } catch (error) {
-    if (error instanceof OutboundResponseError && error.reason === "too_large") {
-      return fail("Book files must be smaller than 30 MB.", 413);
-    }
-    if (error instanceof OutboundResponseError && error.reason === "timeout") {
-      return fail(`The ${policy.name} book download timed out.`, 504);
-    }
-    return fail(`Could not read the ${policy.name} book file.`, 502);
-  }
-  if (bytes.length === 0) return fail("The catalog returned an empty book file.", 502);
-  if (detectSupportedBookFormat(bytes) !== format) {
-    return fail("The downloaded file does not match the catalog's declared format.", 415);
-  }
-
-  const title = childText(entry, "title") || "Untitled";
-  const authorEntry = childValues(entry, "author")[0];
-  const author = childText(authorEntry, "name") || text(authorEntry) || "Unknown Author";
-  const summary = (childText(entry, "summary") || childText(entry, "content"))
-    .replace(/<[^>]*>/g, "")
-    .trim();
-  const categories = childValues(entry, "category")
-    .map((category) => attribute(category, "term") || attribute(category, "label"))
-    .filter(Boolean);
-  const { data: category, error: categoryError } = await admin.rpc(
-    "resolve_import_book_category",
-    { p_labels: categories.slice(0, 40) },
-  );
-  if (categoryError || typeof category !== "string") {
-    logInternalError("resolve import category", categoryError);
-    return fail("Could not determine the imported book category. Please try again.", 503);
-  }
-  const storagePath = `catalog/${crypto.randomUUID()}.${format}`;
-  const documentId = crypto.randomUUID();
-  const contentType = format === "epub" ? "application/epub+zip" : "application/pdf";
-  const { error: uploadError } = await admin.storage.from("documents").upload(storagePath, bytes, {
-    contentType,
-    cacheControl: "900",
+  const { data, error: reserveError } = await admin.rpc("reserve_catalog_import", {
+    p_user_id: userId, p_identity: sourceIdentity, p_request_id: requestId,
   });
-  if (uploadError) {
-    logInternalError("catalog file upload", uploadError);
-    const { error: cleanupError } = await admin.storage.from("documents").remove([storagePath]);
-    if (cleanupError) {
-      logInternalError("catalog file cleanup after upload failure", cleanupError);
-      const { error: recoveryError } = await admin.from("document_lifecycle_recovery").upsert({
-        user_id: authData.user.id,
-        operation_id: documentId,
-        storage_path: storagePath,
-        failure_stage: "catalog-import",
-        status: "cleanup_pending",
-        last_error: cleanupError.message,
-      }, { onConflict: "user_id,operation_id,storage_path" });
-      if (recoveryError) {
-        logInternalError("catalog upload cleanup recovery record", recoveryError);
-        return fail(
-          "Could not save the catalog file, and cleanup failed. Recovery tracking also failed; an administrator must inspect storage.",
-          500,
-        );
-      }
-      return fail("Could not save the catalog file. The incomplete object was queued for cleanup.", 500);
-    }
-    return fail("Could not save the catalog file.", 500);
+  if (reserveError || !data) {
+    logInternalError("reserve catalog import", reserveError);
+    return fail("Catalog import limits are temporarily unavailable. Try again later.", 503);
   }
+  const reservation = data as ImportReservation;
+  if (reservation.status === "reuse") {
+    const { data: canonical, error } = await readCanonical();
+    if (error) logInternalError("shared catalog retry lookup", error);
+    return canonical ? await completeImport(canonical) : fail("The shared catalog changed. Try again.", 409);
+  }
+  if (reservation.status !== "reserved") return budgetFailure(reservation.status, reservation.retry_after);
 
-  const documentValues = {
-    id: documentId,
-    title,
-    author,
-    category,
-    cover_url: coverUrl,
-    reading_time: 10,
-    summary: summary || "Public-domain book imported from Project Gutenberg.",
-    chapters: [],
-    is_featured: false,
-    source_identity: sourceIdentity,
-    source_url: canonicalSourceUrl,
-    file_storage_path: storagePath,
-    file_format: format,
-    file_name: `${title}.${format}`,
-  };
-
-  const reconcileFailedWrite = () => reconcileCatalogImportFailure(storagePath, {
-    async findCanonical() {
-      const { data, error } = await admin
-        .from("documents")
-        .select("*")
-        .eq("source_identity", sourceIdentity)
-        .eq("origin", "catalog_import")
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-    getFileStoragePath(document) {
-      return document.file_storage_path ?? null;
-    },
-    async removeUploadedFile() {
-      const { error } = await admin.storage.from("documents").remove([storagePath]);
-      if (error) throw error;
-    },
-    async recordRecovery(status, errorMessage) {
-      const { error } = await admin.from("document_lifecycle_recovery").upsert({
-        user_id: authData.user.id,
-        operation_id: documentId,
-        storage_path: storagePath,
-        failure_stage: "catalog-import",
-        status,
-        last_error: errorMessage,
-      }, { onConflict: "user_id,operation_id,storage_path" });
-      if (error) throw error;
-    },
-  });
-
-  if (legacyDocument) {
-    const { error: auditError } = await admin.from("document_security_migration_audit").insert({
-      document_id: legacyDocument.id,
-      canonical_document_id: legacyDocument.id,
-      file_storage_path: legacyDocument.file_storage_path,
-      cover_storage_path: legacyDocument.cover_storage_path,
-      reason: "Previous storage paths were recorded before a validated legacy catalog restoration attempt",
-    });
-    if (auditError) {
-      const recovery = await reconcileFailedWrite();
-      logInternalError("legacy catalog audit", auditError);
-      if (recovery.kind === "reused") return await completeImport(recovery.document);
-      if (recovery.kind === "pending") {
-        logInternalError("catalog file cleanup after audit failure", recovery.error);
-        return fail(`Could not restore the verified legacy catalog record. ${recovery.error}`, 500);
+  let received = 0;
+  const countBytes = (byteLength: number) => { received += byteLength; };
+  try {
+    let fileResult;
+    try {
+      fileResult = await fetchCatalogDownload(downloadUrl, {
+        headers: {
+          "Accept": "application/epub+zip, application/pdf, application/octet-stream",
+          "User-Agent": catalogHeaders["User-Agent"],
+        },
+      }, {
+        isAllowedUrl: (url) => isAllowedBookUrl(url) || policy.allowsBookRedirect?.(url) === true,
+      }, countBytes);
+    } catch (error) {
+      if (error instanceof OutboundResponseError && error.reason === "timeout") {
+        return fail(`The ${policy.name} book download timed out.`, 504);
       }
-      return fail("Could not restore the verified legacy catalog record.", 500);
+      logInternalError(`verified ${policy.name} book download`, error);
+      return fail(`Could not safely fetch the ${policy.name} book.`, 502);
+    }
+    const fileResponse = fileResult.response;
+    if (!fileResponse.ok) {
+      await fileResponse.body?.cancel().catch(() => undefined);
+      return fail(`${policy.name} returned status ${fileResponse.status}.`, 502);
     }
 
-    const { data: restoredBook, error: restoreError } = await admin
-      .rpc("publish_catalog_import", {
-        p_document: documentValues, p_importer_id: userId, p_restore_id: legacyDocument.id,
+    let bytes: Uint8Array;
+    try {
+      bytes = await readResponseBytes(fileResponse, reservation.file_bytes, undefined, countBytes);
+    } catch (error) {
+      if (error instanceof OutboundResponseError && error.reason === "too_large") {
+        return reservation.file_bytes < MAX_BOOK_DOWNLOAD_BYTES
+          ? budgetFailure("file_budget") : fail("Book files must be smaller than 30 MiB.", 413);
+      }
+      if (error instanceof OutboundResponseError && error.reason === "timeout") {
+        return fail(`The ${policy.name} book download timed out.`, 504);
+      }
+      return fail(`Could not read the ${policy.name} book file.`, 502);
+    }
+    if (bytes.length === 0) return fail("The catalog returned an empty book file.", 502);
+    if (detectSupportedBookFormat(bytes) !== format) {
+      return fail("The downloaded file does not match the catalog's declared format.", 415);
+    }
+
+    const title = childText(entry, "title") || "Untitled";
+    const authorEntry = childValues(entry, "author")[0];
+    const author = childText(authorEntry, "name") || text(authorEntry) || "Unknown Author";
+    const summary = (childText(entry, "summary") || childText(entry, "content"))
+      .replace(/<[^>]*>/g, "")
+      .trim();
+    const categories = childValues(entry, "category")
+      .map((category) => attribute(category, "term") || attribute(category, "label"))
+      .filter(Boolean);
+    const { data: category, error: categoryError } = await admin.rpc(
+      "resolve_import_book_category",
+      { p_labels: categories.slice(0, 40) },
+    );
+    if (categoryError || typeof category !== "string") {
+      logInternalError("resolve import category", categoryError);
+      return fail("Could not determine the imported book category. Please try again.", 503);
+    }
+    const { data: storagePath, error: prepareError } = await admin.rpc("prepare_catalog_import_upload", {
+      p_id: reservation.id, p_user_id: userId, p_format: format, p_file_bytes: bytes.length, p_received: received,
+    });
+    if (prepareError || typeof storagePath !== "string") {
+      logInternalError("prepare catalog import upload", prepareError);
+      return fail("Could not reserve space for the catalog file. Try again.", 503);
+    }
+
+    const contentType = format === "epub" ? "application/epub+zip" : "application/pdf";
+    const { error: uploadError } = await admin.storage.from("documents").upload(storagePath, bytes, {
+      contentType,
+      cacheControl: "900",
+    });
+    if (uploadError) {
+      logInternalError("catalog file upload", uploadError);
+      return fail("Could not save the catalog file. Please try again.", 503);
+    }
+
+    const documentValues = {
+      id: reservation.id,
+      title,
+      author,
+      category,
+      cover_url: coverUrl,
+      reading_time: 10,
+      summary: summary || "Public-domain book imported from Project Gutenberg.",
+      chapters: [],
+      is_featured: false,
+      source_identity: sourceIdentity,
+      source_url: canonicalSourceUrl,
+      file_storage_path: storagePath,
+      file_format: format,
+      file_name: `${title}.${format}`,
+    };
+
+    if (legacyDocument) {
+      const { error: auditError } = await admin.from("document_security_migration_audit").insert({
+        document_id: legacyDocument.id,
+        canonical_document_id: legacyDocument.id,
+        file_storage_path: legacyDocument.file_storage_path,
+        cover_storage_path: legacyDocument.cover_storage_path,
+        reason: "Previous storage paths were recorded before a validated legacy catalog restoration attempt",
       });
-    if (restoreError) {
-      const recovery = await reconcileFailedWrite();
-      if (recovery.kind === "reused") return await completeImport(recovery.document);
-      if (recovery.kind === "pending") {
-        logInternalError("concurrent catalog restoration recovery", recovery.error);
-        return fail(`Could not resolve the catalog restoration. ${recovery.error}`, 500);
+      if (auditError) {
+        logInternalError("legacy catalog audit", auditError);
+        return fail("Could not restore the verified legacy catalog record.", 503);
       }
-      if (restoreError.code === "42501") return fail("This edition is unavailable for import.", 409);
-      logInternalError("legacy catalog restoration", restoreError);
-      return fail("Could not restore the verified legacy catalog record.", 500);
     }
-    if (restoredBook) return await completeImport(restoredBook);
 
-    const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return await completeImport(recovery.document);
-    if (recovery.kind === "pending") {
-      logInternalError("catalog file cleanup after restore race", recovery.error);
-      return fail(`The legacy catalog record changed during import. ${recovery.error}`, 500);
+    const { data: savedBook, error: publishError } = await admin.rpc("publish_reserved_catalog_import", {
+      p_id: reservation.id, p_user_id: userId, p_document: documentValues, p_restore_id: legacyDocument?.id,
+    });
+    if (publishError?.code === "42501") return budgetFailure("unavailable");
+    if (publishError || !savedBook) {
+      // A lost response may follow a committed publication. Look up the canonical
+      // edition again and leave any unreferenced upload to the delayed cleanup journal.
+      const { data: canonical, error } = await readCanonical();
+      if (canonical) return await completeImport(canonical);
+      logInternalError("catalog publication", publishError ?? error);
+      return fail("Could not confirm the shared catalog import. Try again.", 503);
     }
-    return fail("The legacy catalog record changed during import.", 409);
+    return await completeImport(savedBook);
+  } finally {
+    try {
+      const { error } = await admin.rpc("finish_catalog_import", {
+        p_id: reservation.id, p_user_id: userId, p_received: received,
+      });
+      if (error) logInternalError("finish catalog import", error);
+    } catch (error) {
+      logInternalError("finish catalog import", error);
+    }
   }
-
-  const { data: savedBook, error: insertError } = await admin
-    .rpc("publish_catalog_import", { p_document: documentValues, p_importer_id: userId });
-
-  if (insertError) {
-    const recovery = await reconcileFailedWrite();
-    if (recovery.kind === "reused") return await completeImport(recovery.document);
-    if (recovery.kind === "pending") {
-      logInternalError("concurrent catalog import recovery", recovery.error);
-      return fail(`Could not resolve the catalog import. ${recovery.error}`, 500);
-    }
-    if (insertError.code === "42501") return fail("This edition is unavailable for import.", 409);
-    logInternalError("shared catalog insert", insertError);
-    return fail("Could not save the shared catalog record.", 500);
-  }
-
-  return await completeImport(savedBook);
 }
 
 Deno.serve(async (req: Request) => {
