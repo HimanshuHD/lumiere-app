@@ -1,11 +1,12 @@
 import { Modal } from '@/shared/ui';
 import { useCatalogDocuments } from '@/hooks/useData';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Loader2, Search, Shield } from 'lucide-react';
+import { AlertTriangle, Loader2, Search } from 'lucide-react';
 import type {  DocumentSummary as Document  } from '@/domain/document-summary';
 import { CatalogModerationDialog, type CatalogModerationDecision } from '@/components/CatalogModeration';
 import { CatalogEditionAvailability, CatalogRowActions } from '@/components/CatalogRowActions';
 import { DocumentCover } from '@/components/DocumentCover';
+import { AdminLayout } from '@/components/admin/AdminLayout';
 import { useToast } from '@/shared/ui';
 import {
   deleteCanonicalCatalogDocument,
@@ -16,11 +17,6 @@ import {
   type CatalogDocumentDeletionImpact,
 } from '@/services/catalogMaintenance';
 import { getCatalogImportAttribution, listCatalogEditionStates, supabaseCatalogMaintenanceStore } from '@/app/document-operations';
-
-interface CatalogAdminProps {
-  backLabel: string;
-  onBack: () => void;
-}
 
 const importDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 type CatalogAttribution = Awaited<ReturnType<typeof getCatalogImportAttribution>>[number];
@@ -50,7 +46,7 @@ function cleanupMessage(cleanup: CatalogCleanupResult): string {
     ?? `${cleanup.pending} catalog storage object(s) remain queued for cleanup.`;
 }
 
-export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
+export function CatalogAdmin() {
   const { showToast } = useToast();
   const { data: documents, loading: catalogLoading, error: catalogError, refetch: refreshCatalog } = useCatalogDocuments();
   const [loading, setLoading] = useState(true);
@@ -192,24 +188,7 @@ export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="flex items-center gap-3 mb-8">
-        <button
-          onClick={onBack}
-          aria-label={backLabel}
-          className="p-2 rounded-lg text-stone-600 hover:text-stone-800 hover:bg-stone-100"
-        >
-          <ArrowLeft aria-hidden="true" className="w-5 h-5" />
-        </button>
-        <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center">
-          <Shield aria-hidden="true" className="w-5 h-5 text-amber-700" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-serif font-bold text-stone-800">Catalog maintenance</h1>
-          <p className="text-sm text-stone-600">Manage availability and permanent deletion for catalog editions.</p>
-        </div>
-      </div>
-
+    <AdminLayout title="Catalog maintenance" description="Manage availability and permanent deletion for catalog editions.">
       {availabilityError && (
         <div role="alert" className="mb-5 rounded border border-red-200 p-4 text-sm text-red-800">
           <p>{availabilityError}</p>
@@ -229,7 +208,7 @@ export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
           <button
             onClick={() => void handleRetryCleanup()}
             disabled={retryingCleanup}
-            className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-3 py-2 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg app-action-primary border px-3 py-2 text-sm font-medium disabled:opacity-50"
           >
             {retryingCleanup && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
             Retry cleanup
@@ -395,7 +374,7 @@ export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
               <button
                 onClick={() => { setSelectedDocument(null); setImpact(null); }}
                 disabled={deleting}
-                className="rounded-lg border border-stone-200 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                className="rounded-lg app-action-secondary border px-4 py-2 text-sm font-medium disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -411,6 +390,6 @@ export function CatalogAdmin({ backLabel, onBack }: CatalogAdminProps) {
           </div>
         </Modal>
       )}
-    </div>
+    </AdminLayout>
   );
 }

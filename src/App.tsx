@@ -186,7 +186,7 @@ function AppContent() {
           ) : view === 'admin-catalog' ? (
             <AdminRoute allowModerator>
               {catalogRole === 'admin' ? (
-                <CatalogAdmin backLabel="Back to administration" onBack={() => navigateToView('admin')} />
+                <CatalogAdmin />
               ) : <CatalogImpact />}
             </AdminRoute>
           ) : activeDoc ? (

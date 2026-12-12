@@ -81,7 +81,7 @@ export function ModeratorAccessDialog({ target, revision, grant, close, refresh,
           {failure && <button type="button" className="min-h-11 rounded-lg border border-stone-200 px-4 text-sm"
             onClick={refresh}>Refresh user</button>}
           {!needsRefresh && <button type="submit" disabled={saving || !reason.trim()}
-            className="min-h-11 rounded-lg bg-amber-700 px-4 text-sm font-semibold text-white disabled:opacity-60">
+            className="min-h-11 rounded-lg app-action-primary border px-4 text-sm font-semibold disabled:opacity-60">
             {grant ? 'Confirm grant' : 'Confirm revoke'}
           </button>}
         </div>

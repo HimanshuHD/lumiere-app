@@ -1,4 +1,4 @@
-const control = 'min-h-11 rounded-lg border border-stone-200 bg-white px-3 text-sm hover:bg-stone-100 disabled:opacity-60';
+const control = 'min-h-11 rounded-lg app-action-secondary border px-3 text-sm disabled:opacity-60';
 
 export function Pagination({ name, page, previous, next }: {
   name: string; page: number; previous: () => void; next?: () => void;
