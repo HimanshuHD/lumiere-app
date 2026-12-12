@@ -44,7 +44,7 @@ function jsonError(
 async function authorizeCatalogBrowse(
   req: Request,
   corsHeaders: Record<string, string>,
-): Promise<Response | null> {
+): Promise<Response | { signedIn: boolean }> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -111,7 +111,7 @@ async function authorizeCatalogBrowse(
 
   const admission = await pilotAdmissionStatus(userClient);
   if (admission) return jsonError(pilotAdmissionMessage(admission), admission, corsHeaders);
-  if (accessToken) return null;
+  if (accessToken) return { signedIn: true };
 
   const turnstileSecret = Deno.env.get("TURNSTILE_SECRET_KEY");
   const expectedHostname = Deno.env.get("TURNSTILE_EXPECTED_HOSTNAME");
@@ -135,7 +135,7 @@ async function authorizeCatalogBrowse(
     logInternalError("Turnstile verification", error);
     return jsonError("The security check is temporarily unavailable.", 503, corsHeaders);
   }
-  return null;
+  return { signedIn: false };
 }
 
 const parser = new XMLParser({
@@ -669,7 +669,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const browseAuthorization = await authorizeCatalogBrowse(req, corsHeaders);
-    if (browseAuthorization) return browseAuthorization;
+    if (browseAuthorization instanceof Response) return browseAuthorization;
 
     const requestUrl = new URL(req.url);
     if (requestUrl.searchParams.get("sources") === "1") {
@@ -985,7 +985,11 @@ Deno.serve(async (req: Request) => {
       })
       .filter((book) => book.title !== "Untitled" || book.id);
 
-    const visibleBooks = await visibleCatalogEditions(books, getRestrictedEditions);
+    const visibleBooks = await visibleCatalogEditions(books, getRestrictedEditions, browseAuthorization.signedIn ? async identities => {
+      const { data, error } = await admin.rpc("shared_catalog_feed_editions", { p_identities: identities });
+      if (error) logInternalError("shared catalog feed lookup", error);
+      return data ?? [];
+    } : undefined);
     return new Response(
       JSON.stringify({
         title: feedTitle,
@@ -994,7 +998,7 @@ Deno.serve(async (req: Request) => {
         nextUrl,
         books: visibleBooks,
       }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      { headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" } },
     );
   } catch (err) {
     logInternalError("request handler", err);

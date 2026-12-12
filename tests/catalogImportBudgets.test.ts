@@ -15,6 +15,9 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     (await db.query<{ decision: { status: string; id?: string; file_bytes?: number; retry_after?: number } }>(
       'SELECT public.reserve_catalog_import($1, $2, $3) AS decision', [user, identity, request],
     )).rows[0].decision;
+  const sharedEditions = (identities: string[]) => db.query<{ editions: string[] }>(
+    'SELECT public.shared_catalog_feed_editions($1) AS editions', [identities],
+  );
   const allowanceQuery = 'SELECT * FROM public.get_my_catalog_import_allowance()';
   const readOwnAllowance = (id: string) => db.transaction(async tx => {
     await tx.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [id]);
@@ -41,6 +44,7 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`SET ROLE ${role}`);
       await assert.rejects(db.query(allowanceQuery), { code: '42501' });
+      await assert.rejects(sharedEditions([edition]), { code: '42501' });
       await assert.rejects(reserve(), { code: '42501' });
       await assert.rejects(attempt(account), { code: '42501' });
       await assert.rejects(finish(operation, account, 0), { code: '42501' });
@@ -87,6 +91,9 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
       );
     await assert.rejects(publish(retry.id!, { ...publication, file_storage_path: 'other.epub' }), { code: 'PT409' });
     assert.equal((await publish(retry.id!)).rows[0].publication.remainingDailyImports, 0);
+    await db.exec('SET ROLE service_role');
+    assert.deepEqual((await sharedEditions([edition, 'test:other'])).rows[0].editions, [edition]);
+    await db.exec('RESET ROLE');
     await finish(retry.id!, account, 999);
     await assert.rejects(publish(retry.id!), { code: 'PT409' });
     assert.equal((await db.query('SELECT count(*)::int AS count FROM public.document_lifecycle_recovery')).rows[0].count, 0);
@@ -108,6 +115,7 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [other]);
     await db.query("SELECT public.set_catalog_edition_state($1, 'active', 'blocked', 'Test moderation')", [edition]);
     assert.equal((await reserve(other, edition)).status, 'unavailable');
+    assert.deepEqual((await sharedEditions([edition])).rows[0].editions, []);
     await db.exec('UPDATE catalog_moderation.import_budget_policy SET paused = false, additional_storage_bytes = 3000, account_daily_bytes = 69000, global_daily_bytes = 100000');
     const abandoned = await reserve(other, 'test:abandoned');
     assert.equal(abandoned.status, 'reserved');
