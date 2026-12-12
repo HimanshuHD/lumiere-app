@@ -29,6 +29,7 @@ export async function fetchCatalogDownload(
   enclosure: URL,
   init: RequestInit,
   options: ValidatedFetchOptions,
+  onHandoffChunk?: (byteLength: number) => void,
 ) {
   const result = await fetchWithValidatedRedirects(enclosure, init, options);
   const mediaType = result.response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
@@ -39,7 +40,7 @@ export async function fetchCatalogDownload(
   ) return result;
 
   // The publisher's browser download page hands off to a short-lived URL for this same file.
-  const html = await readResponseText(result.response, MAX_DOWNLOAD_PAGE_BYTES);
+  const html = await readResponseText(result.response, MAX_DOWNLOAD_PAGE_BYTES, undefined, onHandoffChunk);
   const handoff = readStandardEbooksHandoff(html, result.url);
   if (!handoff) throw new Error("Standard Ebooks did not provide a recognized download handoff.");
   return await fetchWithValidatedRedirects(handoff, init, {

@@ -41,6 +41,7 @@ async function processPendingCleanup(
     .select("user_id, operation_id, storage_path, failure_stage, status, attempts")
     .in("failure_stage", ["catalog-delete", "catalog-import"])
     .in("status", ["cleanup_pending", "reconciliation_pending"])
+    .lte("cleanup_not_before", new Date().toISOString())
     .order("created_at", { ascending: true });
 
   if (listError) throw new Error(`Could not load catalog cleanup records: ${listError.message}`);
@@ -190,7 +191,8 @@ Deno.serve(async (request) => {
       .from("document_lifecycle_recovery")
       .select("storage_path", { count: "exact", head: true })
       .in("failure_stage", ["catalog-delete", "catalog-import"])
-      .in("status", ["cleanup_pending", "reconciliation_pending"]);
+      .in("status", ["cleanup_pending", "reconciliation_pending"])
+      .lte("cleanup_not_before", new Date().toISOString());
     if (error) {
       console.error("[admin-catalog-maintenance] Could not count cleanup records", error);
       return respond({ error: "Could not load pending catalog cleanup." }, 500);
