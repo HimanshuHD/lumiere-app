@@ -42,7 +42,7 @@ export function canImportBook(catalogUrl: string | undefined, book: OpdsBook): b
 }
 
 
-export function useCatalogController(open: boolean, onClose: () => void, onBookAdded: (document: Document) => void) {
+export function useCatalogController(open: boolean, onClose: () => void, onBookAdded: (document: Document) => void, onImportSettled: () => void) {
   const { catalogFeed: fetchCatalogFeed, catalogSources: fetchCatalogSources } = useIntegrations();
   const pendingImport = useRef<symbol | null>(null);
   const retryOperation = useRef<{ key: string; id: string } | null>(null);
@@ -242,12 +242,13 @@ export function useCatalogController(open: boolean, onClose: () => void, onBookA
     } catch (err) {
       if (active.current && pendingImport.current === token) showToast(err instanceof Error ? err.message : 'Could not add this book to your library.', 'error');
     } finally {
+      if (active.current) onImportSettled();
       if (pendingImport.current === token) {
         pendingImport.current = null;
         if (active.current) setAddingBookId(null);
       }
     }
-  }, [onBookAdded, selectedCatalog, showToast, user]);
+  }, [onBookAdded, onImportSettled, selectedCatalog, showToast, user]);
 
   const handleLoadRssFeed = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

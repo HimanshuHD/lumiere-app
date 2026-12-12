@@ -2,17 +2,22 @@ import { useDisclosure } from '@/shared/ui';
 import { Import, Upload, Globe, ChevronDown } from 'lucide-react';
 
 interface ImportMenuProps {
+  allowanceText: string;
+  onOpen: () => void;
   onUpload: () => void;
   onOnlineLibrary: () => void;
 }
 
-export function ImportMenu({ onUpload, onOnlineLibrary }: ImportMenuProps) {
+export function ImportMenu({ allowanceText, onOpen, onUpload, onOnlineLibrary }: ImportMenuProps) {
   const {open, setOpen, rootRef, triggerRef, id, onKeyDown, onBlur} = useDisclosure();
 
   return (
     <div className="relative" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur}>
       <button type="button" ref={triggerRef} aria-label="Import Books" aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen();
+          setOpen(!open);
+        }}
         className="app-header-trigger flex items-center gap-2 p-1 pr-2 rounded-full text-sm font-medium"
       >
         <span className="app-header-trigger-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full">
@@ -56,6 +61,7 @@ export function ImportMenu({ onUpload, onOnlineLibrary }: ImportMenuProps) {
             <div className="min-w-0">
               <p className="text-sm font-medium text-stone-800">Online Library</p>
               <p className="text-xs text-stone-600 mt-0.5">Browse free public domain catalogs</p>
+              <p className="mt-1 text-xs text-stone-700" role="status">{allowanceText}</p>
             </div>
           </button>
         </div>

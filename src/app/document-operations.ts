@@ -4,7 +4,7 @@ import { supabaseCatalogCollectionStore as collection } from '@/infrastructure/s
 import { supabaseUserDocumentVisibilityStore as visibility } from '@/infrastructure/supabase/user-document-visibility';
 import { supabaseUserDocumentDeletionStore as deletion } from '@/infrastructure/supabase/user-document-deletion';
 import { supabaseCatalogMaintenanceStore as maintenance } from '@/infrastructure/supabase/catalog-maintenance';
-export { supabaseCatalogImportStore } from '@/infrastructure/supabase/catalog-import';
+export { readCatalogImportAllowance, supabaseCatalogImportStore } from '@/infrastructure/supabase/catalog-import';
 export { supabaseDocumentLifecycleDependencies } from '@/infrastructure/supabase/document-lifecycle';
 
 export const supabaseCatalogCollectionStore: typeof collection = {

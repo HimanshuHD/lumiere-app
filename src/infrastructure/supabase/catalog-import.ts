@@ -48,3 +48,13 @@ export const supabaseCatalogImportStore: CatalogImportStore = {
     return document;
   },
 };
+
+
+export async function readCatalogImportAllowance(signal: AbortSignal) {
+  const { data, error } = await supabase.rpc('get_my_catalog_import_allowance').abortSignal(signal).single();
+  if (error) throw error;
+  if (data?.imported == null || data.daily_limit == null || data.remaining == null) {
+    throw new Error('Catalog import allowance is unavailable.');
+  }
+  return { imported: data.imported, limit: data.daily_limit, remaining: data.remaining };
+}

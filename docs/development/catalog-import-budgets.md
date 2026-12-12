@@ -34,6 +34,8 @@ UPDATE catalog_moderation.import_budget_policy SET paused = true WHERE singleton
 UPDATE catalog_moderation.import_budget_policy SET paused = false WHERE singleton;
 ```
 
+The Import Books menu's Online Library option and the Online Library dialog show the signed-in account's successful imports, configured allowance, and remaining count for the rolling 24-hour window. This count updates on open and after an import attempt settles.
+
 ## Rollout and disposable acceptance
 
 Deploy the Supabase migrations and functions to nonprod before promoting the Pages preview. Preserve the original policy values when temporarily reducing limits for acceptance. In a quiet test window, set `account_daily_imports = 1` and use a test account with no import history in the past 24 hours. Import one previously unseen edition, try a second unseen edition, then save an already shared edition. Verify the allowance toast and retry estimate, successful reuse, unchanged publication count on reuse, and no new membership for the rejected book. Restore the original policy after the test. Use disposable checks for forced failures, concurrency and test data manipulation.
