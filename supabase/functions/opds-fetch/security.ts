@@ -343,11 +343,15 @@ export async function readResponseBytes(
   response: Response,
   maxBytes: number,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  onChunk?: (byteLength: number) => void,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const contentLength = response.headers.get("Content-Length");
   if (contentLength !== null) {
-    if (!/^\d+$/.test(contentLength)) throw new Error("Outbound response had an invalid content length.");
-    if (Number(contentLength) > maxBytes) throw new OutboundResponseError("too_large");
+    if (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      if (!/^\d+$/.test(contentLength)) throw new Error("Outbound response had an invalid content length.");
+      throw new OutboundResponseError("too_large");
+    }
   }
 
   const reader = response.body?.getReader();
@@ -364,6 +368,7 @@ export async function readResponseBytes(
       const { done, value } = await Promise.race([reader.read(), timedOut]);
       if (done) break;
 
+      onChunk?.(value.byteLength);
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) throw new OutboundResponseError("too_large");
       chunks.push(value);
@@ -376,6 +381,11 @@ export async function readResponseBytes(
     clearTimeout(timeout);
   }
 
+  const encoding = response.headers.get("Content-Encoding");
+  if (contentLength !== null && (!encoding || encoding.toLowerCase() === "identity") &&
+    totalBytes !== Number(contentLength)) {
+    throw new Error("Outbound response did not match its declared length.");
+  }
   const bytes = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {
@@ -389,6 +399,7 @@ export async function readResponseText(
   response: Response,
   maxBytes = MAX_FEED_RESPONSE_BYTES,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  onChunk?: (byteLength: number) => void,
 ): Promise<string> {
-  return new TextDecoder().decode(await readResponseBytes(response, maxBytes, timeoutMs));
+  return new TextDecoder().decode(await readResponseBytes(response, maxBytes, timeoutMs, onChunk));
 }

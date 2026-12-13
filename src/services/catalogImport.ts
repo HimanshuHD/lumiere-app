@@ -6,13 +6,16 @@ export interface CatalogImportRequest {
   bookId: string;
   downloadUrl: string;
   format: 'epub' | 'pdf';
+  operationId?: string;
 }
 
 export interface CatalogImportStore {
   importOrReuseDocument(request: CatalogImportRequest): Promise<unknown>;
 }
 
-function isSharedCatalogDocument(value: unknown): value is Document {
+type ImportedCatalogDocument = Document & { remainingDailyImports?: number };
+
+function isSharedCatalogDocument(value: unknown): value is ImportedCatalogDocument {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
   return typeof record.id === 'string' &&
@@ -34,7 +37,7 @@ export async function importCatalogDocumentToCollection(
   collectionStore: CatalogCollectionStore,
   userId: string,
   request: CatalogImportRequest,
-): Promise<Document> {
+): Promise<ImportedCatalogDocument> {
   const importedDocument = await importStore.importOrReuseDocument(request);
   if (!isSharedCatalogDocument(importedDocument)) {
     throw new Error('The catalog import response was invalid.');

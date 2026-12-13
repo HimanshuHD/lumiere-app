@@ -16,6 +16,7 @@ import type {  DocumentSummary  } from '@/domain/document-summary';
 import { UserMenu } from '@/components/UserMenu';
 import { AllDocuments } from '@/components/AllDocuments';
 import { ImportMenu } from '@/components/ImportMenu';
+import { useCatalogImportAllowance } from '@/features/catalog';
 import { useDocuments } from '@/hooks/useData';
 import type { Document } from '@/domain/documents';
 
@@ -60,6 +61,7 @@ function AppContent() {
   const activeDoc = route.kind === 'reader' ? route.documentId : null;
   const activeBookmark = route.kind === 'reader' ? route.bookmarkId : undefined;
   const readerDestination = activeDoc ? readerReturnDestination(!!activeBookmark) : 'library';
+  const { allowanceText, allowanceUnavailable, allowanceRetryAt, quotaExhausted, refreshAllowance } = useCatalogImportAllowance();
   const [showOnlineLibrary, setShowOnlineLibrary] = useState(false);
   const [hasOpenedOnlineLibrary, setHasOpenedOnlineLibrary] = useState(false);
   const routeIdentity = route.kind === 'view' ? route.view : route.kind === 'reader' ? route.documentId : route.kind;
@@ -147,8 +149,12 @@ function AppContent() {
           <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             <ThemeToggle />
             <ImportMenu
+              allowanceText={allowanceText}
+              allowanceRetryAt={allowanceRetryAt}
+              refreshAllowance={refreshAllowance}
               onUpload={() => navigateToView('upload')}
               onOnlineLibrary={() => {
+                refreshAllowance();
                 setHasOpenedOnlineLibrary(true);
                 setShowOnlineLibrary(true);
               }}
@@ -249,6 +255,11 @@ function AppContent() {
         <DeferredContent>
           <OnlineLibraryModal
             open={showOnlineLibrary}
+            allowanceText={allowanceText}
+            allowanceUnavailable={allowanceUnavailable}
+            allowanceRetryAt={allowanceRetryAt}
+            quotaExhausted={quotaExhausted}
+            refreshAllowance={refreshAllowance}
             onClose={() => setShowOnlineLibrary(false)}
             onBookAdded={(doc) => {
               refetch();
