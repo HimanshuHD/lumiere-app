@@ -61,7 +61,10 @@ export async function relayCatalogRequest(request, response, signal, fetchUpstre
       "Cache-Control": "no-store",
       "X-Catalog-Upstream-Status": String(statusCode),
     };
-    if (statusCode < 200 || statusCode > 599) return errorResponse(response, 502, "invalid_upstream_status");
+    if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) {
+      return errorResponse(response, 502, "invalid_upstream_status");
+    }
+    console.info("[catalog-egress] publisher response", { kind: input.kind, status: statusCode });
     if (statusCode >= 300 || statusCode === 204 || statusCode === 205) {
       if (statusCode < 400 && headers.location) relayHeaders["X-Catalog-Upstream-Location"] = headers.location;
       response.writeHead(200, relayHeaders);
