@@ -40,12 +40,19 @@ test('admin workspace reads use current authority and return bounded, sanitized 
     const summary = 'SELECT * FROM public.get_admin_workspace_summary()';
     const list = 'SELECT * FROM public.list_admin_workspace_users';
     const history = 'SELECT * FROM public.list_admin_moderator_access_history';
-    const calls = [summary, list + '()', history + '(NULL)'];
+    const importPolicy = 'SELECT * FROM public.get_admin_catalog_import_policy()';
+    const calls = [summary, list + '()', history + '(NULL)', importPolicy];
     for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
 
     await db.exec('SET ROLE authenticated');
     const selectAccount = (id: string) => db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [id]);
     await selectAccount(admin);
+    assert.deepEqual((await db.query(importPolicy)).rows, [{
+      paused: false, account_daily_imports: 10, account_concurrency: 1, global_concurrency: 3,
+      account_attempts: 20, global_attempts: 120, account_daily_bytes: 335544320,
+      global_daily_bytes: 2147483648, additional_storage_bytes: 1073741824,
+    }]);
+    await assert.rejects(db.query('SELECT * FROM catalog_moderation.import_budget_policy'), { code: '42501' });
     await db.query("SELECT public.set_catalog_moderator_access($1, true, 0, 'Grant fixture')", [moderator]);
     assert.deepEqual((await db.query(summary)).rows, [{
       registered_users: 4, catalog_moderators: 1, canonical_catalog_documents: 1, unlisted_editions: 1, blocked_editions: 1,
@@ -105,6 +112,14 @@ test('admin workspace reads use current authority and return bounded, sanitized 
     assert.deepEqual((await db.query(history + '($1)', [reader])).rows, []);
     assert.equal((await db.query<{ catalog_moderators: number }>(summary)).rows[0].catalog_moderators, 0);
 
+    await db.exec('RESET ROLE');
+    await db.exec('UPDATE pilot_admission.settings SET enabled = true');
+    await db.exec('SET ROLE authenticated');
+    await assert.rejects(db.query(importPolicy), { code: '42501' });
+    await db.exec('RESET ROLE');
+    await db.query('INSERT INTO pilot_admission.approved_accounts (user_id) VALUES ($1)', [admin]);
+    await db.exec('SET ROLE authenticated');
+    assert.equal((await db.query(importPolicy)).rows.length, 1);
     await db.exec('RESET ROLE');
     await db.query("UPDATE auth.users SET raw_app_meta_data = '{}' WHERE id = $1", [admin]);
     await db.exec('SET ROLE authenticated');
