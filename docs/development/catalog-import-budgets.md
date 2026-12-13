@@ -21,27 +21,22 @@ The first reservation for a new edition owns the download and its cost. Independ
 - A worker that disappears holds capacity until lease expiry. Missing byte measurements count at the reserved maximum for 24 hours from expiry. Reservations may shrink the allowance for the next download. The cap is enforced as the body is read.
 - The storage intent is written before upload. The maintenance reconciliation queue waits until the grace period ends. While the object exists or a document still references it, its bytes stay charged. The next eligible reservation reconciles storage charges once both are absent. Online attempts are pruned after five minutes. Reservation rows without a storage charge are eligible for pruning after their accounting window. Published editions with retained files keep their storage ledger rows.
 - The storage cap covers additional files tracked since this migration. Existing documents, memberships and storage paths stay in place. Review existing `documents` bucket usage and leave headroom for existing files and other users of the bucket before approving production policy.
-- An unavailable attempt or reservation store rejects new work before the corresponding upstream operation. Operators can pause new downloads with the query below. Eligible shared editions remain available. In-flight reservations can finish within their lease. Policy edits go through the database operator and should be recorded in the deployment evidence with previous values, new values, operator, and reason. There is no application bypass.
+- An unavailable attempt or reservation store rejects new work before the corresponding upstream operation. Eligible shared editions remain available during a pause. In-flight reservations can finish within their lease.
 
-Use the authorized Supabase SQL Editor to inspect the policy and aggregate operational counters. Edge Function logs group rejections by `catalog_import_rejected` and the error code. The application only sees the relevant action and retry advice.
+## Admin Import Controls
 
-```sql
-SELECT * FROM catalog_moderation.import_budget_policy;
-SELECT * FROM catalog_moderation.import_budget_usage;
+Open **Admin → Catalog → Import Controls** in the target environment. Check the base and effective policy before editing. Use **Pause new downloads** and **Resume new downloads** for the persistent pause. Each change requires a reason and records the administrator, time, and before/after settings. If another administrator saved first, refresh the policy and review the current values before retrying.
 
-UPDATE catalog_moderation.import_budget_policy SET paused = true WHERE singleton;
--- After confirming capacity, restore normal operation.
-UPDATE catalog_moderation.import_budget_policy SET paused = false WHERE singleton;
-```
+A temporary override replaces only the specified numeric limits for 1 to 10,080 minutes. For example, enter only a publication allowance of one and use a short expiry for nonprod acceptance. The database clock restores the base values automatically at expiry. **End override** restores the base values early. Both paths preserve existing usage. Use the authorized Supabase SQL Editor for aggregate counters via `catalog_moderation.import_budget_usage`. Edge Function logs group quota rejections by `catalog_import_rejected` and error code.
 
 The Import Books menu's Online Library option and the Online Library dialog show the signed-in account's successful imports, configured allowance, and remaining count for the rolling 24-hour window. This count updates on open and after an import attempt settles. At zero remaining, both surfaces show a countdown until enough successful imports leave the rolling window to free a slot. The view refreshes automatically when that countdown ends. At zero remaining, Add to Library is disabled for new editions until the server confirms an available slot. Already-shared editions use Save to Library, and publisher download links remain available.
 
 ## Rollout and disposable acceptance
 
-Deploy the Supabase migrations and functions to nonprod before promoting the Pages preview. Preview and staging share this project. In a quiet test window, record the original `account_daily_imports` value, set it to one, and use a test account with no successful catalog publications in the past 24 hours.
+Deploy the Supabase migrations and functions to nonprod before promoting the Pages preview. Preview and staging share this project. In a quiet test window, set a temporary successful-import allowance of one in Import Controls, and use a test account with no successful catalog publications in the past 24 hours.
 
 1. Open **Import Books → Online Library** and compare the count in the menu and catalog dialog. Import one previously unseen edition. On reopening the catalog, both views should show one imported, zero remaining, and the countdown.
 2. Find another previously unseen edition. **Add to Library** should be disabled and the publisher download link should remain available. For an eligible shared edition, **Save to Library** should still add it without increasing the publication count.
-3. Restore the original limit and check that new imports become available when the account has a free slot. Use disposable tests to verify automatic recovery at countdown expiry, API rejection paths, forced failures, and concurrent reservations.
+3. End the override or let it expire and check that new imports become available when the account has a free slot. Use disposable tests to verify automatic recovery at countdown expiry, API rejection paths, forced failures, and concurrent reservations.
 
-In-app policy editing is tracked in [#207](https://github.com/HimanshuHD/lumiere-app/issues/207). Review production capacity and confirm the rollout policy before production deployment.
+Review production capacity and confirm the rollout policy before production deployment.

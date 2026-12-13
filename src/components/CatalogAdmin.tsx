@@ -6,7 +6,7 @@ import type {  DocumentSummary as Document  } from '@/domain/document-summary';
 import { CatalogModerationDialog, type CatalogModerationDecision } from '@/components/CatalogModeration';
 import { CatalogEditionAvailability, CatalogRowActions } from '@/components/CatalogRowActions';
 import { DocumentCover } from '@/components/DocumentCover';
-import { AdminLayout } from '@/components/admin/AdminLayout';
+import { AdminLayout, AdminLink } from '@/components/admin/AdminLayout';
 import { useToast } from '@/shared/ui';
 import {
   deleteCanonicalCatalogDocument,
@@ -188,7 +188,10 @@ export function CatalogAdmin() {
   };
 
   return (
-    <AdminLayout title="Catalog maintenance" description="Manage availability and permanent deletion for catalog editions.">
+    <AdminLayout title="Catalog maintenance" description="Manage availability and permanent deletion for catalog editions."
+      headerAction={<AdminLink to="admin-import-controls" className="app-action-secondary inline-flex rounded-lg border px-4 py-2 text-sm font-medium">
+        Import Controls
+      </AdminLink>}>
       {availabilityError && (
         <div role="alert" className="mb-5 rounded border border-red-200 p-4 text-sm text-red-800">
           <p>{availabilityError}</p>

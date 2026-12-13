@@ -5,7 +5,7 @@ import { discoverQuery, parseDiscoverFilters, type DiscoverFilters } from './dis
 export const viewPaths = {
   library: '/', discover: '/discover', bookmarks: '/bookmarks', 'reading-list': '/reading-list', upload: '/upload',
   profile: '/profile', 'my-uploads': '/my-uploads', 'all-documents': '/documents',
-  admin: '/admin', 'admin-users': '/admin/users', 'admin-catalog': '/admin/catalog',
+  admin: '/admin', 'admin-users': '/admin/users', 'admin-catalog': '/admin/catalog', 'admin-import-controls': '/admin/catalog/import-controls',
   'admin-featured-picks': '/admin/featured-picks', 'admin-categories': '/admin/categories',
 } as const;
 export type View = keyof typeof viewPaths;

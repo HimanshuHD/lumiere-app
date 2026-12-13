@@ -7,6 +7,7 @@ const suites = [
   ['async-lifecycle'],
   ['navigation'],
   ['moderator-requests', 'navigation', '--moderator-requests'],
+  ['import-controls', 'navigation', '--import-controls'],
   ['discover'],
   ['accessibility'],
   ['page-transitions'],

@@ -36,6 +36,7 @@ const Profile = lazy(() => import('@/components/Profile').then(module => ({ defa
 const MyUploads = lazy(() => import('@/components/MyUploads').then(module => ({ default: module.MyUploads })));
 const OnlineLibraryModal = lazy(() => import('@/components/OnlineLibraryModal').then(module => ({ default: module.OnlineLibraryModal })));
 const DiscoverPage = lazy(() => import('@/components/discover/DiscoverPage').then(module => ({ default: module.DiscoverPage })));
+const CatalogImportControls = lazy(() => import('@/components/admin/CatalogImportControls').then(module => ({ default: module.CatalogImportControls })));
 const CatalogAdmin = lazy(() => import('@/components/CatalogAdmin').then(module => ({ default: module.CatalogAdmin })));
 const AdminDashboard = lazy(() => import('@/components/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const AdminUsers = lazy(() => import('@/components/admin/AdminUsers').then(module => ({ default: module.AdminUsers })));
@@ -189,6 +190,8 @@ function AppContent() {
             <AdminRoute><FeaturedPicksAdmin /></AdminRoute>
           ) : view === 'admin-categories' ? (
             <AdminRoute><BookCategoriesAdmin /></AdminRoute>
+          ) : view === 'admin-import-controls' ? (
+            <AdminRoute><CatalogImportControls /></AdminRoute>
           ) : view === 'admin-catalog' ? (
             <AdminRoute allowModerator>
               {catalogRole === 'admin' ? (
