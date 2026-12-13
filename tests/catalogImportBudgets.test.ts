@@ -90,7 +90,9 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
         'SELECT public.publish_reserved_catalog_import($1, $2, $3) AS publication', [id, account, document],
       );
     await assert.rejects(publish(retry.id!, { ...publication, file_storage_path: 'other.epub' }), { code: 'PT409' });
+    await db.exec('UPDATE catalog_moderation.import_budget_policy SET paused = true');
     assert.equal((await publish(retry.id!)).rows[0].publication.remainingDailyImports, 0);
+    await db.exec('UPDATE catalog_moderation.import_budget_policy SET paused = false');
     await db.exec('SET ROLE service_role');
     assert.deepEqual((await sharedEditions([edition, 'test:other'])).rows[0].editions, [edition]);
     await db.exec('RESET ROLE');
@@ -101,6 +103,19 @@ test('catalog import budgets enforce permissions, quota, publication, expiry, an
     assert.equal(allowance.status, 'allowance');
     assert.ok(allowance.retry_after! > 23 * 3600);
     assert.equal((await reserve(account, edition, operation)).status, 'reuse');
+    const editBudget = (revision: number, action: string, limits: Record<string, number> = {}, minutes?: number) =>
+      db.transaction(async tx => {
+        await tx.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [other]);
+        await tx.exec('SET LOCAL ROLE authenticated');
+        await tx.query("SELECT public.change_admin_catalog_import_policy($1, $2, 'Budget integration fixture', $3, $4)",
+          [revision, action, limits, minutes ?? null]);
+      });
+    await editBudget(0, 'override', { account_daily_imports: 2 }, 5);
+    assert.deepEqual(await readOwnAllowance(account), {
+      imported: 1, daily_limit: 2, remaining: 1, retry_after_seconds: null,
+    });
+    await editBudget(1, 'end_override');
+
     const { retry_after_seconds: cooldown, ...fullAllowance } = (await readOwnAllowance(account))!;
     assert.deepEqual(fullAllowance, { imported: 1, daily_limit: 1, remaining: 0 });
     assert.ok(Number(cooldown) > 23 * 3600 && Number(cooldown) <= 24 * 3600);

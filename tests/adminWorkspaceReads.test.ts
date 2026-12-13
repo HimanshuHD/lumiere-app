@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
+import type { ImportPolicySnapshot } from '../src/domain/catalog-import-policy.ts';
 import { PGlite } from '@electric-sql/pglite';
 
 const admin = '40000000-0000-0000-0000-000000000001';
@@ -40,18 +41,52 @@ test('admin workspace reads use current authority and return bounded, sanitized 
     const summary = 'SELECT * FROM public.get_admin_workspace_summary()';
     const list = 'SELECT * FROM public.list_admin_workspace_users';
     const history = 'SELECT * FROM public.list_admin_moderator_access_history';
-    const importPolicy = 'SELECT * FROM public.get_admin_catalog_import_policy()';
+    const importPolicy = 'SELECT public.get_admin_catalog_import_policy() AS policy';
+    const readPolicy = async () => (await db.query<{ policy: ImportPolicySnapshot }>(importPolicy)).rows[0].policy;
+    const editPolicy = (revision: number, action: string, change = {}, duration?: number, reason = 'Test fixture') =>
+      db.query<{ revision: number }>('SELECT public.change_admin_catalog_import_policy($1,$2,$3,$4,$5) AS revision',
+        [revision, action, reason, change, duration ?? null]);
     const calls = [summary, list + '()', history + '(NULL)', importPolicy];
     for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
 
     await db.exec('SET ROLE authenticated');
     const selectAccount = (id: string) => db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [id]);
     await selectAccount(admin);
-    assert.deepEqual((await db.query(importPolicy)).rows, [{
+    const originalPolicy = await readPolicy();
+    assert.deepEqual(originalPolicy.base, {
       paused: false, account_daily_imports: 10, account_concurrency: 1, global_concurrency: 3,
       account_attempts: 20, global_attempts: 120, account_daily_bytes: 335544320,
       global_daily_bytes: 2147483648, additional_storage_bytes: 1073741824,
-    }]);
+    });
+    assert.deepEqual(originalPolicy.effective, originalPolicy.base);
+    for (const change of [{ paused: true }, { account_daily_imports: 0 }, { account_concurrency: 5 }, { global_daily_bytes: 9007199254740992 }]) {
+      await assert.rejects(editPolicy(0, 'save', change), { code: '22023' });
+    }
+    await assert.rejects(editPolicy(0, 'pause', {}, undefined, ' '), { code: '22023' });
+    await assert.rejects(editPolicy(0, 'override', { account_daily_imports: 1 }, 0), { code: '22023' });
+    assert.deepEqual((await readPolicy()).audit, []);
+    assert.equal((await editPolicy(0, 'save', { account_daily_imports: 5 })).rows[0].revision, 1);
+    await assert.rejects(editPolicy(0, 'pause'), { code: 'PT409' });
+    assert.equal((await editPolicy(1, 'override', { account_daily_imports: 1 }, 5)).rows[0].revision, 2);
+    const overridden = await readPolicy();
+    assert.equal(overridden.effective.account_daily_imports, 1);
+    assert.equal(overridden.base.account_daily_imports, 5);
+    assert.equal(overridden.audit[0].actor, admin);
+    assert.equal(overridden.audit[0].before_policy.effective.account_daily_imports, 5);
+    assert.equal(overridden.audit[0].after_policy.effective.account_daily_imports, 1);
+    assert.equal((await editPolicy(2, 'end_override')).rows[0].revision, 3);
+    assert.equal((await readPolicy()).effective.account_daily_imports, 5);
+    assert.equal((await editPolicy(3, 'override', { account_daily_imports: 1 }, 5)).rows[0].revision, 4);
+    await db.exec('RESET ROLE');
+    await db.exec("UPDATE catalog_moderation.import_policy_controls SET override_expires_at = now() - interval '1 second' WHERE singleton");
+    await db.exec('SET ROLE authenticated');
+    assert.equal((await readPolicy()).override, null);
+    assert.equal((await readPolicy()).effective.account_daily_imports, 5);
+    assert.equal((await editPolicy(4, 'pause')).rows[0].revision, 5);
+    assert.equal((await readPolicy()).effective.paused, true);
+    assert.equal((await editPolicy(5, 'resume')).rows[0].revision, 6);
+    assert.equal((await readPolicy()).effective.paused, false);
+    assert.equal((await readPolicy()).audit.length, 6);
     await assert.rejects(db.query('SELECT * FROM catalog_moderation.import_budget_policy'), { code: '42501' });
     await db.query("SELECT public.set_catalog_moderator_access($1, true, 0, 'Grant fixture')", [moderator]);
     assert.deepEqual((await db.query(summary)).rows, [{
@@ -96,6 +131,7 @@ test('admin workspace reads use current authority and return bounded, sanitized 
     for (const user of [moderator, reader, anonymous]) {
       await selectAccount(user);
       for (const sql of calls) await assert.rejects(db.query(sql), { code: '42501' });
+      await assert.rejects(editPolicy(6, 'pause'), { code: '42501' });
     }
 
     await selectAccount(admin);
