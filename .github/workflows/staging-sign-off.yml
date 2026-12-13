@@ -1,4 +1,4 @@
-name: Check staging sync sign-off
+name: Check staging sign-off
 
 on:
   workflow_run:
