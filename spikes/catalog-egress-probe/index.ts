@@ -1,21 +1,15 @@
-import type { Buffer } from "node:buffer";
-import { createHash, timingSafeEqual } from "node:crypto";
-
 const nonprodOrigin = "https://ookzxhtwkupdvrqnetvw.supabase.co";
+const catalogRoleCheck = `${nonprodOrigin}/rest/v1/rpc/shared_catalog_feed_editions`;
 const renderProbe = "https://lumiere-app-hj74.onrender.com/v1/probe";
 
 interface ProbeEnvironment {
   projectUrl?: string;
-  serviceRoleKey?: string;
+  anonKey?: string;
   egressToken?: string;
 }
 
 function reply(body: Record<string, unknown>, status: number): Response {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-}
-
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value).digest();
 }
 
 export async function checkCatalogEgress(
@@ -29,13 +23,40 @@ export async function checkCatalogEgress(
   if (request.method !== "POST") {
     return reply({ error: "method_not_allowed" }, 405);
   }
-  const authorization = request.headers.get("Authorization") ?? "";
-  if (
-    !environment.serviceRoleKey ||
-    !timingSafeEqual(digest(authorization), digest(`Bearer ${environment.serviceRoleKey}`))
-  ) {
+  const authorization = request.headers.get("Authorization");
+  if (!authorization || !/^Bearer [^\s]+$/i.test(authorization)) {
     return reply({ error: "unauthorized" }, 401);
   }
+  if (!environment.anonKey) {
+    return reply({ error: "supabase_auth_not_configured" }, 503);
+  }
+
+  try {
+    // PostgREST validates the caller's JWT and checks EXECUTE privileges. With
+    // an empty list this read-only, service-role-only RPC returns no book data.
+    const roleCheck = await fetcher(catalogRoleCheck, {
+      method: "POST",
+      headers: { Authorization: authorization, apikey: environment.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_identities: [] }),
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (roleCheck.status === 401 || roleCheck.status === 403) {
+      await roleCheck.body?.cancel();
+      return reply({ error: "unauthorized" }, 401);
+    }
+    if (!roleCheck.ok) {
+      await roleCheck.body?.cancel();
+      return reply({ error: "supabase_role_check_failed" }, 502);
+    }
+    const identities: unknown = await roleCheck.json();
+    if (!Array.isArray(identities) || identities.length !== 0) {
+      return reply({ error: "supabase_role_check_failed" }, 502);
+    }
+  } catch {
+    return reply({ error: "supabase_role_check_failed" }, 502);
+  }
+
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(environment.egressToken ?? "")) {
     return reply({ error: "egress_token_not_configured" }, 503);
   }
@@ -67,7 +88,7 @@ export async function checkCatalogEgress(
 if (typeof Deno !== "undefined") {
   Deno.serve((request) => checkCatalogEgress(request, {
     projectUrl: Deno.env.get("SUPABASE_URL"),
-    serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+    anonKey: Deno.env.get("SUPABASE_ANON_KEY"),
     egressToken: Deno.env.get("CATALOG_EGRESS_TOKEN"),
   }));
 }
