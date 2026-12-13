@@ -38,4 +38,10 @@ The Import Books menu's Online Library option and the Online Library dialog show
 
 ## Rollout and disposable acceptance
 
-Deploy the Supabase migrations and functions to nonprod before promoting the Pages preview. Preserve the original policy values when temporarily reducing limits for acceptance. In a quiet test window, set `account_daily_imports = 1` and use a test account with no import history in the past 24 hours. Import one previously unseen edition, try a second unseen edition, then save an already shared edition. Verify the allowance toast and retry estimate, successful reuse, unchanged publication count on reuse, and no new membership for the rejected book. Restore the original policy after the test. Use disposable checks for forced failures, concurrency and test data manipulation.
+Deploy the Supabase migrations and functions to nonprod before promoting the Pages preview. Preview and staging share this project. In a quiet test window, record the original `account_daily_imports` value, set it to one, and use a test account with no successful catalog publications in the past 24 hours.
+
+1. Open **Import Books → Online Library** and compare the count in the menu and catalog dialog. Import one previously unseen edition. On reopening the catalog, both views should show one imported, zero remaining, and the countdown.
+2. Find another previously unseen edition. **Add to Library** should be disabled and the publisher download link should remain available. For an eligible shared edition, **Save to Library** should still add it without increasing the publication count.
+3. Restore the original limit and check that new imports become available when the account has a free slot. Use disposable tests to verify automatic recovery at countdown expiry, API rejection paths, forced failures, and concurrent reservations.
+
+In-app policy editing is tracked in [#207](https://github.com/HimanshuHD/lumiere-app/issues/207). Review production capacity and confirm the rollout policy before production deployment.
