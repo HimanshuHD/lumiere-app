@@ -25,7 +25,7 @@ The first reservation for a new edition owns the download and its cost. Independ
 
 ## Admin Import Controls
 
-Open **Admin → Catalog → Import Controls** in the target environment. Check the base and effective policy before editing. Use **Pause new downloads** and **Resume new downloads** for the persistent pause. Each change requires a reason and records the administrator, time, and before/after settings. If another administrator saved first, refresh the policy and review the current values before retrying.
+Open **Admin → Catalog → Import Controls** in the target environment. Check the base and effective policy on the left and recent changes on the right. Open **Change policy** in the header to edit. The table, editor, and audit history display size limits in KB, using 1,024 bytes per KB. Use **Pause new downloads** and **Resume new downloads** for the persistent pause. Each change requires a reason and records the administrator, time, and before/after settings. If another administrator saved first, refresh the policy and review the current values before retrying.
 
 A temporary override replaces only the specified numeric limits for 1 to 10,080 minutes. For example, enter only a publication allowance of one and use a short expiry for nonprod acceptance. The database clock restores the base values automatically at expiry. **End override** restores the base values early. Both paths preserve existing usage. Use the authorized Supabase SQL Editor for aggregate counters via `catalog_moderation.import_budget_usage`. Edge Function logs group quota rejections by `catalog_import_rejected` and error code.
 

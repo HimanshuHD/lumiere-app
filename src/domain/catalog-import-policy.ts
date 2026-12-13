@@ -4,9 +4,9 @@ export const importLimitFields = {
   global_concurrency: 'Simultaneous downloads across project',
   account_attempts: 'Attempts per account (5 minutes)',
   global_attempts: 'Attempts across project (5 minutes)',
-  account_daily_bytes: 'Download bytes per account (24 hours)',
-  global_daily_bytes: 'Download bytes across project (24 hours)',
-  additional_storage_bytes: 'Additional retained storage (bytes)',
+  account_daily_bytes: 'Download budget per account (24 hours, KB)',
+  global_daily_bytes: 'Download budget across project (24 hours, KB)',
+  additional_storage_bytes: 'Additional retained storage (KB)',
 } as const;
 
 export type ImportLimit = keyof typeof importLimitFields;
