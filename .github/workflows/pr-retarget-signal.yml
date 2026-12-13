@@ -1,0 +1,20 @@
+name: Detect pull request base changes
+
+on:
+  pull_request:
+    branches: [staging, main]
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  base-changed:
+    name: Base branch changed
+    if: >-
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft &&
+      github.event.changes.base.ref.from != '' &&
+      github.event.changes.base.ref.from != github.event.pull_request.base.ref
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'An open, ready pull request changed its base.'

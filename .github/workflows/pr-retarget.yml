@@ -1,9 +1,9 @@
 name: Handle pull request retargeting
 
 on:
-  pull_request_target:
-    branches: [staging, main]
-    types: [edited]
+  workflow_run:
+    workflows: [Detect pull request base changes]
+    types: [completed]
 
 permissions: {}
 
@@ -11,33 +11,60 @@ jobs:
   draft-retargeted-pr:
     name: Return retargeted PR to draft
     if: >-
-      github.event.pull_request.state == 'open' &&
-      !github.event.pull_request.draft &&
-      github.event.changes.base.ref.from != '' &&
-      github.event.changes.base.ref.from != github.event.pull_request.base.ref
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       # GitHub also checks contents write for convertPullRequestToDraft.
       contents: write
       pull-requests: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
-            const eventPr = context.payload.pull_request
-            const { data: currentPr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: eventPr.number
+            const { pullRequestFromRun, latestUnreviewedRetarget } = await import(process.cwd() + '/scripts/pages/pr-automation.mjs')
+            const repo = context.repo
+            const run = context.payload.workflow_run
+            const request = pullRequestFromRun(run, context.payload.repository.id, '.github/workflows/pr-retarget-signal.yml')
+            if (!request || !['main', 'staging'].includes(request.base.ref)) return
+
+            const { data } = await github.rest.actions.listJobsForWorkflowRunAttempt({
+              ...repo, run_id: run.id, attempt_number: run.run_attempt
             })
-            if (currentPr.state !== 'open' || currentPr.draft || currentPr.base.ref !== eventPr.base.ref) return
+            if (!data.jobs.some(job => job.name === 'Base branch changed' && job.conclusion === 'success')) return
+
+            const read = async () => {
+              const { repository } = await github.graphql(
+                `query Retarget($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      id state isDraft baseRefName headRefOid
+                      timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, CONVERT_TO_DRAFT_EVENT, READY_FOR_REVIEW_EVENT]) {
+                        nodes { __typename ... on BaseRefChangedEvent { id currentRefName previousRefName createdAt } }
+                      }
+                    }
+                  }
+                }`, { ...repo, number: request.number })
+              return repository?.pullRequest
+            }
+
+            const initial = await read()
+            const eventId = latestUnreviewedRetarget(initial, request, run.created_at)
+            if (!eventId) return
+            const current = await read()
+            if (latestUnreviewedRetarget(current, request, run.created_at) !== eventId) return
 
             const { convertPullRequestToDraft } = await github.graphql(
               `mutation ReturnToDraft($id: ID!) {
                 convertPullRequestToDraft(input: { pullRequestId: $id }) {
                   pullRequest { isDraft }
                 }
-              }`,
-              { id: currentPr.node_id }
-            )
+              }`, { id: current.id })
             if (!convertPullRequestToDraft.pullRequest.isDraft) {
               throw new Error('Could not return the retargeted pull request to draft')
             }
