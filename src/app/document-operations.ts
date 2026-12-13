@@ -42,3 +42,5 @@ export { FeaturedPicksPublishError, listFeaturedPickOptions, saveFeaturedPicks }
 
 export { listBookCategories, listBookCategoryRequests, requestBookCategory, reviewBookCategoryRequest, saveBookCategory } from '@/infrastructure/supabase/book-categories';
 export type { BookCategory } from '@/infrastructure/supabase/book-categories';
+
+export { changeAdminImportPolicy, ImportPolicyError, readAdminImportPolicy } from '@/infrastructure/supabase/catalog-import-policy';

@@ -74,6 +74,10 @@ async function pageFor(server,base,account=a) {
   state.featuredIds = featuredBooks.slice(0, 5).map(book => book.id);
   state.featuredPublishes = [];
   state.categoryAdminReads = 0;
+  const importBase = { paused: false, account_daily_imports: 10, account_concurrency: 1, global_concurrency: 3,
+    account_attempts: 20, global_attempts: 120, account_daily_bytes: 335544320,
+    global_daily_bytes: 2147483648, additional_storage_bytes: 1073741824 };
+  state.importPolicy = { revision: 0, base: importBase, effective: importBase, override: null, audit: [] };
   state.bookCategoryWrites = [];
   const categoryRows = [
     {id, label:'Science', slug:'science', sort_order:20, active:true},
@@ -96,6 +100,19 @@ async function pageFor(server,base,account=a) {
     else if(path.endsWith('/rpc/current_catalog_role')){
       if(state.catalogRoleResponse) await state.catalogRoleResponse;
       data=state.catalogRole;
+    }
+    else if(path.endsWith('/rpc/get_admin_catalog_import_policy')){
+      data = { ...state.importPolicy, as_of: new Date().toISOString() };
+    }
+    else if(path.endsWith('/rpc/change_admin_catalog_import_policy')){
+      const previous = state.importPolicy;
+      if (body.p_revision !== previous.revision) return route.fulfill({ status: 409, json: { code: 'PT409', message: 'The policy changed. Refresh it before saving.' } });
+      const base = { ...previous.base, ...body.p_limits, paused: body.p_action === 'pause' };
+      const { audit, ...before } = previous;
+      const next = { ...before, revision: previous.revision + 1, base, effective: base };
+      state.importPolicy = { ...next, audit: [{ revision: next.revision, actor: a, changed_at: new Date().toISOString(),
+        action: body.p_action, reason: body.p_reason, before_policy: before, after_policy: next }, ...audit] };
+      data = next.revision;
     }
     else if(path.endsWith('/rpc/get_moderator_request_availability')){
       if(state.profileRequestReadFailed) return route.fulfill({status:503,json:{message:'Temporary outage'}});
@@ -1696,12 +1713,80 @@ async function verifyNavigation({ context, page, state, origin, go }) {
   assert.deepEqual(errors,[]);console.log('PASS: OAuth failure recovery and base-aware provider redirect; no browser exceptions.');
 }
 
+async function verifyImportControls({ page, go, state }) {
+  await go('/admin/catalog/import-controls');
+  await page.getByRole('heading', { name: 'Administrator access required' }).waitFor();
+  state.catalogRole = 'catalog_moderator';
+  await go('/admin/catalog/import-controls');
+  await page.getByRole('heading', { name: 'Administrator access required' }).waitFor();
+
+  state.catalogRole = 'admin';
+  await go('/admin/catalog');
+  await page.getByRole('link', { name: 'Import Controls', exact: true }).click();
+  await page.locator('#root[inert]').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const current = page.getByRole('region', { name: 'Current policy' });
+  const recent = page.getByRole('region', { name: 'Recent policy changes' });
+  await current.waitFor();
+  await current.getByRole('row', { name: /Download budget per account/ }).getByText('327,680', { exact: true }).first().waitFor();
+  assert.ok((await current.boundingBox()).x < (await recent.boundingBox()).x);
+  const open = page.getByRole('button', { name: 'Change policy', exact: true });
+  const refresh = page.getByRole('button', { name: 'Refresh policy', exact: true });
+  assert.ok((await open.boundingBox()).x < (await refresh.boundingBox()).x);
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Change policy' });
+  await dialog.waitFor();
+  const storage = dialog.getByLabel('Additional retained storage (KB)', { exact: true });
+  assert.equal(await storage.inputValue(), '1048576');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await open.evaluate(element => element === document.activeElement), true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok((await current.boundingBox()).y < (await recent.boundingBox()).y);
+  await open.click();
+  const action = dialog.getByLabel('Action', { exact: true });
+  const reason = dialog.getByLabel('Reason', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Save policy change' });
+  await action.selectOption('pause');
+  await reason.fill('Verify mobile pause');
+  state.importPolicy.revision++;
+  await save.click();
+  await dialog.getByRole('alert').filter({ hasText: 'The policy changed. Refresh it before saving.' }).waitFor();
+  await dialog.getByRole('button', { name: 'Refresh policy', exact: true }).click();
+  await dialog.getByText('The policy changed. Refresh it before saving.', { exact: true }).waitFor({ state: 'hidden' });
+  await action.selectOption('pause');
+  await reason.fill('Verify mobile pause');
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await current.getByText(/New downloads are paused/).waitFor();
+  await recent.getByText('Verify mobile pause', { exact: true }).waitFor();
+  await open.click();
+  await action.selectOption('resume');
+  await reason.fill('Verify mobile resume');
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await current.getByText(/New downloads are allowed/).waitFor();
+  await recent.getByText('Verify mobile resume', { exact: true }).waitFor();
+  await open.click();
+  await storage.fill('1048576.5');
+  await reason.fill('Verify KB conversion');
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(state.importPolicy.base.additional_storage_bytes, 1073742336);
+  await current.getByRole('row', { name: /Additional retained storage/ }).getByText('1,048,576.5', { exact: true }).first().waitFor();
+  console.log('PASS: Import Controls layout, modal focus, KB conversion, permissions, stale edits and audit history.');
+}
+
 let server;
 let previewDirectory;
 try{
   server=await createServer({server:{host:'127.0.0.1',port:0}});await server.listen();
   const fixture=await pageFor(server,'/');
-  if (process.argv.includes('--moderator-requests')) {
+  if (process.argv.includes('--import-controls')) {
+    await verifyImportControls(fixture);
+    assert.deepEqual(errors, []);
+  } else if (process.argv.includes('--moderator-requests')) {
     await fixture.go('/admin/catalog');
     await verifyModeratorRequests(fixture);
     assert.deepEqual(errors, []);
