@@ -22,6 +22,8 @@ export interface ValidatedFetchOptions {
   isAllowedUrl?: (url: URL) => boolean;
   resolveDns?: DnsResolver;
   fetcher?: Fetcher;
+  // This transport owns address validation and connects to the validated address.
+  pinnedFetcher?: Fetcher;
   timeoutMs?: number;
 }
 
@@ -48,7 +50,7 @@ export function validateOutboundUrl(value: string | URL): OutboundUrlValidation 
     return { ok: false, error: "Invalid URL provided." };
   }
 
-  const hostname = url.hostname.toLowerCase();
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
   const isIpLiteral = hostname.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
   const isLocalHostname = hostname === "localhost" ||
     [".localhost", ".local", ".internal", ".test", ".invalid", ".example", ".onion", ".arpa"]
@@ -294,12 +296,14 @@ export async function fetchWithValidatedRedirects(
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const isAllowedUrl = options.isAllowedUrl ?? (() => true);
-  const fetcher = options.fetcher ?? fetch;
+  const fetcher = options.pinnedFetcher ?? options.fetcher ?? fetch;
   const resolver = options.resolveDns ?? resolveDns;
   let url = value instanceof URL ? new URL(value) : new URL(value);
 
   for (let redirectCount = 0; ; redirectCount += 1) {
-    const validation = await validateResolvedOutboundUrl(url, resolver);
+    const validation = options.pinnedFetcher
+      ? validateOutboundUrl(url)
+      : await validateResolvedOutboundUrl(url, resolver);
     if (!validation.ok || !isAllowedUrl(validation.url)) {
       throw new Error(validation.ok ? "Outbound URL is not an approved destination." : validation.error);
     }

@@ -19,6 +19,7 @@ import {
   verifyTurnstileToken,
 } from "./security.ts";
 import { fetchCatalogDownload } from "./catalog_download.ts";
+import { catalogEgressOptions } from "./catalog_egress.ts";
 import { visibleCatalogEditions } from "./catalog_moderation.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
 import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
@@ -206,6 +207,10 @@ const catalogHeaders = {
   "Accept": "application/atom+xml, application/xml, text/xml, */*",
   "User-Agent": "Lumiere/1.0 (+https://github.com/HimanshuHD/lumiere-app)",
 };
+const egressBaseUrl = Deno.env.get("CATALOG_EGRESS_URL");
+const egressToken = Deno.env.get("CATALOG_EGRESS_TOKEN");
+const feedEgress = catalogEgressOptions(egressBaseUrl, egressToken, "feed");
+const bookEgress = catalogEgressOptions(egressBaseUrl, egressToken, "book");
 const catalogStatusLifetimeMs = 60_000;
 let availableCatalogs: Promise<Record<string, string | null>> | undefined;
 let catalogStatusExpiresAt = 0;
@@ -213,6 +218,7 @@ let catalogStatusExpiresAt = 0;
 async function checkCatalog(url: string): Promise<string | null> {
   try {
     const { response } = await fetchWithValidatedRedirects(url, { headers: catalogHeaders }, {
+      ...feedEgress,
       maxRedirects: 2,
       timeoutMs: 2500,
     });
@@ -235,6 +241,9 @@ async function checkCatalog(url: string): Promise<string | null> {
       throw error;
     }
   } catch (error) {
+    if (error instanceof OutboundResponseError && error.reason === "too_large") {
+      return "The catalog feed exceeds the size limit.";
+    }
     return error instanceof OutboundResponseError && error.reason === "timeout"
       ? "The catalog request timed out."
       : "The catalog could not be reached.";
@@ -360,10 +369,13 @@ async function importCatalogBook(req: Request): Promise<Response> {
         "Accept": "application/atom+xml, application/xml, text/xml",
         "User-Agent": catalogHeaders["User-Agent"],
       },
-    }, { isAllowedUrl: policy.allowsFeed });
+    }, { ...feedEgress, isAllowedUrl: policy.allowsFeed });
   } catch (error) {
     if (error instanceof OutboundResponseError && error.reason === "timeout") {
       return fail(`The ${policy.name} catalog request timed out.`, 504);
+    }
+    if (error instanceof OutboundResponseError && error.reason === "too_large") {
+      return fail("Catalog feeds must be smaller than 2 MiB.", 413);
     }
     return fail(`Could not safely fetch the ${policy.name} catalog.`, 502);
   }
@@ -524,11 +536,16 @@ async function importCatalogBook(req: Request): Promise<Response> {
           "User-Agent": catalogHeaders["User-Agent"],
         },
       }, {
+        ...bookEgress,
         isAllowedUrl: (url) => isAllowedBookUrl(url) || policy.allowsBookRedirect?.(url) === true,
       }, countBytes);
     } catch (error) {
       if (error instanceof OutboundResponseError && error.reason === "timeout") {
         return fail(`The ${policy.name} book download timed out.`, 504);
+      }
+      if (error instanceof OutboundResponseError && error.reason === "too_large") {
+        return reservation.file_bytes < MAX_BOOK_DOWNLOAD_BYTES
+          ? budgetFailure("file_budget") : fail("Book files must be smaller than 30 MiB.", 413);
       }
       logInternalError(`verified ${policy.name} book download`, error);
       return fail(`Could not safely fetch the ${policy.name} book.`, 502);
@@ -722,10 +739,13 @@ Deno.serve(async (req: Request) => {
             "Accept": "application/epub+zip, application/pdf, application/octet-stream, */*",
             "User-Agent": catalogHeaders["User-Agent"],
           },
-        }, { isAllowedUrl: isAllowedHost });
+        }, { ...bookEgress, isAllowedUrl: isAllowedHost });
       } catch (error) {
         if (error instanceof OutboundResponseError && error.reason === "timeout") {
           return errorResponse("The book download timed out.", 504);
+        }
+        if (error instanceof OutboundResponseError && error.reason === "too_large") {
+          return errorResponse("Book files must be smaller than 30 MB.", 413);
         }
         return errorResponse("Could not safely fetch the book download.", 502);
       }
@@ -795,12 +815,18 @@ Deno.serve(async (req: Request) => {
     try {
       feedResult = await fetchWithValidatedRedirects(parsedFeedUrl, {
         headers: catalogHeaders,
-      });
+      }, feedEgress);
     } catch (error) {
       if (error instanceof OutboundResponseError && error.reason === "timeout") {
         return new Response(
           JSON.stringify({ error: "The catalog feed request timed out." }),
           { status: 504, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      if (error instanceof OutboundResponseError && error.reason === "too_large") {
+        return new Response(
+          JSON.stringify({ error: "Catalog feeds must be smaller than 2 MiB." }),
+          { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
       return new Response(
