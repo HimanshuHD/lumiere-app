@@ -32,7 +32,7 @@ async function resolveAddresses(hostname, signal) {
   }
 }
 
-function requestOptions(url, address, signal) {
+function requestOptions(url, address, signal, accept) {
   return {
     agent,
     hostname: address,
@@ -43,7 +43,8 @@ function requestOptions(url, address, signal) {
     signal,
     headers: {
       Host: url.host,
-      Accept: "application/atom+xml, application/xml;q=0.9, text/xml;q=0.8",
+      Accept: accept,
+      "Accept-Encoding": "identity",
       "User-Agent": "Lumiere/1.0 (+https://github.com/HimanshuHD/lumiere-app)",
     },
   };
@@ -54,6 +55,27 @@ function requestFeed(options) {
     const request = get(options, resolve);
     request.once("error", reject);
   });
+}
+
+export const feedAccept = "application/atom+xml, application/rss+xml, application/xml, text/xml, */*";
+
+export async function fetchPinned(url, accept, {
+  resolve = resolveAddresses,
+  request = requestFeed,
+  signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+} = {}) {
+  signal.throwIfAborted();
+  const { hostname } = url;
+  const addresses = await resolve(hostname, signal);
+  if (!addresses.length || addresses.some((address) =>
+    !isPublicIpAddress(address) || address.toLowerCase().startsWith("3fff:")
+  )) {
+    throw new Error("Destination did not resolve exclusively to public addresses");
+  }
+  signal.throwIfAborted();
+  // Prefer IPv4 on container hosts. Both address families must pass the same policy.
+  const address = addresses.find((candidate) => !candidate.includes(":")) ?? addresses[0];
+  return await request(requestOptions(url, address, signal, accept));
 }
 
 async function measureFeed(response) {
@@ -88,17 +110,7 @@ export async function probeFeed(source, {
       throw new Error("Destination is outside the probe policy");
     }
 
-    const { hostname } = validation.url;
-    const addresses = await resolve(hostname, signal);
-    if (!addresses.length || addresses.some((address) =>
-      !isPublicIpAddress(address) || address.toLowerCase().startsWith("3fff:")
-    )) {
-      throw new Error("Destination did not resolve exclusively to public addresses");
-    }
-    signal.throwIfAborted();
-    // Prefer IPv4 on container hosts. Both address families must pass the same policy.
-    const address = addresses.find((candidate) => !candidate.includes(":")) ?? addresses[0];
-    const response = await request(requestOptions(validation.url, address, signal));
+    const response = await fetchPinned(validation.url, feedAccept, { resolve, request, signal });
     try {
       const { statusCode, headers } = response;
       if (redirects.has(statusCode)) {
