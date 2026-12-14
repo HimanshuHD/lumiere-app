@@ -92,3 +92,36 @@ try {
     DELETE FROM catalog_moderation.editions WHERE source_identity = '${identity}';
     DELETE FROM auth.users WHERE id = '${actor}';`);
 }
+
+const competingActor = randomUUID();
+const assertReservation = (user, source, expected) => `
+  DO $$ BEGIN
+    IF (public.reserve_catalog_import('${user}', '${source}') ->> 'status') IS DISTINCT FROM '${expected}' THEN
+      RAISE EXCEPTION 'Expected reservation status ${expected}';
+    END IF;
+  END $$;`;
+let reserved;
+let competing;
+try {
+  run('UPDATE catalog_moderation.import_budget_policy SET global_concurrency = 1');
+  reserved = session('lumiere-test-budget-reserved');
+  reserved.input.write(`BEGIN; SET LOCAL statement_timeout = '20s'; ${assertReservation(actor, identity, 'reserved')}\n`);
+  await waitForLock('lumiere-test-budget-reserved', true);
+  competing = session('lumiere-test-budget-competing');
+  competing.input.end(`SET statement_timeout = '20s';
+    ${assertReservation(competingActor, identity, 'edition_busy')}
+    ${assertReservation(actor, identity + ':other', 'account_busy')}
+    ${assertReservation(competingActor, identity + ':other', 'capacity')}
+  `);
+  await waitForLock('lumiere-test-budget-competing', false);
+  reserved.input.end('COMMIT;\n');
+  const [first, second] = await Promise.all([reserved.done, competing.done]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(second.status, 0, second.stderr);
+  console.log('PASS: competing connections observe edition, account, and global capacity after the first reservation commits.');
+} finally {
+  if (reserved && !reserved.input.writableEnded) reserved.input.end('ROLLBACK;\n');
+  await Promise.all([reserved?.done, competing?.done]);
+  run(`DELETE FROM catalog_moderation.import_reservations WHERE user_id IN ('${actor}', '${competingActor}');
+    UPDATE catalog_moderation.import_budget_policy SET global_concurrency = DEFAULT;`);
+}

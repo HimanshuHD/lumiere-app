@@ -12,10 +12,10 @@ export function AdminLink({ to, className, children, label }: { to: View; classN
 }
 
 export function AdminLayout({ title, description, children, back = 'admin', headerAction }: {
-  title: string; description: string; children: ReactNode; back?: 'admin' | 'library'; headerAction?: ReactNode;
+  title: string; description: string; children: ReactNode; back?: 'admin' | 'admin-catalog' | 'library'; headerAction?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const backLabel = back === 'admin' ? 'Back to administration' : 'Back to library';
+  const backLabel = back === 'admin' ? 'Back to administration' : back === 'admin-catalog' ? 'Back to catalog maintenance' : 'Back to library';
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   return (
     <div className="collection-shell py-8">

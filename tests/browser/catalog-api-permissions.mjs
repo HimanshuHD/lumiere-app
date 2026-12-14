@@ -63,6 +63,47 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
   assert.equal(check(await moderator.api.rpc('current_catalog_role')), 'catalog_moderator');
   assert.deepEqual(check(await impact(moderator)), check(await impact(administrator)));
 
+  const readPolicy = () => administrator.api.rpc('get_admin_catalog_import_policy');
+  const changePolicy = (revision, action, limits = {}, minutes) => ({
+    p_revision: revision, p_action: action, p_reason: 'Disposable import controls acceptance',
+    p_limits: limits, p_minutes: minutes,
+  });
+  for (const account of [moderator, reader]) {
+    assert.equal((await account.api.rpc('get_admin_catalog_import_policy')).error?.code, '42501');
+    assert.equal((await account.api.rpc('change_admin_catalog_import_policy', changePolicy(0, 'pause'))).error?.code, '42501');
+  }
+  const basePolicy = check(await readPolicy());
+  const decisions = await Promise.all(['pause', 'resume'].map(action =>
+    administrator.api.rpc('change_admin_catalog_import_policy', changePolicy(basePolicy.revision, action))));
+  assert.equal(decisions.filter(result => result.error === null).length, 1);
+  assert.equal(decisions.find(result => result.error)?.error.code, 'PT409');
+  let livePolicy = check(await readPolicy());
+  if (!livePolicy.base.paused) {
+    check(await administrator.api.rpc('change_admin_catalog_import_policy', changePolicy(livePolicy.revision, 'pause')));
+    livePolicy = check(await readPolicy());
+  }
+  assert.equal(check(await admin.rpc('reserve_catalog_import', { p_user_id: reader.id, p_identity: identity })).status, 'reuse');
+  assert.equal(check(await admin.rpc('reserve_catalog_import', { p_user_id: reader.id, p_identity: 'test:policy-pause' })).status, 'paused');
+  check(await administrator.api.rpc('change_admin_catalog_import_policy', changePolicy(livePolicy.revision, 'resume')));
+  livePolicy = check(await readPolicy());
+  check(await administrator.api.rpc('change_admin_catalog_import_policy', changePolicy(livePolicy.revision, 'override',
+    { account_daily_imports: 1, account_attempts: 1 }, 5)));
+  const [allowance] = check(await reader.api.rpc('get_my_catalog_import_allowance'));
+  assert.equal(allowance.daily_limit, 1);
+  assert.equal(check(await admin.rpc('record_catalog_import_attempt', { p_user_id: reader.id })), 0);
+  const rateLimited = await reader.api.functions.invoke('opds-fetch', { body: {
+    action: 'import', catalogUrl: 'https://standardebooks.org/feeds/atom/new-releases',
+    bookId: 'https://standardebooks.org/ebooks/david-hume/an-enquiry-concerning-the-principles-of-morals',
+    downloadUrl: 'https://standardebooks.org/ebooks/david-hume/an-enquiry-concerning-the-principles-of-morals/downloads/david-hume_an-enquiry-concerning-the-principles-of-morals.epub',
+    format: 'epub',
+  } });
+  assert.equal(rateLimited.error?.context?.status, 429);
+  assert.equal((await rateLimited.error.context.json()).code, 'attempts');
+  livePolicy = check(await readPolicy());
+  check(await administrator.api.rpc('change_admin_catalog_import_policy', changePolicy(livePolicy.revision, 'end_override')));
+  assert.equal(check(await reader.api.rpc('get_my_catalog_import_allowance'))[0].daily_limit, basePolicy.base.account_daily_imports);
+  console.log('PASS: import policy role boundaries, competing writes, pause/reuse and direct Edge Function attempt enforcement.');
+
   const workspaceReads = [
     ['get_admin_workspace_summary', {}],
     ['list_admin_workspace_users', { p_search: suffix, p_limit: 10 }],
@@ -110,6 +151,29 @@ export async function verifyCatalogApiPermissions({ admin, client, users, docume
     await page.locator('#auth-email').fill(emails[0]);
     await page.locator('#auth-password').fill(password);
     await page.locator('button[type="submit"]').click();
+    await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
+    await page.getByRole('link', { name: 'Import Controls', exact: true }).click();
+    await page.locator('#root[inert]').waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'Import Controls', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Current policy', exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Change policy', exact: true }).click();
+    const policyDialog = page.getByRole('dialog', { name: 'Change policy' });
+    await policyDialog.getByLabel('Action', { exact: true }).selectOption('override');
+    await page.getByLabel('Successful imports per account (24 hours)', { exact: true }).fill('1');
+    await page.getByLabel('Reason', { exact: true }).fill('Mobile preview override');
+    await page.getByRole('button', { name: 'Save policy change', exact: true }).click();
+    await page.getByText('Mobile preview override', { exact: true }).waitFor();
+    await policyDialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Change policy', exact: true }).click();
+    await policyDialog.getByLabel('Action', { exact: true }).selectOption('end_override');
+    await page.getByLabel('Reason', { exact: true }).fill('Mobile preview override ended');
+    await page.getByRole('button', { name: 'Save policy change', exact: true }).click();
+    await policyDialog.waitFor({ state: 'hidden' });
+    await page.getByText('Mobile preview override ended', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('link', { name: 'Back to catalog maintenance', exact: true }).click();
+    await page.locator('#root[inert]').waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Catalog maintenance' }).waitFor();
     const editionRow = page.getByRole('row').filter({ hasText: 'Catalog permissions fixture' });
     await editionRow.getByRole('button', { name: 'Global delete', exact: true }).waitFor();

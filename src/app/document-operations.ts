@@ -4,7 +4,7 @@ import { supabaseCatalogCollectionStore as collection } from '@/infrastructure/s
 import { supabaseUserDocumentVisibilityStore as visibility } from '@/infrastructure/supabase/user-document-visibility';
 import { supabaseUserDocumentDeletionStore as deletion } from '@/infrastructure/supabase/user-document-deletion';
 import { supabaseCatalogMaintenanceStore as maintenance } from '@/infrastructure/supabase/catalog-maintenance';
-export { supabaseCatalogImportStore } from '@/infrastructure/supabase/catalog-import';
+export { readCatalogImportAllowance, supabaseCatalogImportStore } from '@/infrastructure/supabase/catalog-import';
 export { supabaseDocumentLifecycleDependencies } from '@/infrastructure/supabase/document-lifecycle';
 
 export const supabaseCatalogCollectionStore: typeof collection = {
@@ -42,3 +42,5 @@ export { FeaturedPicksPublishError, listFeaturedPickOptions, saveFeaturedPicks }
 
 export { listBookCategories, listBookCategoryRequests, requestBookCategory, reviewBookCategoryRequest, saveBookCategory } from '@/infrastructure/supabase/book-categories';
 export type { BookCategory } from '@/infrastructure/supabase/book-categories';
+
+export { changeAdminImportPolicy, ImportPolicyError, readAdminImportPolicy } from '@/infrastructure/supabase/catalog-import-policy';

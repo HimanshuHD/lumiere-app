@@ -310,10 +310,18 @@ describe('bounded response reading', () => {
         controller.close();
       },
     }));
+    const received: number[] = [];
     await assert.rejects(
-      readResponseBytes(streamed, 8),
+      readResponseBytes(streamed, 8, undefined, count => received.push(count)),
       (error: unknown) => error instanceof OutboundResponseError && error.reason === 'too_large',
     );
+    assert.deepEqual(received, [4, 5]);
+    await assert.rejects(
+      readResponseBytes(new Response('short', { headers: { 'Content-Length': '6' } }), 8, undefined,
+        count => received.push(count)),
+      /did not match its declared length/,
+    );
+    assert.deepEqual(received, [4, 5, 5]);
   });
 
   it('terminates stalled response bodies within the timeout', async () => {

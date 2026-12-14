@@ -16,6 +16,8 @@ const firstBookmark = '83000000-0000-4000-8000-000000000001';
 const progress = new Map();
 let failBookmark = false;
 let imports = 0;
+let failAllowanceOnce = false;
+let allowanceResponses = [];
 let standardPages = 0;
 let gutenbergPages = 0;
 const { promise: gutenbergPageReady, resolve: releaseGutenbergPage } = Promise.withResolvers();
@@ -72,6 +74,16 @@ try {
     if(path.includes('/storage/v1/object/sign/documents/catalog/qa.pdf')&&req.method()==='GET') return route.fulfill({contentType:'application/pdf',body:pdf});
     if(path.startsWith('/auth/v1/logout')) return route.fulfill({status:204});
     if(path.startsWith('/auth/v1/user')) data={id:userId,email:'qa@example.test',user_metadata:{},app_metadata:{}};
+    else if (path.endsWith('/rpc/get_my_catalog_import_allowance')) {
+      if (failAllowanceOnce) {
+        failAllowanceOnce = false;
+        return route.fulfill({ status: 503, json: { message: 'Synthetic allowance failure' } });
+      }
+      const imported = Math.min(imports, 1);
+      data = allowanceResponses.shift() ?? {
+        imported, daily_limit: 1, remaining: 1 - imported, retry_after_seconds: imported ? 3600 : null,
+      };
+    }
     else if(path.endsWith('/profiles')) { if(req.method()==='POST') profile={...profile,...body}; data=profile; }
     else if(path.endsWith('/documents')) {
       let rows=docs;
@@ -142,7 +154,8 @@ try {
       data={
         title:slow?'Project Gutenberg feed':'Current feed',
         books:slow?[
-          {id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'},
+          {id:'999',title:'Deterministic import',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/999.pdf',downloadType:'application/pdf',rights:'Public domain in the USA',sharedEdition:imports>0},
+          {id:'998',title:'New quota edition',author:'QA',downloadUrl:'https://www.gutenberg.org/ebooks/998.pdf',downloadType:'application/pdf',rights:'Public domain in the USA'},
           ...Array.from({length:14}, (_, i) => ({id:`gutenberg-${i}`,title:`Gutenberg entry ${i}`})),
         ]:[standardBook],
         count:1,subtitle:'',
@@ -241,7 +254,16 @@ try {
   assert.notEqual(settings.theme,'invalid');
   assert.notEqual(settings.fontSize,'huge');
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
-  await page.getByRole('button',{name:/Online Library/}).click();
+  const onlineLibrary = page.getByRole('button', { name: /Online Library/ });
+  await onlineLibrary.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await onlineLibrary.getByRole('timer').count(), 0);
+  failAllowanceOnce = true;
+  await onlineLibrary.click();
+  const onlineLibraryDialog = page.getByRole('dialog', { name: 'Online library' });
+  await onlineLibraryDialog.getByText('Import allowance unavailable', { exact: true }).waitFor();
+  await onlineLibraryDialog.getByRole('button', { name: 'Retry allowance' }).click();
+  await onlineLibraryDialog.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await onlineLibraryDialog.getByRole('timer').count(), 0);
   await page.getByText('Catalog returned HTTP 403.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Browse Books',exact:true}).nth(2).isDisabled(),true);
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
@@ -309,24 +331,44 @@ try {
     'Appending a page should preserve the existing row position');
   assert.ok(gutenbergPages > 0);
   const importedReaderPath = '/read/' + catalogDoc.id;
-  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
+  await page.getByRole('button',{name:'Add to Library',exact:true}).first().click();
   await page.waitForURL(url => url.pathname === importedReaderPath);
   await bookmarkTrigger.waitFor();
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
-  await page.getByRole('button',{name:/Online Library/}).click();
+  await onlineLibrary.getByText('1 imported · 0 of 1 left').waitFor();
+  await onlineLibrary.getByRole('timer').filter({ hasText: 'Next quota slot in' }).waitFor();
+  await onlineLibrary.click();
+  await onlineLibraryDialog.getByText('1 imported · 0 of 1 left').waitFor();
+  await onlineLibraryDialog.getByRole('timer').filter({ hasText: 'Next quota slot in' }).waitFor();
   await page.getByRole('button',{name:'Back to catalogs',exact:true}).click();
   await page.getByRole('button',{name:'Browse Books',exact:true}).nth(0).click();
-  await page.getByRole('button',{name:'Add to Library',exact:true}).click();
+  const newImportAction = onlineLibraryDialog.getByRole('button', {name:'Add to Library',exact:true});
+  await newImportAction.waitFor();
+  assert.equal(await newImportAction.isDisabled(), true);
+  await onlineLibraryDialog.getByRole('link', {name:'Download PDF',exact:true}).last().waitFor();
+  await onlineLibraryDialog.getByRole('button',{name:'Save to Library',exact:true}).click();
   await page.waitForURL(url => url.pathname === importedReaderPath);
   await bookmarkTrigger.waitFor();
   assert.equal(imports,2);assert.equal(membershipWrites,1);assert.equal(memberships.size,seeds.length+1);assert.equal(docs.filter(d=>d.id===catalogDoc.id).length,1);
   await page.getByRole('button',{name:'Back to library',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
-  await page.getByRole('button',{name:/Online Library/}).click();
+  await onlineLibrary.getByText('1 imported · 0 of 1 left').waitFor();
+  allowanceResponses = [
+    { imported: 1, daily_limit: 1, remaining: 0, retry_after_seconds: 3 },
+    { imported: 0, daily_limit: 1, remaining: 1, retry_after_seconds: null },
+  ];
+  await onlineLibrary.click();
+  await onlineLibraryDialog.getByRole('timer').filter({ hasText: /Next quota slot in [123]s/ }).waitFor();
+  assert.equal(await newImportAction.isDisabled(), true);
+  await onlineLibraryDialog.getByText('0 imported · 1 of 1 left').waitFor();
+  assert.equal(await newImportAction.isEnabled(), true);
+  assert.equal(await onlineLibraryDialog.getByRole('timer').count(), 0);
   // Click backdrop, then upload a TXT using the actual workflow controller.
   await page.mouse.click(5,5);
   await page.getByRole('dialog', { name: 'Online library' }).waitFor({ state: 'hidden' });
+  await page.setViewportSize({width:1280,height:900});
   await page.getByRole('button',{name:'Import Books',exact:true}).click();
   await page.getByRole('button',{name:/Upload a book/}).click();
   await page.locator('input[type=file]').first().setInputFiles({name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a PDF')});
