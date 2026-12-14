@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pinnedCatalogRequestOptions } from "../supabase/functions/opds-fetch/catalog_pinned_fetch.ts";
+import { Readable } from "node:stream";
+import { catalogPublisherResponse, pinnedCatalogRequestOptions } from "../supabase/functions/opds-fetch/catalog_pinned_fetch.ts";
 
 const source = new URL("https://standardebooks.org/feeds/atom/new-releases?test=1");
 
@@ -32,4 +33,32 @@ test("fallback obeys cancellation while DNS is pending", async () => {
     () => new Promise(() => undefined));
   controller.abort();
   await assert.rejects(result, { name: "AbortError" });
+});
+
+test("redirect responses discard their body without an uncaught abort", async () => {
+  const abort = new Error("Request aborted");
+  const body = new Readable({
+    read() {},
+    destroy(_error, done) { done(abort); },
+  });
+  const closed = new Promise<void>((resolve) => body.once("close", resolve));
+  let cleanedUp = false;
+  const response = catalogPublisherResponse({
+    statusCode: 302,
+    headers: { location: "/next" },
+    body,
+  }, () => { cleanedUp = true; });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("Location"), "/next");
+  assert.equal(response.body, null);
+  await closed;
+  assert.equal(cleanedUp, true);
+});
+
+test("readers still receive publisher body errors", async () => {
+  const body = new Readable({
+    read() { this.destroy(new Error("Publisher connection closed")); },
+  });
+  const response = catalogPublisherResponse({ statusCode: 200, headers: {}, body }, () => {});
+  await assert.rejects(response.text(), /Publisher connection closed/);
 });

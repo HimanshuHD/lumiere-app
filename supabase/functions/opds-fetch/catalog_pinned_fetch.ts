@@ -68,7 +68,12 @@ export async function fetchPinnedCatalog(destination: URL, init: RequestInit): P
     },
   });
 
-  const close = () => { void client.destroy().catch(() => undefined); };
+  let closing = false;
+  const close = () => {
+    if (closing) return;
+    closing = true;
+    void client.destroy().catch(() => undefined);
+  };
   try {
     const upstream = await client.request({
       path: options.path,
@@ -76,32 +81,44 @@ export async function fetchPinnedCatalog(destination: URL, init: RequestInit): P
       headers: options.headers,
       signal: init.signal ?? undefined,
     });
-    upstream.body.once("close", close);
-    const status = upstream.statusCode;
-    const headers = new Headers();
-    const location = upstream.headers.location;
-    if (typeof location === "string") headers.set("Location", location);
-
-    if (status >= 300 || status === 204 || status === 205) {
-      upstream.body.destroy();
-      close();
-      return new Response(null, { status, headers });
-    }
-
-    const encoding = upstream.headers["content-encoding"];
-    if (encoding && (typeof encoding !== "string" || encoding.trim().toLowerCase() !== "identity")) {
-      throw new Error("Unsupported publisher encoding.");
-    }
-    for (const name of ["content-type", "content-length"]) {
-      const value = upstream.headers[name];
-      if (typeof value === "string") headers.set(name, value);
-    }
-    const body = Readable.toWeb(upstream.body, {
-      strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
-    }) as ReadableStream<Uint8Array>;
-    return new Response(body, { status, headers });
+    return catalogPublisherResponse(upstream, close);
   } catch (error) {
     close();
     throw error;
   }
+}
+
+interface PublisherResponse {
+  statusCode: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Readable;
+}
+
+export function catalogPublisherResponse(upstream: PublisherResponse, close: () => void): Response {
+  // Undici can emit an abort error when we intentionally discard a body.
+  // The Web stream still receives read errors from its own listener.
+  upstream.body.on("error", close);
+  upstream.body.once("close", close);
+  const status = upstream.statusCode;
+  const headers = new Headers();
+  const location = upstream.headers.location;
+  if (typeof location === "string") headers.set("Location", location);
+
+  if (status >= 300 || status === 204 || status === 205) {
+    upstream.body.destroy();
+    return new Response(null, { status, headers });
+  }
+
+  const encoding = upstream.headers["content-encoding"];
+  if (encoding && (typeof encoding !== "string" || encoding.trim().toLowerCase() !== "identity")) {
+    throw new Error("Unsupported publisher encoding.");
+  }
+  for (const name of ["content-type", "content-length"]) {
+    const value = upstream.headers[name];
+    if (typeof value === "string") headers.set(name, value);
+  }
+  const body = Readable.toWeb(upstream.body, {
+    strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
+  }) as ReadableStream<Uint8Array>;
+  return new Response(body, { status, headers });
 }
