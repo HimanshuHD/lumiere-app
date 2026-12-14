@@ -1,15 +1,14 @@
-import { Agent, get, type RequestOptions } from "node:https";
 import { Readable } from "node:stream";
+import { connect } from "node:tls";
 import { resolvePublicOutboundUrl, type DnsResolver } from "./security.ts";
 
-const agent = new Agent({ keepAlive: false, maxCachedSessions: 0 });
 const publisherUserAgent = "Lumiere/1.0 (+https://github.com/HimanshuHD/lumiere-app)";
 
 export async function pinnedCatalogRequestOptions(
   destination: URL,
   init: RequestInit,
   resolver?: DnsResolver,
-): Promise<RequestOptions> {
+) {
   init.signal?.throwIfAborted();
   const pending = resolvePublicOutboundUrl(destination, resolver);
   let onAbort: (() => void) | undefined;
@@ -28,13 +27,11 @@ export async function pinnedCatalogRequestOptions(
   const ip = addresses.find((address) => !address.includes(":")) ?? addresses[0];
   return {
     // Pass the verified numeric address to the socket, preserving the publisher's TLS name.
-    agent,
     hostname: ip,
     port: 443,
     servername: url.hostname,
     rejectUnauthorized: true,
     path: url.pathname + url.search,
-    signal: init.signal ?? undefined,
     headers: {
       Host: url.host,
       Accept: new Headers(init.headers).get("Accept") ?? "*/*",
@@ -46,34 +43,65 @@ export async function pinnedCatalogRequestOptions(
 
 export async function fetchPinnedCatalog(destination: URL, init: RequestInit): Promise<Response> {
   const options = await pinnedCatalogRequestOptions(destination, init);
-  return await new Promise((resolve, reject) => {
-    const request = get(options, (upstream) => {
-      try {
-        const status = upstream.statusCode ?? 502;
-        const headers = new Headers();
-        const location = upstream.headers.location;
-        if (location) headers.set("Location", location);
+  const { Client } = await import("npm:undici@7.30.1");
+  init.signal?.throwIfAborted();
 
-        if (status >= 300 || status === 204 || status === 205) {
-          resolve(new Response(null, { status, headers }));
-          upstream.destroy();
-          return;
-        }
-        const encoding = upstream.headers["content-encoding"]?.trim().toLowerCase();
-        if (encoding && encoding !== "identity") throw new Error("Unsupported publisher encoding.");
-        for (const name of ["content-type", "content-length"]) {
-          const value = upstream.headers[name];
-          if (typeof value === "string") headers.set(name, value);
-        }
-        const body = Readable.toWeb(upstream, {
-          strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
-        }) as ReadableStream<Uint8Array>;
-        resolve(new Response(body, { status, headers }));
-      } catch (error) {
-        upstream.destroy();
-        reject(error);
-      }
-    });
-    request.once("error", reject);
+  const client = new Client(destination.origin, {
+    pipelining: 0,
+    connect: (_target, callback) => {
+      // Hosted Supabase's node:https adapter validates against the URL host.
+      // Dial explicitly so the address and the TLS hostname remain independent.
+      const socket = connect({
+        host: options.hostname,
+        port: options.port,
+        servername: options.servername,
+        rejectUnauthorized: options.rejectUnauthorized,
+        ALPNProtocols: ["http/1.1"],
+        signal: init.signal ?? undefined,
+      });
+      const onError = (error: Error) => callback(error, null);
+      socket.once("error", onError);
+      socket.once("secureConnect", () => {
+        socket.removeListener("error", onError);
+        callback(null, socket);
+      });
+    },
   });
+
+  const close = () => { void client.destroy().catch(() => undefined); };
+  try {
+    const upstream = await client.request({
+      path: options.path,
+      method: "GET",
+      headers: options.headers,
+      signal: init.signal ?? undefined,
+    });
+    upstream.body.once("close", close);
+    const status = upstream.statusCode;
+    const headers = new Headers();
+    const location = upstream.headers.location;
+    if (typeof location === "string") headers.set("Location", location);
+
+    if (status >= 300 || status === 204 || status === 205) {
+      upstream.body.destroy();
+      close();
+      return new Response(null, { status, headers });
+    }
+
+    const encoding = upstream.headers["content-encoding"];
+    if (encoding && (typeof encoding !== "string" || encoding.trim().toLowerCase() !== "identity")) {
+      throw new Error("Unsupported publisher encoding.");
+    }
+    for (const name of ["content-type", "content-length"]) {
+      const value = upstream.headers[name];
+      if (typeof value === "string") headers.set(name, value);
+    }
+    const body = Readable.toWeb(upstream.body, {
+      strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
+    }) as ReadableStream<Uint8Array>;
+    return new Response(body, { status, headers });
+  } catch (error) {
+    close();
+    throw error;
+  }
 }
