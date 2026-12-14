@@ -128,7 +128,7 @@ export function isPublicIpAddress(address: string): boolean {
 
   const firstGroup = groups[0];
   const isGlobalUnicast = firstGroup >= 0x2000 && firstGroup <= 0x3fff;
-  const isDocumentation = firstGroup === 0x2001 && groups[1] === 0x0db8;
+  const isDocumentation = (firstGroup === 0x2001 && groups[1] === 0x0db8) || firstGroup === 0x3fff;
   const isProtocolAssignment = firstGroup === 0x2001 && groups[1] <= 0x01ff;
   const isSixToFour = firstGroup === 0x2002;
   return isGlobalUnicast && !isDocumentation && !isProtocolAssignment && !isSixToFour;
@@ -194,10 +194,10 @@ async function resolveDns(hostname: string, recordType: DnsRecordType): Promise<
   }
 }
 
-export async function validateResolvedOutboundUrl(
+export async function resolvePublicOutboundUrl(
   value: string | URL,
   resolver: DnsResolver = resolveDns,
-): Promise<OutboundUrlValidation> {
+): Promise<(Extract<OutboundUrlValidation, { ok: true }> & { addresses: string[] }) | Extract<OutboundUrlValidation, { ok: false }>> {
   const validation = validateOutboundUrl(value);
   if (!validation.ok) return validation;
 
@@ -215,7 +215,15 @@ export async function validateResolvedOutboundUrl(
   if (records.length === 0 || records.some((address) => !isPublicIpAddress(address))) {
     return { ok: false, error: "Catalog host resolves to a prohibited address." };
   }
-  return validation;
+  return { ...validation, addresses: records };
+}
+
+export async function validateResolvedOutboundUrl(
+  value: string | URL,
+  resolver?: DnsResolver,
+): Promise<OutboundUrlValidation> {
+  const resolved = await resolvePublicOutboundUrl(value, resolver);
+  return resolved.ok ? { ok: true, url: resolved.url } : resolved;
 }
 
 export function getClientIp(headers: Headers): string | null {

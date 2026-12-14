@@ -67,9 +67,7 @@ export async function fetchPinned(url, accept, {
   signal.throwIfAborted();
   const { hostname } = url;
   const addresses = await resolve(hostname, signal);
-  if (!addresses.length || addresses.some((address) =>
-    !isPublicIpAddress(address) || address.toLowerCase().startsWith("3fff:")
-  )) {
+  if (!addresses.length || addresses.some((address) => !isPublicIpAddress(address))) {
     throw new Error("Destination did not resolve exclusively to public addresses");
   }
   signal.throwIfAborted();
