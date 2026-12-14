@@ -105,6 +105,7 @@ test("an unavailable or busy Render service retries through the pinned Supabase 
     async () => new Response(null, { status: 502 }),
     async () => new Response(null, { status: 503, headers: { "X-Catalog-Relay": "1" } }),
     async () => new Response(null, { status: 504 }),
+    async () => new Response(null, { status: 522 }),
   ];
 
   for (const relay of relayFailures) {

@@ -53,7 +53,7 @@ export function catalogEgressOptions(
       }
       if (relay.status !== 200) {
         await relay.body?.cancel().catch(() => undefined);
-        const platformUnavailable = [502, 503, 504].includes(relay.status) &&
+        const platformUnavailable = relay.status >= 500 &&
           relay.headers.get("X-Catalog-Relay") !== "1";
         if (platformUnavailable || relay.status === 503) {
           return fetchWithFallback(destination, init);
