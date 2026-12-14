@@ -44,6 +44,7 @@ function errorResponse(response, status, error) {
   response.writeHead(status, {
     "Cache-Control": "no-store",
     "Content-Type": "application/json",
+    "X-Catalog-Relay": "1",
   });
   response.end(JSON.stringify({ error }));
 }

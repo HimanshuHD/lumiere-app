@@ -13,7 +13,11 @@ function digest(value) {
 }
 
 function send(response, status, body) {
-  response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  response.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "X-Catalog-Relay": "1",
+  });
   response.end(JSON.stringify(body));
 }
 

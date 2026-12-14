@@ -19,7 +19,7 @@ import {
   verifyTurnstileToken,
 } from "./security.ts";
 import { fetchCatalogDownload } from "./catalog_download.ts";
-import { catalogEgressOptions } from "./catalog_egress.ts";
+import { catalogEgressOptions, RENDER_HEADER_TIMEOUT_MS } from "./catalog_egress.ts";
 import { visibleCatalogEditions } from "./catalog_moderation.ts";
 import { getCatalogSourceIdentity } from "./catalog_identity.ts";
 import { getCatalogImportPolicy, unglueCc0Feed } from "./import_policy.ts";
@@ -220,7 +220,7 @@ async function checkCatalog(url: string): Promise<string | null> {
     const { response } = await fetchWithValidatedRedirects(url, { headers: catalogHeaders }, {
       ...feedEgress,
       maxRedirects: 2,
-      timeoutMs: 2500,
+      timeoutMs: 2500 + (feedEgress.pinnedFetcher ? RENDER_HEADER_TIMEOUT_MS : 0),
     });
     if (!response.ok) {
       await response.body?.cancel();

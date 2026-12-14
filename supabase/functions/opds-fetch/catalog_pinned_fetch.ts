@@ -65,7 +65,9 @@ export async function fetchPinnedCatalog(destination: URL, init: RequestInit): P
           const value = upstream.headers[name];
           if (typeof value === "string") headers.set(name, value);
         }
-        const body = Readable.toWeb(upstream) as ReadableStream<Uint8Array>;
+        const body = Readable.toWeb(upstream, {
+          strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
+        }) as ReadableStream<Uint8Array>;
         resolve(new Response(body, { status, headers }));
       } catch (error) {
         upstream.destroy();

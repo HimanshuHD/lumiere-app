@@ -4,6 +4,10 @@ import {
   type ValidatedFetchOptions,
 } from "./security.ts";
 
+import { fetchPinnedCatalog } from "./catalog_pinned_fetch.ts";
+
+export const RENDER_HEADER_TIMEOUT_MS = 2_500;
+
 type CatalogResponseKind = "feed" | "book";
 
 export function catalogEgressOptions(
@@ -11,8 +15,15 @@ export function catalogEgressOptions(
   token: string | undefined,
   kind: CatalogResponseKind,
   fetcher: typeof fetch = fetch,
+  fallback = fetchPinnedCatalog,
 ): Pick<ValidatedFetchOptions, "pinnedFetcher"> {
   if (baseUrl === undefined) return {};
+
+  const fetchWithFallback = (destination: URL, init: RequestInit) => {
+    init.signal?.throwIfAborted();
+    console.info("[opds-fetch] Render unavailable; using pinned catalog fallback", { kind });
+    return fallback(destination, init);
+  };
 
   return {
     pinnedFetcher: async (destination, init) => {
@@ -23,15 +34,30 @@ export function catalogEgressOptions(
       ) {
         throw new Error("Catalog egress is misconfigured.");
       }
-      const relay = await fetcher(new URL("/v1/fetch", address.url), {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ url: destination.href, kind }),
-        redirect: "error",
-        signal: init.signal,
-      });
+      const deadline = new AbortController();
+      const timeout = setTimeout(() => deadline.abort(), RENDER_HEADER_TIMEOUT_MS);
+      const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
+      let relay: Response;
+      try {
+        relay = await fetcher(new URL("/v1/fetch", address.url), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ url: destination.href, kind }),
+          redirect: "error",
+          signal,
+        });
+      } catch {
+        return fetchWithFallback(destination, init);
+      } finally {
+        clearTimeout(timeout);
+      }
       if (relay.status !== 200) {
-        await relay.body?.cancel();
+        await relay.body?.cancel().catch(() => undefined);
+        const platformUnavailable = [502, 503, 504].includes(relay.status) &&
+          relay.headers.get("X-Catalog-Relay") !== "1";
+        if (platformUnavailable || relay.status === 503) {
+          return fetchWithFallback(destination, init);
+        }
         if (relay.status === 413) throw new OutboundResponseError("too_large");
         if (relay.status === 504) throw new OutboundResponseError("timeout");
         throw new Error("Catalog egress could not complete the request.");
