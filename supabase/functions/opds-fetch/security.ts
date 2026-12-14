@@ -22,6 +22,8 @@ export interface ValidatedFetchOptions {
   isAllowedUrl?: (url: URL) => boolean;
   resolveDns?: DnsResolver;
   fetcher?: Fetcher;
+  // This transport owns address validation and connects to the validated address.
+  pinnedFetcher?: Fetcher;
   timeoutMs?: number;
 }
 
@@ -48,7 +50,7 @@ export function validateOutboundUrl(value: string | URL): OutboundUrlValidation 
     return { ok: false, error: "Invalid URL provided." };
   }
 
-  const hostname = url.hostname.toLowerCase();
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
   const isIpLiteral = hostname.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
   const isLocalHostname = hostname === "localhost" ||
     [".localhost", ".local", ".internal", ".test", ".invalid", ".example", ".onion", ".arpa"]
@@ -126,7 +128,7 @@ export function isPublicIpAddress(address: string): boolean {
 
   const firstGroup = groups[0];
   const isGlobalUnicast = firstGroup >= 0x2000 && firstGroup <= 0x3fff;
-  const isDocumentation = firstGroup === 0x2001 && groups[1] === 0x0db8;
+  const isDocumentation = (firstGroup === 0x2001 && groups[1] === 0x0db8) || firstGroup === 0x3fff;
   const isProtocolAssignment = firstGroup === 0x2001 && groups[1] <= 0x01ff;
   const isSixToFour = firstGroup === 0x2002;
   return isGlobalUnicast && !isDocumentation && !isProtocolAssignment && !isSixToFour;
@@ -192,10 +194,10 @@ async function resolveDns(hostname: string, recordType: DnsRecordType): Promise<
   }
 }
 
-export async function validateResolvedOutboundUrl(
+export async function resolvePublicOutboundUrl(
   value: string | URL,
   resolver: DnsResolver = resolveDns,
-): Promise<OutboundUrlValidation> {
+): Promise<(Extract<OutboundUrlValidation, { ok: true }> & { addresses: string[] }) | Extract<OutboundUrlValidation, { ok: false }>> {
   const validation = validateOutboundUrl(value);
   if (!validation.ok) return validation;
 
@@ -213,7 +215,15 @@ export async function validateResolvedOutboundUrl(
   if (records.length === 0 || records.some((address) => !isPublicIpAddress(address))) {
     return { ok: false, error: "Catalog host resolves to a prohibited address." };
   }
-  return validation;
+  return { ...validation, addresses: records };
+}
+
+export async function validateResolvedOutboundUrl(
+  value: string | URL,
+  resolver?: DnsResolver,
+): Promise<OutboundUrlValidation> {
+  const resolved = await resolvePublicOutboundUrl(value, resolver);
+  return resolved.ok ? { ok: true, url: resolved.url } : resolved;
 }
 
 export function getClientIp(headers: Headers): string | null {
@@ -294,12 +304,14 @@ export async function fetchWithValidatedRedirects(
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const isAllowedUrl = options.isAllowedUrl ?? (() => true);
-  const fetcher = options.fetcher ?? fetch;
+  const fetcher = options.pinnedFetcher ?? options.fetcher ?? fetch;
   const resolver = options.resolveDns ?? resolveDns;
   let url = value instanceof URL ? new URL(value) : new URL(value);
 
   for (let redirectCount = 0; ; redirectCount += 1) {
-    const validation = await validateResolvedOutboundUrl(url, resolver);
+    const validation = options.pinnedFetcher
+      ? validateOutboundUrl(url)
+      : await validateResolvedOutboundUrl(url, resolver);
     if (!validation.ok || !isAllowedUrl(validation.url)) {
       throw new Error(validation.ok ? "Outbound URL is not an approved destination." : validation.error);
     }
